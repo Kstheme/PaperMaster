@@ -26,7 +26,7 @@ function sampleCurve(demo, input, values) {
   return segments;
 }
 
-export default function ParameterCurve({ demo, values, result, selected, onSelect }) {
+export default function ParameterCurve({ demo, values, result, activeValues, onSelect }) {
   const { t } = useLocale();
   const input = demo.inputs.find(item => item.id === demo.curve.input);
   const output = demo.curve.output;
@@ -57,9 +57,9 @@ export default function ParameterCurve({ demo, values, result, selected, onSelec
         y: [yPlot(low) - .1 * yPlot(ySpan), yPlot(high) + .1 * yPlot(ySpan)], padding: 0 }}>
       <Coordinates.Cartesian xAxis={{ lines: xSpan / xUnit / 4, labels: x => formatReading(x * xUnit + xOffset) }}
         yAxis={{ lines: yPlot(ySpan) / 4, labels: y => formatReading(y * yUnit) }}/>
-      {segments.map(points => <Polyline key={points[0][0]} points={points.map(([x, y]) => [xPlot(x), yPlot(y)])} color="var(--chart-1)" weight={selected === output ? 3 : 2}/>)}
+      {segments.map(points => <Polyline key={points[0][0]} points={points.map(([x, y]) => [xPlot(x), yPlot(y)])} color="var(--chart-1)" weight={activeValues.includes(output) ? 3 : 2}/>)}
       {result && <Point x={xPlot(values[input.id])} y={yPlot(result[output])} color="var(--chart-2)"/>}
     </Mafs>
-    <figcaption>{caption}{result && <> · {input.id} = {formatReading(values[input.id])}, {output} = <output>{formatReading(result[output])}</output></>}</figcaption>
+    <figcaption>{caption}{result && <> 路 {input.id} = {formatReading(values[input.id])}, {output} = <output>{formatReading(result[output])}</output></>}</figcaption>
   </figure>;
 }
