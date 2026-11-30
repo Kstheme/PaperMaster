@@ -2,13 +2,13 @@ import { validateEvidence } from './evidence.js';
 import { readingFigureParts } from './reading-markdown.js';
 
 export function questionDemoInstructions(chapter) {
-  return `After the markdown, optionally return demonstrations:[{kind,question,preparation,page,quote}]. Use the reader's language.
+  return `Return a single chapter object with markdown first, then summary, takeaways and demonstrations:[{kind,question,preparation,page,quote}]. Use the reader's language. Decide which relationships in this chapter a reader could actually test by changing an input. A planar construction is supported when its free points and dependent objects can be built from points, lines, segments, circles, midpoints, parallels, perpendiculars or unique intersections. Select a directly supported subconstruction when the full mechanism requires unsupported operations.
 Use kind "formula" for an adjustable calculation or geometry example, "graph" to explore method steps or branches, or "table" to compare reported results.
 For a table include its printed table number as tableNumber. Choose a control only when operating it answers a concrete question better than prose.
 Put the most relevant question first. Each additional entry must answer a different, independent question.
 For each, name the actual quantities and calculation being prepared, and quote the supporting relation verbatim from its numbered PDF page.
 Place [[FIGURE:formula${chapter}1]] alone after the relevant paragraph for the first entry, replace formula with graph or table for those kinds. Use the 1-based entry index as the suffix.
-If the chapter needs only text, omit both markers and demonstrations. Do not return controls or simulations in this response.`;
+For a text-only chapter use demonstrations:[] and omit markers. Do not return controls or simulations in this response.`;
 }
 
 export function selectQuestionDemos(proposals, section, material, job) {
