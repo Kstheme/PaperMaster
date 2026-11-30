@@ -39,13 +39,19 @@ test('Windows reader explores configured stages and reported experiments in both
   const repo = { id: crypto.randomUUID(), url: 'https://github.com/example/retrieval', commit: 'd'.repeat(40) };
   try {
     const code = 'dense_input = split(tokens, dtype=int32)';
-    const files = [{ name: 'retrieval.py', content: '# Input path\n' + code }];
+    const files = [{ name: 'retrieval.py', content: '# Input path\n' + code },
+      { name: 'dense.py', content: '# Dense branch\nweights = encode(tokens)\nreturn weights' }];
     const quote = 'The dense encoder sends float32 vectors of shape [B, D] to the fusion module.';
     const nodes = ['Split', 'Dense', 'Sparse', 'Fusion'].map((title, i) => ({
       id: title, title, stage: [0, 1, 1, 2][i], why: title + ' purpose', operation: title + ' operation',
       input: 'input', output: 'output',
     }));
     const evidence = { kind: 'paper', page: 2, quote };
+    nodes.find(node => node.id === 'Dense').evidence = [
+      { kind: 'code', file: 'retrieval.py', from: 2, to: 2, quote: code, role: 'call' },
+      { kind: 'code', file: 'dense.py', from: 2, to: 3, quote: 'return weights', role: 'implementation' },
+      { kind: 'code', file: 'dense.py', from: 1, to: 2, quote: 'return weights', role: 'implementation' },
+    ];
     const edges = [
       { from: 'Split', to: 'Dense', type: 'int32', shape: '[999]', evidence: {
         kind: 'code', file: 'retrieval.py', from: 2, quote: code } }, { from: 'Split', to: 'Sparse' },
@@ -142,6 +148,16 @@ test('Windows reader explores configured stages and reported experiments in both
     assert.equal(await routes.getByRole('link').getAttribute('href'), repo.url + '/blob/' + repo.commit + '/retrieval.py#L2');
     await routes.getByRole('button', { name: 'Dense' }).click();
     assert.equal(await list.inputValue(), 'Dense');
+    await page.locator('.inline-flow .evidence-trigger').click();
+    const source = page.getByRole('dialog').locator('.repository-implementation');
+    assert.equal(await source.getByRole('link').getAttribute('href'), repo.url + '/blob/' + repo.commit + '/retrieval.py#L2');
+    assert.equal(await source.locator('.source-line[data-current=true]').innerText(), '2  dense_input = split(tokens, dtype=int32)');
+    await source.getByRole('button', { name: /dense\.py L2/ }).click();
+    assert.equal(await source.getByRole('link').getAttribute('href'), repo.url + '/blob/' + repo.commit + '/dense.py#L2-L3');
+    assert.deepEqual(await source.locator('.source-line[data-current=true]').allTextContents(),
+      ['2  weights = encode(tokens)\n', '3  return weights']);
+    assert.equal(await source.getByRole('button', { name: /dense\.py L1/ }).count(), 0);
+    await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
     await routes.getByRole('button', { name: 'Fusion' }).press('Enter');
     assert.equal(await list.inputValue(), 'Fusion');
     await routes.getByText('Shape · [B, D] / Type · float32').click();

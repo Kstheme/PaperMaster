@@ -119,7 +119,7 @@ export async function generateRepositoryChapters({ library, models, connection, 
 
 const bounded = (value, limit) => typeof value === 'string' ? value.trim().slice(0, limit) : '';
 
-function stepEvidence(rawEvidence, context) {
+export function stepEvidence(rawEvidence, context) {
   return (Array.isArray(rawEvidence) ? rawEvidence.slice(0, 8) : []).flatMap(item => {
     const [location] = validateEvidence([item], { ...context, includeQuote: true });
     if (!location || location.kind !== 'code') return location ? [location] : [];

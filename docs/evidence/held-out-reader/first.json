@@ -1,0 +1,40 @@
+{
+  "id": "0da55ddc-3578-44ef-91e7-a31b2c647f7b",
+  "created": "2026-11-30T16:18:35.501Z",
+  "updated": "2026-11-30T16:21:45.799Z",
+  "status": "completed",
+  "mode": "deep",
+  "focus": "",
+  "generationLanguage": "zh",
+  "references": [
+    {
+      "id": "a34b3356-6fcb-4e6b-b211-01c44de01dc5",
+      "versionId": "84d12f9f-4b99-4042-b7a5-9be404da1b9b"
+    }
+  ],
+  "errorCode": null,
+  "hash": "cbca3e2a3e93317534336896b2678f0ba75b898b272fdd864312311a7e23291e",
+  "repositories": [],
+  "provider": "codex",
+  "models": [
+    "gpt-6.2-sol"
+  ],
+  "chapters": [
+    "overview",
+    "mechanism",
+    "innovation",
+    "evidence",
+    "limitations",
+    "research"
+  ],
+  "components": {
+    "formulamechanism1": {
+      "question": "固定 expand 的输出通道数，squeeze 压到多窄时，整块才比直接做两条卷积分支更省权重？",
+      "status": "ready",
+      "passage": {
+        "page": 3,
+        "quote": "(number of\ninput channels) * (number of filters) * (3*3)."
+      }
+    }
+  }
+}

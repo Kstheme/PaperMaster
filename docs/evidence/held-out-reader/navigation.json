@@ -1,0 +1,137 @@
+{
+  "steps": [
+    {
+      "active": "squeeze",
+      "neighbors": [
+        "上游\npool1",
+        "下游\nfire2/expand1x1 + ReLU\nfire2/expand3x3 + ReLU"
+      ],
+      "detail": "fire2/squeeze1x1 + ReLU\n\n将两条 expand 支路共享的输入压到 16 通道，从而限制 3×3 filters 的输入通道数。\n\n输入\n\npool1\n\n操作\n\n执行 1×1 Convolution，再由 fire2/relu_squeeze1x1 在同名 blob 上执行原地 ReLU。\n\n输出\n\n16 通道的 fire2/squeeze1x1"
+    },
+    {
+      "active": "expand1x1",
+      "neighbors": [
+        "上游\nfire2/squeeze1x1 + ReLU",
+        "下游\nfire2/concat"
+      ],
+      "detail": "fire2/expand1x1 + ReLU\n\n用 1×1 filters 生成拼接所需的一路特征。\n\n输入\n\n完整的 16 通道 fire2/squeeze1x1\n\n操作\n\n执行 num_output 为 64 的 1×1 Convolution，再由 fire2/relu_expand1x1 执行原地 ReLU。\n\n输出\n\n64 通道的 fire2/expand1x1"
+    },
+    {
+      "active": "concat",
+      "neighbors": [
+        "上游\nfire2/expand1x1 + ReLU\nfire2/expand3x3 + ReLU",
+        "下游\nfire3/squeeze1x1"
+      ],
+      "detail": "fire2/concat\n\n将两路 expand 的通道合并成一个 Fire2 输出。\n\n输入\n\nfire2/expand1x1 和 fire2/expand3x3，各 64 通道。\n\n操作\n\n按两个 bottom 的声明顺序沿通道维拼接。教学演算使用源码中的通道数，64 + 64 = 128。\n\n输出\n\n128 通道的 fire2/concat"
+    },
+    {
+      "active": "expand3x3",
+      "neighbors": [
+        "上游\nfire2/squeeze1x1 + ReLU",
+        "下游\nfire2/concat"
+      ],
+      "detail": "fire2/expand3x3 + ReLU\n\n用 3×3 filters 生成另一路特征，并通过 zero-padding 使两路输出的高和宽一致。\n\n输入\n\n同一份完整的 16 通道 fire2/squeeze1x1\n\n操作\n\n执行 num_output 为 64、pad 为 1 的 3×3 Convolution，再由 fire2/relu_expand3x3 执行原地 ReLU。\n\n输出\n\n64 通道的 fire2/expand3x3"
+    },
+    {
+      "active": "squeeze",
+      "neighbors": [
+        "上游\npool1",
+        "下游\nfire2/expand1x1 + ReLU\nfire2/expand3x3 + ReLU"
+      ],
+      "detail": "fire2/squeeze1x1 + ReLU\n\n将两条 expand 支路共享的输入压到 16 通道，从而限制 3×3 filters 的输入通道数。\n\n输入\n\npool1\n\n操作\n\n执行 1×1 Convolution，再由 fire2/relu_squeeze1x1 在同名 blob 上执行原地 ReLU。\n\n输出\n\n16 通道的 fire2/squeeze1x1"
+    },
+    {
+      "active": "expand3x3",
+      "neighbors": [
+        "上游\nfire2/squeeze1x1 + ReLU",
+        "下游\nfire2/concat"
+      ],
+      "detail": "fire2/expand3x3 + ReLU\n\n用 3×3 filters 生成另一路特征，并通过 zero-padding 使两路输出的高和宽一致。\n\n输入\n\n同一份完整的 16 通道 fire2/squeeze1x1\n\n操作\n\n执行 num_output 为 64、pad 为 1 的 3×3 Convolution，再由 fire2/relu_expand3x3 执行原地 ReLU。\n\n输出\n\n64 通道的 fire2/expand3x3"
+    },
+    {
+      "active": "concat",
+      "neighbors": [
+        "上游\nfire2/expand1x1 + ReLU\nfire2/expand3x3 + ReLU",
+        "下游\nfire3/squeeze1x1"
+      ],
+      "detail": "fire2/concat\n\n将两路 expand 的通道合并成一个 Fire2 输出。\n\n输入\n\nfire2/expand1x1 和 fire2/expand3x3，各 64 通道。\n\n操作\n\n按两个 bottom 的声明顺序沿通道维拼接。教学演算使用源码中的通道数，64 + 64 = 128。\n\n输出\n\n128 通道的 fire2/concat"
+    },
+    {
+      "active": "fire3Squeeze",
+      "neighbors": [
+        "上游\nfire2/concat"
+      ],
+      "detail": "fire3/squeeze1x1\n\n接收 Fire2 拼接后的完整输出，作为下一 Fire 模块的输入。\n\n输入\n\n128 通道的 fire2/concat\n\n操作\n\n执行 Fire3 的 1×1 squeeze Convolution。\n\n输出\n\n16 通道的 fire3/squeeze1x1"
+    },
+    {
+      "active": "squeeze",
+      "neighbors": [
+        "上游\npool1",
+        "下游\nfire2/expand1x1 + ReLU\nfire2/expand3x3 + ReLU"
+      ],
+      "detail": "fire2/squeeze1x1 + ReLU\n\n将两条 expand 支路共享的输入压到 16 通道，从而限制 3×3 filters 的输入通道数。\n\n输入\n\npool1\n\n操作\n\n执行 1×1 Convolution，再由 fire2/relu_squeeze1x1 在同名 blob 上执行原地 ReLU。\n\n输出\n\n16 通道的 fire2/squeeze1x1"
+    }
+  ],
+  "selections": [
+    {
+      "href": "https://github.com/DeepScale/SqueezeNet/blob/51147dc0681638c28aad593b9e923f3500117125/SqueezeNet_v1.0/train_val.prototxt#L98-L116",
+      "role": "实现位置 · 1×1 支路的输入、通道数与原地 ReLU",
+      "verifiedLines": 19,
+      "sha256OfRangeLF": "5a7fe443995018acd564393cbc058b6cd24207d5525e59fd69e75fb71fcadb1a"
+    },
+    {
+      "href": "https://github.com/DeepScale/SqueezeNet/blob/51147dc0681638c28aad593b9e923f3500117125/SqueezeNet_v1.0/deploy.prototxt#L60-L75",
+      "role": "实现位置 · 部署配置的 1×1 支路",
+      "verifiedLines": 16,
+      "sha256OfRangeLF": "f90911a1f4898dcf797facc9fa256b965fbbd25afc5d4d1a3016f5ffce6234fc"
+    },
+    {
+      "href": "https://github.com/DeepScale/SqueezeNet/blob/51147dc0681638c28aad593b9e923f3500117125/SqueezeNet_v1.0/train_val.prototxt#L117-L136",
+      "role": "实现位置 · 3×3 支路的共享输入、padding、通道数与原地 ReLU",
+      "verifiedLines": 20,
+      "sha256OfRangeLF": "150f5cf0186f68515de61f07b3c8d8ff48c0863af14f8a3a95641e272da58dd5"
+    },
+    {
+      "href": "https://github.com/DeepScale/SqueezeNet/blob/51147dc0681638c28aad593b9e923f3500117125/SqueezeNet_v1.0/deploy.prototxt#L76-L92",
+      "role": "实现位置 · 部署配置的 3×3 支路",
+      "verifiedLines": 17,
+      "sha256OfRangeLF": "76519e4a7407ab7cd87acbd2df90e8958f3015e60b0108d1906f1af32321c1de"
+    },
+    {
+      "href": "https://github.com/DeepScale/SqueezeNet/blob/51147dc0681638c28aad593b9e923f3500117125/SqueezeNet_v1.0/train_val.prototxt#L137-L143",
+      "role": "实现位置 · Concat 的两个独立输入与输出",
+      "verifiedLines": 7,
+      "sha256OfRangeLF": "1db7f02de577a4d14906c39067b5bd191cac8cd8470d22a78ee7d861b7ba821e"
+    },
+    {
+      "href": "https://github.com/DeepScale/SqueezeNet/blob/51147dc0681638c28aad593b9e923f3500117125/SqueezeNet_v1.0/deploy.prototxt#L93-L99",
+      "role": "实现位置 · 部署配置的 Concat 定义",
+      "verifiedLines": 7,
+      "sha256OfRangeLF": "1db7f02de577a4d14906c39067b5bd191cac8cd8470d22a78ee7d861b7ba821e"
+    },
+    {
+      "href": "https://github.com/DeepScale/SqueezeNet/blob/51147dc0681638c28aad593b9e923f3500117125/SqueezeNet_v1.0/train_val.prototxt#L144-L156",
+      "role": "实现位置 · Fire2 输出与 Fire3 输入的连接",
+      "verifiedLines": 13,
+      "sha256OfRangeLF": "99b724be7de2c9039a85ab3480a28f4d6748311bdd2e5bf3adf1d26f68a952b1"
+    },
+    {
+      "href": "https://github.com/DeepScale/SqueezeNet/blob/51147dc0681638c28aad593b9e923f3500117125/SqueezeNet_v1.0/deploy.prototxt#L100-L109",
+      "role": "实现位置 · 部署配置中的下游连接",
+      "verifiedLines": 10,
+      "sha256OfRangeLF": "7d014777549ed3edf6797398db33d03a1bedf942e748ac67b0f4709cddc51e62"
+    },
+    {
+      "href": "https://github.com/DeepScale/SqueezeNet/blob/51147dc0681638c28aad593b9e923f3500117125/SqueezeNet_v1.0/train_val.prototxt#L79-L97",
+      "role": "实现位置 · squeeze 通道数与原地 ReLU",
+      "verifiedLines": 19,
+      "sha256OfRangeLF": "e23fed3f6e3b1d0aa2436d988826b4d87d3029bbd6ca023c6d0b057560decc06"
+    },
+    {
+      "href": "https://github.com/DeepScale/SqueezeNet/blob/51147dc0681638c28aad593b9e923f3500117125/SqueezeNet_v1.0/deploy.prototxt#L44-L59",
+      "role": "实现位置 · 部署配置的 squeeze 定义",
+      "verifiedLines": 16,
+      "sha256OfRangeLF": "f7f297bc9a5e971a926a2bd975f766d42db5d2aa366d0f169eab09e16121ce0a"
+    }
+  ]
+}

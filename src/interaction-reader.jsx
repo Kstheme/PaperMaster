@@ -17,6 +17,7 @@ import { RepositoryWorkbench } from './repository-workbench.jsx';
 import { useLocale } from './locale.jsx';
 
 const BranchMap = React.lazy(() => import('./branch-map.jsx'));
+const StepSource = React.lazy(() => import('./step-source.jsx'));
 
 function hasBranches(edges) {
   return ['from', 'to'].some(end => {
@@ -180,6 +181,7 @@ function AnimatedGraph({ graph, name, repo, onTool, repository = false, evidence
   const loop = matchesSnapshot(graph.loop?.evidence, repo) && readerEvidenceHref(graph.loop.evidence) ? graph.loop : null;
   const [index, setIndex] = useState(() => Math.max(0, order.findIndex(node => node.id === initialStep)));
   const [iteration, setIteration] = useState(1);
+  const [selections, setSelections] = useState({});
   const [playing, setPlaying] = useState(false);
   const current = order[index];
   const last = index === order.length - 1;
@@ -201,7 +203,8 @@ function AnimatedGraph({ graph, name, repo, onTool, repository = false, evidence
   }
   const sources = graphCodeEvidence(current, repo);
   const stepSources = sources.filter(item => matchesSnapshot(item, repo));
-  const codeSource = stepSources.find(item => item.kind === 'code' && readerEvidenceHref(item));
+  const ranges = stepSources.filter(item => item.kind === 'code' && readerEvidenceHref(item));
+  const codeSource = ranges[selections[current.id]] ?? ranges[0];
   const implementation = (repo || current.code || stepSources.length > 0) &&
     <EvidenceLinks items={stepSources} implementation={Boolean(repo || current.code)}/>;
   return <ReadingCard className="inline-flow explorer-card" label={t('architectureCard')} kicker={graph.title ? name : t('architectureCard')} title={graph.title || name}
@@ -242,7 +245,11 @@ function AnimatedGraph({ graph, name, repo, onTool, repository = false, evidence
     </div>}
     onEvidenceOpen={() => setPlaying(false)}
     evidence={<>
-      {implementation}
+      {codeSource?.raw !== undefined ? <React.Suspense fallback={<p>{t('preparingComponent')}</p>}>
+        <StepSource step={current} sources={ranges} selected={codeSource}
+          onSelect={index => setSelections(values => ({ ...values, [current.id]: index }))}/>
+        <EvidenceLinks items={stepSources.filter(item => item.kind === 'paper')}/>
+      </React.Suspense> : implementation}
       {current.snippet && codeSource && codeSource === sources.find(item => item.kind === 'code') && <details key={current.id}><DisclosureTrigger>{t('viewSnippet')}</DisclosureTrigger><SourceExcerpt text={current.snippet} activeLine={codeSource?.from}/></details>}
       {evidence}
       {!implementation && !evidence && <p className="muted">{t('noStepEvidence')}</p>}
