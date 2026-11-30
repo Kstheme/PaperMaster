@@ -116,6 +116,13 @@ async function route(req, res, url, { library, reader, models, followups, highli
     if (!id && method === 'POST') return json(res, tables.create(await body(req)), 201);
     if (id && !action && method === 'GET') return json(res, tables.get(id));
     if (id && action === 'candidates' && method === 'POST') return json(res, await tables.preview(id, await body(req), signal));
+    if (id && action === 'all-read' && method === 'GET') {
+      tables.get(id);
+      return json(res, tables.allReadSelection());
+    }
+    if (id && action === 'all-read' && method === 'POST') {
+      return streamMethodDraft(res, tables, id, await body(req), signal);
+    }
     if (id && action === 'apply' && method === 'POST') return json(res, tables.apply(id, await body(req)));
     if (id && action === 'rows' && member && method === 'PATCH') return json(res, tables.edit(id, member, await body(req)));
     if (id && action === 'rows' && member && method === 'DELETE') return json(res, tables.remove(id, member, await body(req)));
@@ -358,6 +365,29 @@ async function route(req, res, url, { library, reader, models, followups, highli
 function json(res, value, status = 200) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify(value));
+}
+
+async function streamMethodDraft(res, tables, id, input, signal) {
+  const disconnected = new AbortController();
+  const abort = () => disconnected.abort();
+  res.once('close', abort);
+  const send = event => {
+    if (!res.headersSent) res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8' });
+    res.write(JSON.stringify(event) + '\n');
+  };
+  try {
+    const draft = await tables.previewAllRead(id, input, AbortSignal.any([signal, disconnected.signal]),
+      progress => send({ type: 'progress', ...progress }));
+    send({ type: 'result', draft });
+  } catch (error) {
+    if (res.destroyed) return;
+    if (!res.headersSent) throw error;
+    if (!(error instanceof AppError)) console.error('PaperMaster method preview failed:', error.code || error.name);
+    send({ type: 'error', error: error instanceof AppError ? error.message : '本地服务无法完成请求。', code: error.code });
+  } finally {
+    res.removeListener('close', abort);
+    if (res.headersSent && !res.destroyed) res.end();
+  }
 }
 
 async function serveStatic(url, req, res) {

@@ -90,7 +90,10 @@ export function createReadingService(library, models) {
   }
 
   function update(job, fields) {
-    return library.put('jobs', { ...job, ...fields, updated: date() });
+    const updated = date();
+    const completedAt = job.completedAt ?? (job.status === 'completed' ? job.updated :
+      fields.status === 'completed' ? updated : undefined);
+    return library.put('jobs', { ...job, ...fields, completedAt, updated });
   }
 
   function present(job) {
