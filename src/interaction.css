@@ -67,6 +67,7 @@
 .lab-visual, .lab-inputs { min-width: 0; }
 .lab-visual { padding: 10px; border: 1px solid var(--line); background: var(--inset); border-radius: 8px; }
 .geometry { margin: 0; }
+.construction-board { position: relative; overflow: hidden; width: min(100%, 360px); margin: auto; aspect-ratio: 1; touch-action: none; }
 .geometry svg { display: block; width: min(100%, 360px); margin: auto; }
 .geometry figcaption, .plot-legend { text-align: center; color: var(--muted); font-size: 12px; }
 .geometry-handle { cursor: grab; touch-action: none; }
