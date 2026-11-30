@@ -11,6 +11,7 @@ import { MethodWorkspace } from './method-workspace.jsx';
 import { ConnectionPicker, EffortField, paperMatches, useAction, useCodexCatalog, useConnectionChoice } from './workbench-fields.jsx';
 import { MotionTabsList, positionHighlight } from './interface-motion.jsx';
 import { FirstReading, firstReadingSkipped, rememberFirstReading } from './first-reading.jsx';
+import { ZoteroImport } from './zotero-import.jsx';
 import { figureChapter, figureKeys } from '../server/reading-figures.js';
 import { LocaleProvider, translate, useLocale } from './locale.jsx';
 import './style.css';
@@ -66,6 +67,7 @@ function ImportPaper({ onPaper, onError, isMain }) {
         <button className="primary" disabled={busy}><Plus size={15}/>{t('importAction')}</button></div>
     </form>
     <p className="muted" role="status">{busy ? t('extracting') : t('pdfHint')}</p>
+    <ZoteroImport disabled={busy} onPaper={onPaper}/>
   </section>;
 }
 
@@ -209,9 +211,9 @@ function Connections({ library, onSaved, onUpdated, onError }) {
   </>;
 }
 
-function StartReading({ paper, library, connection, setConnection, onJob, onChanged, onError }) {
+function StartReading({ paper, initialVersionId, library, connection, setConnection, onJob, onChanged, onError }) {
   const [mode, setMode] = useState('');
-  const [version, setVersion] = useState(paper.versionId);
+  const [version, setVersion] = useState(initialVersionId || paper.versionId);
   const [focus, setFocus] = useState('');
   const [others, setOthers] = useState([]);
   const [repo, setRepo] = useState(null);
@@ -599,6 +601,7 @@ function App() {
   const t = (key, vars) => translate(interfaceLanguage, key, vars);
   useEffect(() => { document.documentElement.lang = interfaceLanguage === 'en' ? 'en' : 'zh-CN'; }, [interfaceLanguage]);
   const [selected, setSelected] = useState(incoming.get('paper') || localStorage.getItem('papermaster.paper') || '');
+  const [{ versionId: importedVersion, sequence: importSequence }, setImportSelection] = useState({ versionId: null, sequence: 0 });
   const [current, setCurrent] = useState(null);
   const [tab, setTab] = useState('read');
   const [query, setQuery] = useState('');
@@ -610,9 +613,11 @@ function App() {
   const [run, busy] = useAction(setError);
   const guideCatalog = useCodexCatalog(guide === 'open');
   const paper = library.papers.find(item => item.id === selected);
+  const readingKey = importedVersion ? importedVersion + ':' + importSequence : paper?.id;
   const foundPapers = library.papers.filter(item => paperMatches(item, query));
-  const requestedPdf = incoming.get('paper') === selected && paper?.versions.find(item => item.id === incoming.get('pdf'));
+  const requestedPdf = !importedVersion && incoming.get('paper') === selected && paper?.versions.find(item => item.id === incoming.get('pdf'));
   const visibleVersion = requestedPdf || (tab === 'result' && paper?.versions.find(item => item.id === current?.references[0]?.versionId))
+    || paper?.versions.find(item => item.id === importedVersion)
     || paper?.versions.find(item => item.id === paper.versionId);
   const hasActive = active(current?.status);
   const jobId = current?.id;
@@ -659,8 +664,9 @@ function App() {
     return () => { cancelled = true; clearTimeout(timer); };
   }, [jobId, hasActive, reload, setError]);
 
-  function select(id) {
+  function select(id, versionId = null) {
     setSelected(id); setCurrent(null); setTab('read');
+    setImportSelection(current => ({ versionId, sequence: current.sequence + 1 }));
     localStorage.setItem('papermaster.paper', id);
     localStorage.removeItem('papermaster.job');
   }
@@ -714,12 +720,13 @@ function App() {
       {guide === 'pending' && <p role="status">{t('loadingLibrary')}</p>}
       {guide === 'open' && <FirstReading step={guideStep} onStep={setGuideStep} paper={paper} connections={library.connections}
         onSkip={skipGuide}
-        importPanel={<ImportPaper isMain={false} onError={setError} onPaper={async result => { await reload(); select(result.id); }}/>}
+        importPanel={<ImportPaper isMain={false} onError={setError} onPaper={async (result, versionId) => { await reload(); select(result.id, versionId); }}/>}
         connectPanel={<ProviderForm library={library} catalog={guideCatalog} onSaved={async item => { await reload(); setConnection(item.id); }}/>}
-        readingPanel={<StartReading key={paper?.id} {...{ paper, library, connection, setConnection, onJob: finishGuide, onChanged: reload, onError: setError }}/>}/>}
+        readingPanel={<StartReading key={readingKey} initialVersionId={importedVersion}
+          {...{ paper, library, connection, setConnection, onJob: finishGuide, onChanged: reload, onError: setError }}/>}/>}
       {guide === 'workbench' && <>
-      {(showImport || (!paper && !['connections', 'methods'].includes(tab))) && <ImportPaper isMain={!paper && tab !== 'connections'} onError={setError} onPaper={async result => {
-        await reload(); select(result.id); setShowImport(false);
+      {(showImport || (!paper && !['connections', 'methods'].includes(tab))) && <ImportPaper isMain={!paper && tab !== 'connections'} onError={setError} onPaper={async (result, versionId) => {
+        await reload(); select(result.id, versionId); setShowImport(false);
       }}/>}
       {tab === 'connections' && <Connections library={library} onError={setError} onUpdated={reload}
         onSaved={async item => { await reload(); setConnection(item.id); }}/>}
@@ -749,7 +756,8 @@ function App() {
             <Tabs.Trigger value="read">{t('tabRead')}</Tabs.Trigger><Tabs.Trigger value="result" disabled={!current}>{t('tabResult')}</Tabs.Trigger>
             <Tabs.Trigger value="history">{t('tabHistory')}</Tabs.Trigger><Tabs.Trigger value="note">{t('tabNote')}</Tabs.Trigger>
           </MotionTabsList>
-          <Tabs.Content value="read"><StartReading key={paper.id} {...{ paper, library, connection, setConnection, onJob, onChanged: reload, onError: setError }}/></Tabs.Content>
+          <Tabs.Content value="read"><StartReading key={readingKey} initialVersionId={importedVersion}
+            {...{ paper, library, connection, setConnection, onJob, onChanged: reload, onError: setError }}/></Tabs.Content>
           <Tabs.Content value="result">{current && <JobView key={current.id} job={current} {...{ paper, library, onJob, onError: setError, onNote: () => setNoteSignal(value => value + 1) }}/>}</Tabs.Content>
           <Tabs.Content value="history"><section className="panel">
             <h2>{t('historyHeading')}</h2>

@@ -10,7 +10,7 @@ import { create } from 'tar';
 import { openLibrary, writeAtomic } from './library.js';
 import { credentialVault } from './credentials.js';
 import { AppError, requiredText } from './errors.js';
-import { attachRepository, importPaper, loadPaper, PDF_LIMIT } from './import.js';
+import { attachRepository, importPaper, importPaperVersion, loadPaper, PDF_LIMIT } from './import.js';
 import { connectionInUse, createReadingService, modes } from './reading.js';
 import { readingFigureParts, splitReadingMarkdown } from './reading-markdown.js';
 import { components, figureChapter, figureKeys } from './reading-figures.js';
@@ -25,6 +25,7 @@ import { traceRepository } from './repository-reading.js';
 import { readingRepositoryBlock } from './draw2think-reading.js';
 import { readLanguage, saveLanguage } from './language.js';
 import { readFirstReading, saveFirstReading } from './first-reading.js';
+import { zoteroLibrary, zoteroSelection } from './zotero.js';
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 const contentTypes = {
@@ -32,13 +33,14 @@ const contentTypes = {
   '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml',
   '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf',
 };
-export async function createApp({ directory, port = 0, remoteFetch, vault = credentialVault(), codex }) {
+export async function createApp({ directory, port = 0, remoteFetch, vault = credentialVault(), codex, zoteroFetch }) {
   const library = await openLibrary(directory);
   const models = modelServices(library, vault, remoteFetch, codex);
   const reader = createReadingService(library, models);
   const followups = followupService(library, models);
   const highlights = highlightService(library);
   const tables = methodTables(library, models, readNote);
+  const zotero = zoteroLibrary(zoteroFetch);
   const shutdown = new AbortController();
   const session = randomBytes(32).toString('hex');
   let mutation = Promise.resolve();
@@ -63,7 +65,7 @@ export async function createApp({ directory, port = 0, remoteFetch, vault = cred
         return json(res, { token: session });
       }
       if (req.headers['x-papermaster-session'] !== session) throw new AppError('请刷新页面以恢复本地会话。', 403);
-      await route(req, res, url, { library, reader, models, tables, followups, highlights, serialized, signal: shutdown.signal });
+      await route(req, res, url, { library, reader, models, tables, followups, highlights, zotero, serialized, signal: shutdown.signal });
     } catch (error) {
       if (res.headersSent || res.destroyed) { if (!res.writableEnded) res.destroy(); return; }
       if (error instanceof AppError) json(res, { error: error.message, code: error.code }, error.status);
@@ -92,7 +94,7 @@ export async function createApp({ directory, port = 0, remoteFetch, vault = cred
   };
 }
 
-async function route(req, res, url, { library, reader, models, followups, highlights, tables, serialized, signal }) {
+async function route(req, res, url, { library, reader, models, followups, highlights, tables, zotero, serialized, signal }) {
   const parts = url.pathname.slice('/api/'.length).split('/');
   const [resource, id, action, member] = parts;
   const method = req.method;
@@ -134,6 +136,26 @@ async function route(req, res, url, { library, reader, models, followups, highli
         return res.end(deliveryMarkdown(snapshot));
       }
       return json(res, snapshot);
+    }
+  }
+  if (resource === 'zotero') {
+    if (id === 'items' && !action && method === 'GET') {
+      const start = Number(url.searchParams.get('start') ?? 0);
+      if (!Number.isSafeInteger(start) || start < 0) throw new AppError('无效的 Zotero 分页位置。');
+      return json(res, await zotero.list({ start, query: url.searchParams.get('q')?.trim().slice(0, 255) }));
+    }
+    if (id === 'items' && action && member === 'attachments' && method === 'GET') {
+      const selection = zoteroSelection({
+        itemKey: action, serverId: url.searchParams.get('serverId') || null,
+        libraryId: Number(url.searchParams.get('libraryId') ?? 0),
+      });
+      return json(res, await zotero.attachments(selection));
+    }
+    if (id === 'import' && !action && method === 'POST') {
+      const selection = zoteroSelection(await body(req));
+      const pdf = await zotero.readPdf(selection);
+      const result = await serialized(() => importPaperVersion(library, pdf));
+      return json(res, result, result.reused ? 200 : 201);
     }
   }
   if (resource === 'papers' && method === 'POST' && !id) {
