@@ -1,3 +1,4 @@
+import { EvidenceCard } from './evidence-card.jsx';
 import React, { memo, useMemo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import * as Tabs from '@radix-ui/react-tabs';
 import { ArrowLeft, ArrowRight, BookmarkPlus } from 'lucide-react';
@@ -275,11 +276,10 @@ export function Reader({ id, sections, supplements, onAppend, busy, figures, ren
             onClick={() => openTool(toolbar.anchor.quote, { at: toolbar.anchor.start })}>{t('askSelection')}</button>}
           {toolbarHighlight && <button type="button" className="reading-highlight-write" onClick={() => deleteHighlight(toolbarHighlight)}>{t('deleteHighlight')}</button>}
         </div>}
-        {active.searched && <aside className="repo-reading-evidence">
-          <h3>{t('chapterEvidence')}</h3>
-          {active.evidence?.length ? <EvidenceLinks items={active.evidence}/> : <p className="muted">{t('noEvidence')}</p>}
-          <details><summary>{t('filesConsulted')}</summary><ul>{active.searched.map(file => <li key={file}><code>{file}</code></li>)}</ul></details>
-        </aside>}
+        {(active.searched || active.evidence) && <EvidenceCard label={t('chapterEvidence')}>
+          <EvidenceLinks items={active.evidence} implementation={Boolean(active.searched)}/>
+          {!!active.searched?.length && <details><summary>{t('filesConsulted')}</summary><ul>{active.searched.map(file => <li key={file}><code>{file}</code></li>)}</ul></details>}
+        </EvidenceCard>}
         {sections.length > 1 && <nav className="chapter-pagination" aria-label={t('adjacentChapters')}>
           {activeIndex > 0 && <button onClick={() => turnPage(activeIndex - 1)}><ArrowLeft size={15}/>{sections[activeIndex - 1].title}</button>}
           {activeIndex < sections.length - 1 && <button onClick={() => turnPage(activeIndex + 1)}>{sections[activeIndex + 1].title}<ArrowRight size={15}/></button>}

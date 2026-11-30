@@ -52,10 +52,8 @@ export function codeLocation(repo, file, from, to = from) {
 }
 
 export function matchesSnapshot(item, repo) {
-  if (item.kind !== 'code') return true;
-  return Boolean(repo && /^[0-9a-f]{40}$/i.test(repo.commit) && item.commit === repo.commit && item.repo === repo.url &&
-    typeof item.file === 'string' && item.file && Number.isInteger(item.from) && item.from > 0 &&
-    Number.isInteger(item.to) && item.to >= item.from && item.url === repoSourceUrl(repo, item.file, item.from, item.to));
+  if (item?.kind !== 'code') return Boolean(item);
+  return Boolean(repo && item.commit === repo.commit && item.repo === repo.url && readerEvidenceHref(item));
 }
 
 const compact = text => text.trim().replace(/\s+/g, ' ').toLowerCase();
@@ -85,9 +83,34 @@ export function validateEvidence(raw, { material, pages, repo, files = [], saved
   });
 }
 
-export function evidenceLabel(item) {
-  if (item.kind === 'code') return `${item.file} L${item.from}${item.to !== item.from ? '–' + item.to : ''} · ${item.commit}`;
-  return `${item.title} · ${item.version}${item.page ? ' · 第 ' + item.page + ' 页' : ''}${item.label ? ' · ' + item.label : ''}`;
+// Reader verification requires an exact page or source range. Saved URL hints may be stale.
+export function readerEvidenceHref(item) {
+  if (item?.kind === 'paper' && uuid.test(item.paperId) && uuid.test(item.versionId) && Number.isSafeInteger(item.page) && item.page > 0)
+    return '/?paper=' + item.paperId + '&pdf=' + item.versionId + '&page=' + item.page;
+  if (item?.kind === 'code' && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/i.test(item.repo) && /^[a-f\d]{40}$/i.test(item.commit)
+      && typeof item.file === 'string' && item.file.split('/').every(part => part && part !== '.' && part !== '..')
+      && Number.isSafeInteger(item.from) && item.from > 0 && Number.isSafeInteger(item.to ?? item.from) && (item.to ?? item.from) >= item.from)
+    return repoSourceUrl({ url: item.repo, commit: item.commit }, item.file, item.from, item.to);
+  return null;
+}
+
+export function graphCodeEvidence(node, repo) {
+  const items = node.evidence || [];
+  if (items.some(item => item.kind === 'code') || !node.code?.file || !repo || !node.code.line) return items;
+  return [...items, codeLocation(repo, node.code.file, node.code.line)];
+}
+
+export function readerEvidenceMarkdown(item, language = 'zh') {
+  const href = readerEvidenceHref(item);
+  if (!href) return '';
+  const externalPdf = item.kind === 'paper' &&
+    item.url === 'https://arxiv.org/pdf/' + item.version + '#page=' + item.page && /v\d+$/.test(item.version);
+  return `[${markdownText(evidenceLabel(item, language))}](<${externalPdf ? item.url : href}>)`;
+}
+
+export function evidenceLabel(item, language = 'zh') {
+  if (item.kind === 'code') return `${item.file} L${item.from}${item.to > item.from ? '–' + item.to : ''} · ${item.commit}`;
+  return `${item.title} · ${item.version}${item.page ? (language === 'en' ? ' · page ' + item.page : ' · 第 ' + item.page + ' 页') : ''}${item.label ? ' · ' + item.label : ''}`;
 }
 
 export function evidenceHref(item) {

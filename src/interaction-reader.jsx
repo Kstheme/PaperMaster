@@ -1,14 +1,14 @@
+import { EvidenceCard, EvidenceLinks } from './evidence-card.jsx';
+import { graphCodeEvidence, matchesSnapshot, readerEvidenceHref } from '../server/evidence.js';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { BookOpen, Check, Pause, Play, RotateCcw } from 'lucide-react';
 import { DemoSupplement } from './demo-supplement.jsx';
 import { figureChapter } from '../server/reading-figures.js';
 import { needsDemoSupplement, readChapterDemo } from '../server/chapter-demo.js';
-import { matchesSnapshot } from '../server/evidence.js';
 import { api } from './api.js';
 import { FormulaLab } from './formula-lab.jsx';
 import { Markdown } from './markdown.jsx';
 import { ReadingCard } from './reading-card.jsx';
-import { EvidenceLinks } from './workbench-fields.jsx';
 import { RepositoryWorkbench } from './repository-workbench.jsx';
 import { useLocale } from './locale.jsx';
 
@@ -19,7 +19,7 @@ export function ReadingFigure({ name, job, repo, supplements, onRetry, busy, onN
   const record = job.interaction.components[name];
   const original = record?.status === 'ready' ? record.data : undefined;
   const data = name.startsWith('formula') ? readChapterDemo(original, t) : original;
-  const source = record?.source ? <SourcePreview source={record.source} jobId={job.id}/> : null;
+  const source = record?.source ? <SourcePreview source={record.source} job={job}/> : null;
   const ask = () => onTool([data.title, data.latex, data.claim, record.source?.caption].filter(Boolean).join('\n'), { component: name });
   const figureName = t('figure.' + name);
   const linked = new URLSearchParams(window.location.search);
@@ -37,7 +37,7 @@ export function ReadingFigure({ name, job, repo, supplements, onRetry, busy, onN
         onTool={onTool && ((text, context) => onTool(text, { ...context, component: name }))} evidence={source}/>
         : name.startsWith('formula') ? <FormulaLab demo={data} jobId={job.id} component={name} onNote={onNote} evidence={source} onAsk={onTool && ask}/>
           : <ExperimentTable table={data} name={figureName} evidence={source} onAsk={onTool && ask}/>}
-    {!supplement && job.mode !== 'deep' && record?.source && !data && <SourcePreview source={record.source} jobId={job.id}/>}
+    {!supplement && !data && source && <EvidenceCard>{source}</EvidenceCard>}
   </div>;
 }
 
@@ -45,7 +45,7 @@ export function ReadingSources({ job }) {
   const { t } = useLocale();
   return job.interaction?.sources?.length > 0 && <details className="reading-sources">
     <summary>{t('sourceCatalog')}</summary>
-    {job.interaction.sources.map(source => <SourcePreview key={source.id} source={source} jobId={job.id}/>)}
+    {job.interaction.sources.map(source => <SourcePreview key={source.id} source={source} job={job}/>)}
   </details>;
 }
 
@@ -56,13 +56,12 @@ export function RepositoryReading({ block, repo, onTool, initialStep }) {
   const sources = (block.evidence || []).filter(item => matchesSnapshot(item, repo));
   return <section className="repo-reading-block" aria-label={block.title}>
     {guide?.nodes?.length ? <RepositoryWorkbench key={block.key} guide={guide} repo={repo} onTool={onTool} initialStep={initialStep}/>
-      : <h3>{block.title}</h3>}
-    <details open={!guide?.nodes?.length} className="repo-reading-evidence">
-      <summary>{t('implementationNotes')}</summary>
-      <Markdown>{block.markdown}</Markdown>
-      {sources.length ? <EvidenceLinks items={sources}/> : <p className="muted">{t('noImplementationEvidence')}</p>}
-      <details><summary>{t('filesConsulted')}</summary><ul>{(block.searched || []).map(file => <li key={file}><code>{file}</code></li>)}</ul></details>
-    </details>
+      : <><h3>{block.title}</h3><Markdown>{block.markdown}</Markdown></>}
+    <EvidenceCard label={t('implementationNotes')}>
+      {guide?.nodes?.length > 0 && <Markdown>{block.markdown}</Markdown>}
+      <EvidenceLinks items={sources} implementation/>
+      {!!block.searched?.length && <details><summary>{t('filesConsulted')}</summary><ul>{block.searched.map(file => <li key={file}><code>{file}</code></li>)}</ul></details>}
+    </EvidenceCard>
   </section>;
 }
 
@@ -99,10 +98,11 @@ function AnimatedGraph({ graph, name, repo, onTool, repository = false, evidence
     setPlaying(false);
     setIndex(order.findIndex(item => item.id === node));
   }
-  const implementation = current.evidence?.length ? <EvidenceLinks items={current.evidence}/> : repo && (current.code ? <a className="module-source" href={repo.url + '/blob/' + repo.commit + '/' +
-    current.code.file.split('/').map(encodeURIComponent).join('/') + (current.code.line ? '#L' + current.code.line : '')} target="_blank" rel="noreferrer">
-    {current.code.file}{current.code.symbol && ' · ' + current.code.symbol}</a>
-    : <p className="muted">{t('repoUnconfirmed')}</p>);
+  const sources = graphCodeEvidence(current, repo);
+  const stepSources = sources.filter(item => matchesSnapshot(item, repo));
+  const codeSource = stepSources.find(item => item.kind === 'code' && readerEvidenceHref(item));
+  const implementation = (repo || current.code || stepSources.length > 0) &&
+    <EvidenceLinks items={stepSources} implementation={Boolean(repo || current.code)}/>;
   return <ReadingCard className="inline-flow explorer-card" label={t('architectureCard')} kicker={graph.title ? name : t('architectureCard')} title={graph.title || name}
     intro={graph.intro && <Markdown>{graph.intro}</Markdown>}
     actions={<>
@@ -124,14 +124,15 @@ function AnimatedGraph({ graph, name, repo, onTool, repository = false, evidence
       <dl>{[[t('inputLabel'), current.input], [t('operationLabel'), current.operation], [t('outputLabel'), current.output]].map(([label, value]) =>
         <div key={label}><dt>{label}</dt><dd><Markdown>{value}</Markdown></dd></div>)}</dl>
     </div>}
+    onEvidenceOpen={() => setPlaying(false)}
     evidence={<>
       {implementation}
-      {current.snippet && <details key={current.id}><summary>{t('viewSnippet')}</summary><pre className="file-code">{current.snippet}</pre></details>}
+      {current.snippet && codeSource && codeSource === sources.find(item => item.kind === 'code') && <details key={current.id}><summary>{t('viewSnippet')}</summary><pre className="file-code">{current.snippet}</pre></details>}
       {evidence}
-      {!implementation && !current.snippet && !evidence && <p className="muted">{t('noStepEvidence')}</p>}
+      {!implementation && !evidence && <p className="muted">{t('noStepEvidence')}</p>}
     </>}
     save={onTool ? <div className="actions"><button type="button" onClick={() => onTool([current.title, current.operation].join('\n'),
-      { repoId: repo?.id, file: current.evidence?.find(item => item.kind === 'code')?.file || current.code?.file,
+      { repoId: repo?.id, file: codeSource?.file,
         repositoryStep: current.id })}>{t('askStep')}</button></div>
       : <p className="muted">{t('cannotAskStep')}</p>}/>;
 }
@@ -261,25 +262,27 @@ function ExperimentTable({ table, name, evidence, onAsk }) {
       : <p className="muted">{t('cannotAskComparison')}</p>}/>;
 }
 
-function SourcePreview({ source, jobId }) {
+function SourcePreview({ source, job }) {
   const { t } = useLocale();
+  const jobId = job.id;
+  const ref = job.references[0];
   const [open, setOpen] = useState(false);
   const [state, setState] = useState({});
   useEffect(() => {
-    if (!open) return;
+    if (!open || source.image === false) return;
     const controller = new AbortController();
     let url;
     setState({});
     api(`jobs/${jobId}/asset/${source.id}`, { blob: true, signal: controller.signal }).then(blob => {
       if (!controller.signal.aborted) { url = URL.createObjectURL(blob); setState({ url }); }
-    }).catch(error => { if (!controller.signal.aborted) setState({ error: error.message }); });
+    }).catch(() => { if (!controller.signal.aborted) setState({ failed: true }); });
     return () => { controller.abort(); if (url) URL.revokeObjectURL(url); };
-  }, [open, source.id, jobId]);
+  }, [open, source.id, source.image, jobId]);
   return <details className="source-preview" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary><BookOpen size={15}/>{t('sourceOriginal', { kind: source.type === 'table' ? t('sourceTable') : t('sourceFigure'), number: source.number, page: source.page })}</summary>
     {open && <div>
-      <p>{source.caption}</p>
-      {state.url ? <img src={state.url} alt={source.caption}/> : <p role="status" className="muted">{state.error || t('loadingLocalFigure')}</p>}
+      <EvidenceLinks items={[{ kind: 'paper', paperId: ref.id, versionId: ref.versionId, page: source.page, title: source.caption }]}/>
+      {state.url ? <img src={state.url} alt={source.caption}/> : source.image !== false && <p role="status" className="muted">{t(state.failed ? 'figureUnavailable' : 'loadingLocalFigure')}</p>}
     </div>}
   </details>;
 }

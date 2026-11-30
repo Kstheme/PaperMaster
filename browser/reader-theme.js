@@ -120,11 +120,18 @@ test('Windows reader switches themes in place during exploration and streamed fe
     const figure = page.getByRole('img', { name: 'Score legend' });
     await figure.evaluate(img => img.decode());
     async function paperPixels() {
-      await figure.scrollIntoViewIfNeeded();
-      const { x, y, width, height } = await figure.boundingBox();
-      // Exclude the themed frame and any fractional edge pixels.
-      return page.screenshot({ clip: { x: Math.ceil(x) + 2, y: Math.ceil(y) + 2,
-        width: Math.floor(width) - 4, height: Math.floor(height) - 4 } });
+      // Crop the themed frame from the element screenshot, independent of page scroll and fractional layout.
+      const png = await figure.screenshot();
+      return page.evaluate(async base64 => {
+        const image = new Image();
+        image.src = 'data:image/png;base64,' + base64;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = image.width - 4;
+        canvas.height = image.height - 4;
+        canvas.getContext('2d').drawImage(image, -2, -2);
+        return canvas.toDataURL();
+      }, png.toString('base64'));
     }
     const dayFigure = await paperPixels();
     await theme.selectOption('dark');
@@ -132,7 +139,7 @@ test('Windows reader switches themes in place during exploration and streamed fe
     await checkReading();
     assert.equal(await slider.inputValue(), value);
     assert.notEqual(await chartColor(), dayChart);
-    assert.ok(dayFigure.equals(await paperPixels()), 'The displayed original figure changed color');
+    assert.equal(await paperPixels(), dayFigure, 'The displayed original figure changed color');
     await page.getByRole('heading', { name: section.title }).waitFor();
     await page.emulateMedia({ colorScheme: 'dark' });
     await page.emulateMedia({ colorScheme: 'light' });
@@ -150,6 +157,11 @@ test('Windows reader switches themes in place during exploration and streamed fe
     assert.equal(await ray.inputValue(), angle);
     assert.equal(await page.getByRole('button', { name: new RegExp(graph.nodes[1].title) }).getAttribute('aria-pressed'), 'true');
     assert.notEqual(await rayColor(), nightDrawing);
+    const pinned = graph.nodes[1].evidence.find(item => item.kind === 'code').url;
+    await page.locator('.repository-workbench .evidence-trigger').click();
+    const dialog = page.getByRole('dialog');
+    assert.equal(await dialog.getByRole('link').getAttribute('href'), pinned);
+    await page.keyboard.press('Escape');
     await page.goto(link(skim));
     await page.getByRole('heading', { name: section.title }).waitFor();
     await theme.selectOption('dark');
@@ -179,13 +191,16 @@ test('Windows reader switches themes in place during exploration and streamed fe
     await reopened.getByText('The ranking is correct.', { exact: true }).waitFor();
     assert.equal(calls, 1);
 
-    await reopened.goto(app.url + '/?paper=' + id + '&pdf=' + versionId + '&page=1');
-    const original = reopened.getByRole('link', { name: /PDF/i }).filter({ visible: true });
+    await reopened.goto(app.url + '/?paper=' + id + '&pdf=' + versionId);
+    const evidencePage = await context.newPage();
+    await evidencePage.goto(app.url + '/?paper=' + id + '&pdf=' + versionId + '&page=1');
+    const original = evidencePage.getByRole('link', { name: /PDF/i });
     const href = await original.getAttribute('href');
-    await selector.selectOption('dark');
-    assert.equal(await original.getAttribute('href'), href);
+    assert.match(href, /#page=1$/);
     for (const preference of ['dark', 'light']) {
       await selector.selectOption(preference);
+      await scheme(evidencePage, preference);
+      assert.equal(await original.getAttribute('href'), href);
       const pending = reopened.waitForEvent('download');
       await reopened.getByRole('button', { name: 'Download original' }).click();
       const downloaded = await pending;
