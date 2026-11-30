@@ -1,5 +1,8 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { BookOpen, Check, Pause, Play, RotateCcw } from 'lucide-react';
+import { DemoSupplement } from './demo-supplement.jsx';
+import { figureChapter } from '../server/reading-figures.js';
+import { needsDemoSupplement, readChapterDemo } from '../server/chapter-demo.js';
 import { matchesSnapshot } from '../server/evidence.js';
 import { api } from './api.js';
 import { FormulaLab } from './formula-lab.jsx';
@@ -11,22 +14,30 @@ import { useLocale } from './locale.jsx';
 
 const working = job => ['queued', 'running'].includes(job.status);
 
-export function ReadingFigure({ name, job, repo, onRetry, busy, onNote, onTool }) {
+export function ReadingFigure({ name, job, repo, supplements, onRetry, busy, onNote, onTool }) {
   const { t } = useLocale();
   const record = job.interaction.components[name];
-  const data = record?.status === 'ready' ? record.data : undefined;
+  const original = record?.status === 'ready' ? record.data : undefined;
+  const data = name.startsWith('formula') ? readChapterDemo(original, t) : original;
   const source = record?.source ? <SourcePreview source={record.source} jobId={job.id}/> : null;
   const ask = () => onTool([data.title, data.latex, data.claim, record.source?.caption].filter(Boolean).join('\n'), { component: name });
   const figureName = t('figure.' + name);
   const linked = new URLSearchParams(window.location.search);
   const initialStep = linked.get('job') === job.id && linked.get('component') === name ? linked.get('step') : null;
+  const section = figureChapter(job.mode, name);
+  const supplement = supplements && needsDemoSupplement({ key: section }, name, repo, job);
   return <div className="chapter-figure" data-reading-figure={name}>
-    {!data ? <ComponentState name={name} record={record} job={job} onRetry={onRetry} canRetry={!busy && !working(job)}/>
+    {supplement ? <>
+      <h3>{typeof original?.title === 'string' ? original.title : figureName}</h3>
+      {typeof original?.explanation === 'string' && <Markdown>{original.explanation}</Markdown>}
+      {source}
+      <DemoSupplement section={section} kind={name} repo={repo} supplements={supplements}/>
+    </> : !data ? <ComponentState name={name} record={record} job={job} onRetry={onRetry} canRetry={!busy && !working(job)}/>
       : name.startsWith('graph') ? <AnimatedGraph graph={data} name={figureName} repo={repo} initialStep={initialStep}
         onTool={onTool && ((text, context) => onTool(text, { ...context, component: name }))} evidence={source}/>
         : name.startsWith('formula') ? <FormulaLab demo={data} jobId={job.id} component={name} onNote={onNote} evidence={source} onAsk={onTool && ask}/>
           : <ExperimentTable table={data} name={figureName} evidence={source} onAsk={onTool && ask}/>}
-    {job.mode !== 'deep' && record?.source && !data && <SourcePreview source={record.source} jobId={job.id}/>}
+    {!supplement && job.mode !== 'deep' && record?.source && !data && <SourcePreview source={record.source} jobId={job.id}/>}
   </div>;
 }
 
@@ -40,12 +51,13 @@ export function ReadingSources({ job }) {
 
 export function RepositoryReading({ block, repo, onTool, initialStep }) {
   const { t } = useLocale();
-  const guide = block.walkthrough ?? block.graph;
+  const original = block.walkthrough ?? block.graph;
+  const guide = original && { ...original, geometry: readChapterDemo(original.geometry, t) };
   const sources = (block.evidence || []).filter(item => matchesSnapshot(item, repo));
   return <section className="repo-reading-block" aria-label={block.title}>
-    {guide?.nodes.length ? <RepositoryWorkbench key={block.key} guide={guide} repo={repo} onTool={onTool} initialStep={initialStep}/>
+    {guide?.nodes?.length ? <RepositoryWorkbench key={block.key} guide={guide} repo={repo} onTool={onTool} initialStep={initialStep}/>
       : <h3>{block.title}</h3>}
-    <details open={!guide?.nodes.length} className="repo-reading-evidence">
+    <details open={!guide?.nodes?.length} className="repo-reading-evidence">
       <summary>{t('implementationNotes')}</summary>
       <Markdown>{block.markdown}</Markdown>
       {sources.length ? <EvidenceLinks items={sources}/> : <p className="muted">{t('noImplementationEvidence')}</p>}

@@ -518,9 +518,26 @@ function JobView({ job, paper, library, onJob, onError, onNote }) {
       onNote();
     });
   }
-  const reader = readable.length > 0 ? <Reader key={job.id} id={job.id} sections={readable} busy={busy} repo={repo}
+  const [supplementStates, setSupplementStates] = useState({});
+  const supplements = !active(job.status) && job.references.length === 1 && ['skim', 'deep', 'guided', 'repo'].includes(job.mode) && {
+    records: job.demoSupplements, states: supplementStates,
+    picker: !library.connections.some(item => item.id === job.connectionId) &&
+      <ConnectionPicker library={library} value={resumeConnection} onChange={setResumeConnection} {...connectionLabels}/>,
+    async request(section, kind) {
+      const slot = section + '/' + kind;
+      const update = state => setSupplementStates(previous => ({ ...previous, [slot]: state }));
+      update({ pending: true });
+      try {
+        const saved = await api(path + '/demo-supplement/' + encodeURIComponent(section) + '/' + kind, {
+          method: 'POST', json: { connectionId: resumeConnection },
+        });
+        update({ saved });
+      } catch (error) { update({ error: error.message }); }
+    },
+  };
+  const reader = readable.length > 0 ? <Reader key={job.id} id={job.id} sections={readable} supplements={supplements} busy={busy} repo={repo}
     onTool={canFollow ? openFollowup : undefined} onChapter={setChapter}
-    figures={figures} renderFigure={(name, onTool) => <ReadingFigure name={name} job={job} repo={repo} busy={busy} onNote={onNote} onTool={onTool}
+    figures={figures} renderFigure={(name, onTool) => <ReadingFigure name={name} supplements={supplements} job={job} repo={repo} busy={busy} onNote={onNote} onTool={onTool}
       onRetry={key => run(async () => onJob(await api(path + '/component/' + key, { method: 'POST' })))}/>}
     onNote={onNote} canAppendNote={job.status === 'completed' && job.mode !== 'compare'}
     onAppend={job.status === 'completed' && job.mode !== 'compare' ? append : null}/> : null;

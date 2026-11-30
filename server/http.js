@@ -22,6 +22,7 @@ import { followupService } from './followups.js';
 import { highlightService } from './highlights.js';
 import { deliveryMarkdown, methodTables } from './method-tables.js';
 import { repositoryFiles, traceRepository } from './repository-reading.js';
+import { demoSupplementService } from './demo-supplement.js';
 import { readLanguage, saveLanguage } from './language.js';
 import { readFirstReading, saveFirstReading } from './first-reading.js';
 import { paperRelationships } from './paper-relationships.js';
@@ -39,6 +40,7 @@ export async function createApp({ directory, port = 0, remoteFetch, vault = cred
   const library = await openLibrary(directory);
   const models = modelServices(library, vault, remoteFetch, codex, openCodeConnect);
   const shutdown = new AbortController();
+  const supplementDemo = demoSupplementService(library, models, shutdown.signal);
   const relationships = paperRelationships(library, models, shutdown.signal);
   const reader = createReadingService(library, models, relationships.readingCompleted);
   const followups = followupService(library, models);
@@ -69,7 +71,7 @@ export async function createApp({ directory, port = 0, remoteFetch, vault = cred
         return json(res, { token: session });
       }
       if (req.headers['x-papermaster-session'] !== session) throw new AppError('请刷新页面以恢复本地会话。', 403);
-      await route(req, res, url, { library, reader, models, tables, followups, highlights, relationships, zotero, noteReturn, serialized, signal: shutdown.signal });
+      await route(req, res, url, { library, reader, models, supplementDemo, tables, followups, highlights, relationships, zotero, noteReturn, serialized, signal: shutdown.signal });
     } catch (error) {
       if (res.headersSent || res.destroyed) { if (!res.writableEnded) res.destroy(); return; }
       if (error instanceof AppError) json(res, { error: error.message, code: error.code }, error.status);
@@ -105,7 +107,7 @@ export async function createApp({ directory, port = 0, remoteFetch, vault = cred
   };
 }
 
-async function route(req, res, url, { library, reader, models, followups, highlights, tables, relationships, zotero, noteReturn, serialized, signal }) {
+async function route(req, res, url, { library, reader, models, supplementDemo, followups, highlights, tables, relationships, zotero, noteReturn, serialized, signal }) {
   const parts = url.pathname.slice('/api/'.length).split('/');
   const [resource, id, action, member] = parts;
   const method = req.method;
@@ -284,6 +286,10 @@ async function route(req, res, url, { library, reader, models, followups, highli
     if (id) {
       const job = get('jobs', id);
       if (!action && method === 'GET') return json(res, reader.present(job));
+      if (action === 'demo-supplement' && member && parts.length === 5 && method === 'POST') {
+        const input = await body(req);
+        return json(res, await supplementDemo(job, member, parts[4], input.connectionId));
+      }
       if (action === 'followups' && !member && method === 'GET') return json(res, followups.list(id));
       if (action === 'followups' && member && !parts[4] && method === 'DELETE') return json(res, followups.remove(id, member));
       if (action === 'followups' && member && parts[4] === 'stop' && !parts[5] && method === 'POST') {

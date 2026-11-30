@@ -12,14 +12,16 @@ import { HighlightAnnotation } from './highlight-annotation.jsx';
 import { readingFigureParts, splitReadingMarkdown } from '../server/reading-markdown.js';
 import { useLocale } from './locale.jsx';
 import { FormulaLab } from './formula-lab.jsx';
-import { readChapterDemo } from './chapter-demo.js';
+import { RepositoryWorkbench } from './repository-workbench.jsx';
+import { DemoSupplement } from './demo-supplement.jsx';
+import { needsDemoSupplement, repositoryDemoBlock, readChapterDemo } from '../server/chapter-demo.js';
 
 export function sectionsWithDraft(sections, draft, generating) {
   if (!draft || sections.some(section => section.key === draft.key)) return sections;
   return [...sections, { ...draft, draftStatus: generating ? 'generating' : 'incomplete' }];
 }
 
-export function Reader({ id, sections, onAppend, busy, figures, renderFigure, onTool, onChapter, repo, onNote, canAppendNote = false }) {
+export function Reader({ id, sections, supplements, onAppend, busy, figures, renderFigure, onTool, onChapter, repo, onNote, canAppendNote = false }) {
   const storageKey = 'papermaster.chapter.' + id;
   const [selected, setSelected] = useState(() => localStorage.getItem(storageKey));
   const activeIndex = Math.max(0, sections.findIndex(item => item.key === selected));
@@ -260,7 +262,7 @@ export function Reader({ id, sections, onAppend, busy, figures, renderFigure, on
         </div>
         {highlightError && <p className="error" role="alert">{highlightError}</p>}
         {active.draftStatus && <p className="muted" role="status">{t('draft.' + active.draftStatus)}</p>}
-        <Chapter item={active} figures={figures?.[active.key]} repo={repo} initialStep={initialStep}
+        <Chapter item={active} supplements={supplements} figures={figures?.[active.key]} repo={repo} initialStep={initialStep}
           bodyRef={active.draftStatus ? undefined : bodyRef} onTool={onTool && !active.draftStatus ? openTool : undefined}
           renderFigure={name => renderFigure(name, onTool && !active.draftStatus ? openTool : undefined)}/>
         {toolbar && !active.draftStatus && <div className="reading-highlight-toolbar" role="toolbar" aria-label={t('readingHighlight')} style={{ top: toolbar.top, left: toolbar.left }}
@@ -293,18 +295,28 @@ const ChapterMarkdown = memo(function ChapterMarkdown({ children }) {
   return <Markdown chapter>{children}</Markdown>;
 });
 
-function Chapter({ item, figures, renderFigure, repo, onTool, initialStep, bodyRef }) {
+function Chapter({ item, supplements, figures, renderFigure, repo, onTool, initialStep, bodyRef }) {
   const { t } = useLocale();
   const sample = Boolean(item.sample?.length);
   const demo = useMemo(() => readChapterDemo(item.simulation, t), [item.simulation, t]);
   const { before, after } = splitReadingMarkdown(item.markdown, sample || demo);
+  const supplement = kind => supplements && !item.draftStatus && needsDemoSupplement(item, kind, repo) &&
+    <DemoSupplement section={item.key} kind={kind} repo={repo} supplements={supplements}/>;
+  const repository = repositoryDemoBlock(item);
+  const standaloneGuide = !item.repository && (repository?.walkthrough ?? repository?.graph);
+  const repositoryView = repository && <>
+    {item.repository ? <RepositoryReading block={repository} repo={repo} onTool={onTool} initialStep={initialStep}/>
+      : standaloneGuide?.nodes?.length > 0 && <RepositoryWorkbench guide={{ ...standaloneGuide, geometry: readChapterDemo(standaloneGuide.geometry, t) }}
+        repo={repo} onTool={onTool} initialStep={initialStep}/>}
+    {supplement('repository')}
+  </>;
   const keys = [...(figures || []), ...(item.repository ? [item.repository.key] : [])];
   const leading = readingFigureParts(before, keys, false);
   const remaining = keys.filter(key => !leading.some(part => part.key === key));
   const trailing = readingFigureParts(after, remaining, !item.draftStatus || !figures);
   const renderPart = (part, index) => part.key
     ? <React.Fragment key={part.key}>{part.key === item.repository?.key
-      ? <RepositoryReading block={item.repository} repo={repo} onTool={onTool} initialStep={initialStep}/> : renderFigure(part.key)}</React.Fragment>
+      ? repositoryView : renderFigure(part.key)}</React.Fragment>
     : <ChapterMarkdown key={index}>{part.markdown}</ChapterMarkdown>;
   return <>
     {item.summary && <div className="chapter-summary"><Markdown>{item.summary}</Markdown></div>}
@@ -322,6 +334,8 @@ function Chapter({ item, figures, renderFigure, repo, onTool, initialStep, bodyR
         <Tabs.Content value="formula"><FormulaLab key={item.key} demo={demo}/></Tabs.Content>
         <Tabs.Content value="sample"><Sample steps={item.sample}/></Tabs.Content>
       </Tabs.Root> : sample ? <Sample steps={item.sample}/> : demo ? <FormulaLab key={item.key} demo={demo}/> : null}
+      {supplement('chapter')}
+      {!item.repository && repositoryView}
       {trailing.map(renderPart)}
     </div>
   </>;
