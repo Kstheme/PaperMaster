@@ -63,7 +63,7 @@ function attemptPrompt(job, attempt, targets, source, answer, fragments) {
       : 'At the maximum repair depth return repair as null. If the active result does not pass, return example as a Markdown string with a complete worked example on a different case, so the reader can retry the original independently.',
     'Return example as null unless a complete worked example was requested. A repair answer can assess only its active repair target.',
     'The answer includes the reader’s preceding fragments when supplementing. Assess only those reader words. For repair decisions, count any previously passed understanding or English dimension indicated on the target. Return repair as null when all required dimensions have now passed.',
-    'The ordered observations are the snapshots the reader chose to cite. demoState captures the controls at submission. Use them to interpret references in the corresponding answer fragment. Changing controls or producing a reading earns no understanding or academic English credit.',
+    'The ordered observations are the snapshots the reader chose to cite. demoState captures the controls at submission. Use them to interpret references in the corresponding answer fragment. When a snapshot records a problem, use its reason and surviving readings to assess the reader’s explanation of the undefined construction. Changing controls or producing a reading earns no understanding or academic English credit.',
     JSON.stringify({ ...source, targetId, depth, answer, targets, observations: attempt.observations, demoState: attempt.demoState,
       ...(fragments.length > 1 && { fragments: fragments.map(({ answer, observations, demoState }) => ({ answer, observations, demoState })) }) }),
   ].join('\n\n');
