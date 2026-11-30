@@ -21,8 +21,7 @@ import { evidenceMarkdown, markdownText, uuid as idPattern } from './evidence.js
 import { followupService } from './followups.js';
 import { highlightService } from './highlights.js';
 import { deliveryMarkdown, methodTables } from './method-tables.js';
-import { traceRepository } from './repository-reading.js';
-import { readingRepositoryBlock } from './draw2think-reading.js';
+import { repositoryFiles, traceRepository } from './repository-reading.js';
 import { readLanguage, saveLanguage } from './language.js';
 import { readFirstReading, saveFirstReading } from './first-reading.js';
 import { paperRelationships } from './paper-relationships.js';
@@ -199,9 +198,8 @@ async function route(req, res, url, { library, reader, models, followups, highli
       return json(res, await attachRepository(library, paper, input), 201);
     }
     if (action === 'repo' && member && method === 'GET') {
-      const repo = paper.repos.find(item => item.id === member);
+      const { repo, files } = await repositoryFiles(library, paper, member);
       if (!repo) throw new AppError('仓库快照不存在。', 404);
-      const files = JSON.parse(await readFile(library.path(paper.id, repo.id + '.repo.json'), 'utf8'));
       return json(res, { repo, files });
     }
     if (action === 'title' && method === 'PATCH') {
@@ -576,7 +574,7 @@ function exportJob(library, job, key, title = true) {
     if (section.repository) keys.push(section.repository.key);
     const body = readingFigureParts(splitReadingMarkdown(section.markdown, false).before, keys)
       .flatMap(part => {
-        const block = readingRepositoryBlock(section, papers[0].paper, papers[0].version, repo);
+        const block = section.repository;
         if (part.key && part.key === block?.key) {
           const guide = block.walkthrough ?? block.graph;
           return ['#### ' + (guide?.title || block.title), guide?.sample, block.markdown, ...(guide?.nodes || []).map(node =>

@@ -6,7 +6,7 @@ import { Markdown } from './markdown.jsx';
 import { ReadingCard } from './reading-card.jsx';
 import { useLocale } from './locale.jsx';
 
-const number = value => Array.isArray(value) ? '[' + value.map(number).join(', ') + ']' : Number(value.toFixed(4)).toString();
+export const formatReading = value => Array.isArray(value) ? '[' + value.map(formatReading).join(', ') + ']' : Number(value.toFixed(4)).toString();
 const initial = demo => Object.fromEntries(demo.inputs.map(item => [item.id, item.value]));
 const palette = Array.from({ length: 6 }, (_, i) => 'var(--chart-' + (i + 1) + ')');
 
@@ -70,14 +70,14 @@ export function FormulaLab({ demo, jobId, component, onNote, evidence, onAsk }) 
     result={<>
       {problem && <p role="status" className="error">{problem}</p>}
       {result && <dl className="lab-results">{demo.outputs.map(id => <div key={id}>
-        <dt>{demo.steps.find(item => item.id === id)?.label || id}</dt><dd><output>{number(result[id])}</output></dd>
+        <dt>{demo.steps.find(item => item.id === id)?.label || id}</dt><dd><output>{formatReading(result[id])}</output></dd>
       </div>)}</dl>}
       <details><summary>{t('formulaSymbols')}</summary>
         <Markdown>{'$$\n' + demo.latex.replace(/^\$+|\$+$/g, '') + '\n$$'}</Markdown>
         <dl className="lab-results">{demo.inputs.map(item => <div key={item.id}><dt>{item.label}</dt><dd>{item.id}</dd></div>)}</dl>
       </details>
       {result && intermediate.length > 0 && <details><summary>{t('intermediateResults')}</summary>
-        <dl className="lab-results">{intermediate.map(item => <div key={item.id}><dt>{item.label}</dt><dd>{number(result[item.id])}</dd></div>)}</dl>
+        <dl className="lab-results">{intermediate.map(item => <div key={item.id}><dt>{item.label}</dt><dd>{formatReading(result[item.id])}</dd></div>)}</dl>
       </details>}
       <details><summary>{t('outputChange')}</summary><Markdown>{demo.explanation}</Markdown></details>
     </>}
@@ -96,7 +96,7 @@ export function FormulaLab({ demo, jobId, component, onNote, evidence, onAsk }) 
     </>}/>;
 }
 
-function Geometry({ demo, result, onDrag }) {
+export function Geometry({ demo, result, onDrag, activeValues = [] }) {
   const { t } = useLocale();
   const svg = useRef(null);
   const dragging = useRef(null);
@@ -108,12 +108,23 @@ function Geometry({ demo, result, onDrag }) {
   function move(event) {
     if (!dragging.current || !svg.current?.getScreenCTM()) return;
     const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(svg.current.getScreenCTM().inverse());
-    const [xId, yId] = dragging.current;
+    const mark = dragging.current;
     const coordinate = (id, value) => {
       const input = demo.inputs.find(item => item.id === id);
-      const rounded = Number((Math.round(value / input.step) * input.step).toPrecision(10));
+      const rounded = Number((input.min + Math.round((value - input.min) / input.step) * input.step).toPrecision(10));
       return Math.min(input.max, Math.max(input.min, rounded));
     };
+    if (mark.angleInput) {
+      const degrees = Math.atan2(origin - point.y, point.x - origin) * 180 / Math.PI;
+      const previous = result?.[mark.angleInput];
+      const unwrapped = degrees + 360 * Math.round((previous - degrees) / 360);
+      const input = demo.inputs.find(item => item.id === mark.angleInput);
+      const angle = unwrapped < input.min && unwrapped + 360 <= input.max ? unwrapped + 360
+        : unwrapped > input.max && unwrapped - 360 >= input.min ? unwrapped - 360 : unwrapped;
+      onDrag({ [mark.angleInput]: coordinate(mark.angleInput, angle) });
+      return;
+    }
+    const [xId, yId] = mark.drag;
     onDrag({ [xId]: coordinate(xId, (point.x - origin) * extent / range),
       [yId]: coordinate(yId, (origin - point.y) * extent / range) });
   }
@@ -129,13 +140,15 @@ function Geometry({ demo, result, onDrag }) {
       </g>
       {result && demo.marks.map((mark, index) => {
         const point = result[mark.value];
-        const color = palette[index % palette.length];
+        const active = activeValues.includes(mark.value);
+        const color = active ? 'var(--signal)' : palette[index % palette.length];
+        const draggable = mark.drag || mark.angleInput;
         if (!Array.isArray(point)) return null;
         if (mark.type === 'rectangle') {
           const [left, bottom, right, top] = point;
           if (right < left || top < bottom) return null;
           return <rect key={index} x={x(left)} y={y(top)} width={x(right) - x(left)} height={y(bottom) - y(top)}
-            stroke={color} strokeWidth="2" fill={color} fillOpacity=".12"><title>{mark.label}</title></rect>;
+            stroke={color} strokeWidth={active ? 4 : 2} fill={color} fillOpacity=".12"><title>{mark.label}</title></rect>;
         }
         const [px, py] = point;
         let segment = null;
@@ -143,18 +156,18 @@ function Geometry({ demo, result, onDrag }) {
         if (mark.type === 'segment') segment = result[mark.to];
         return <g key={index} fill={color}>
           <title>{mark.label}</title>
-          {segment && <line x1={x(segment[0])} y1={y(segment[1])} x2={x(px)} y2={y(py)} stroke={color} strokeWidth="2.2"/>}
-          {mark.type !== 'segment' && <circle cx={x(px)} cy={y(py)} r={mark.drag ? 6 : 4} stroke="var(--inset)" strokeWidth="1.6"/>}
+          {segment && <line x1={x(segment[0])} y1={y(segment[1])} x2={x(px)} y2={y(py)} stroke={color} strokeWidth={active ? 4 : 2.2}/>}
+          {mark.type !== 'segment' && <circle cx={x(px)} cy={y(py)} r={draggable ? 6 : 4} stroke="var(--inset)" strokeWidth="1.6"/>}
           {mark.label && mark.type !== 'segment' && <text x={x(px) + 8} y={y(py) - 7} fontSize="11">{mark.label}</text>}
-          {mark.drag && <circle className="geometry-handle" cx={x(px)} cy={y(py)} r="14" fill="transparent" onPointerDown={event => {
+          {draggable && <circle className="geometry-handle" cx={x(px)} cy={y(py)} r="14" fill="transparent" onPointerDown={event => {
             event.preventDefault();
-            dragging.current = mark.drag;
+            dragging.current = mark;
             svg.current.setPointerCapture(event.pointerId);
           }}/>}
         </g>;
       })}
     </svg>
-    <figcaption>{demo.marks.some(mark => mark.drag) ? t('dragPoints') : t('adjustGeometry')}</figcaption>
+    <figcaption>{demo.marks.some(mark => mark.drag || mark.angleInput) ? t('dragPoints') : t('adjustGeometry')}</figcaption>
     <ul className="plot-legend">{demo.marks.filter(mark => mark.label).map(mark => <li key={mark.type + mark.value + mark.label}>{mark.label}</li>)}</ul>
   </figure>;
 }
@@ -186,7 +199,7 @@ function MiniCharts({ demo, values, result }) {
   }
   return <>
     {bars.length > 0 && <ul className="lab-bars">{bars.map((item, index) => <li key={index}>
-      <span>{item.name}</span><i style={{ width: Math.abs(item.value) / scale * 100 + '%', background: palette[index % palette.length] }}/><output>{number(item.value)}</output>
+      <span>{item.name}</span><i style={{ width: Math.abs(item.value) / scale * 100 + '%', background: palette[index % palette.length] }}/><output>{formatReading(item.value)}</output>
     </li>)}</ul>}
     {!!path && <svg className="lab-curve" viewBox="0 0 280 120" role="img" aria-label={t('outputCurve', { label: input.label })}>
       <path d="M12 12 V108 H268" stroke="var(--line-strong)" fill="none"/>

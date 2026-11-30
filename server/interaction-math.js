@@ -24,6 +24,8 @@ const operations = {
   add: scalar((a, b) => a + b), sub: scalar((a, b) => a - b), mul: scalar((a, b) => a * b),
   div: scalar((a, b) => a / b), pow: scalar(Math.pow), min: scalar(Math.min), max: scalar(Math.max),
   sqrt: unary(a => finite(a) ? Math.sqrt(a) : NaN), abs: unary(a => finite(a) ? Math.abs(a) : NaN),
+  polar: binary((radius, degrees) => finite(radius) && finite(degrees)
+    ? [radius * Math.cos(degrees * Math.PI / 180), radius * Math.sin(degrees * Math.PI / 180)] : NaN),
   vec: binary((a, b) => [a, b]), dot: binary(dot), norm: unary(length),
   plus: binary((a, b) => pairwise(a, b, (x, y) => x + y)),
   minus: binary((a, b) => pairwise(a, b, (x, y) => x - y)),

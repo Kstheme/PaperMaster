@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { BookOpen, Pause, Play, RotateCcw } from 'lucide-react';
+import { matchesSnapshot } from '../server/evidence.js';
 import { api } from './api.js';
 import { FormulaLab } from './formula-lab.jsx';
 import { Markdown } from './markdown.jsx';
@@ -40,14 +41,15 @@ export function ReadingSources({ job }) {
 export function RepositoryReading({ block, repo, onTool, initialStep }) {
   const { t } = useLocale();
   const guide = block.walkthrough ?? block.graph;
+  const sources = (block.evidence || []).filter(item => matchesSnapshot(item, repo));
   return <section className="repo-reading-block" aria-label={block.title}>
-    {guide?.nodes.length ? <RepositoryWorkbench guide={guide} repo={repo} onTool={onTool} initialStep={initialStep}/>
+    {guide?.nodes.length ? <RepositoryWorkbench key={block.key} guide={guide} repo={repo} onTool={onTool} initialStep={initialStep}/>
       : <h3>{block.title}</h3>}
     <details open={!guide?.nodes.length} className="repo-reading-evidence">
       <summary>{t('implementationNotes')}</summary>
       <Markdown>{block.markdown}</Markdown>
-      {block.evidence.length ? <EvidenceLinks items={block.evidence}/> : <p className="muted">{t('noImplementationEvidence')}</p>}
-      <details><summary>{t('filesConsulted')}</summary><ul>{block.searched.map(file => <li key={file}><code>{file}</code></li>)}</ul></details>
+      {sources.length ? <EvidenceLinks items={sources}/> : <p className="muted">{t('noImplementationEvidence')}</p>}
+      <details><summary>{t('filesConsulted')}</summary><ul>{(block.searched || []).map(file => <li key={file}><code>{file}</code></li>)}</ul></details>
     </details>
   </section>;
 }

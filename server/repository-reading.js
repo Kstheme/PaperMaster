@@ -2,7 +2,9 @@ import { readFile } from 'node:fs/promises';
 import { AppError, requiredText } from './errors.js';
 import { loadPaper, readRepositorySources } from './import.js';
 import { codeLocation, modelObject, numberedExcerpt, relevantPages, validateEvidence } from './evidence.js';
-import { draw2thinkWalkthrough } from './draw2think-reading.js';
+import { parseDemo } from './demo-schema.js';
+import { isRenderableMath } from './stream-markdown.js';
+import { demoOperations } from './interaction-math.js';
 
 export const repositoryChapters = [
   ['repoArchitecture', '仓库架构与入口', '带读者从真实入口穿过核心模块，解释职责、调用关系与训练/推理入口，连接论文方法。'],
@@ -40,18 +42,14 @@ const engineeringGroups = [
 export async function generateRepositoryChapters({ library, models, connection, job, material, signal }) {
   const { repo, files } = await repositoryFiles(library, material.paper, job.repoId);
   if (!repo) throw new AppError('找不到这次精读所用的仓库提交。', 404);
-  const reviewed = draw2thinkWalkthrough(material.paper, material.version, repo);
-  const reviewedSources = [reviewed, draw2thinkWalkthrough(material.paper, material.version, repo, 'overview')]
-    .flatMap(guide => guide?.nodes.flatMap(node => node.evidence.filter(item => item.kind === 'code')) ?? []);
   const hints = [...new Set((job.focus.toLowerCase().match(/[a-z_][\w-]{3,}/g) ?? []))].slice(0, 20);
   const matchesFocus = value => hints.some(word => value.toLowerCase().includes(word));
-  const reviewedFiles = [...new Set(reviewedSources.map(item => item.file))];
   let inventory = repo.sourceIndex || [];
   function selectNames(index) {
     inventory = index;
     const ordered = [...index].sort((a, b) => a.split('/').length - b.split('/').length || a.length - b.length);
     const picks = engineeringGroups.flatMap((pattern, group) => ordered.filter(name => pattern.test(name)).slice(0, [2, 4, 5, 5][group]));
-    return [...new Set([...reviewedFiles.filter(name => index.includes(name)), ...ordered.filter(matchesFocus).slice(0, 4),
+    return [...new Set([...ordered.filter(matchesFocus).slice(0, 4),
       ...picks, ...files.filter(file => index.includes(file.name)).map(file => file.name)])].slice(0, 16);
   }
   const originals = await readRepositorySources(repo, repo.inventoryVersion === 2 ? selectNames(inventory) : selectNames, signal, 240_000)
@@ -67,12 +65,9 @@ export async function generateRepositoryChapters({ library, models, connection, 
     const matches = lines.filter(([, text]) => matchesFocus(text)).slice(0, 8)
       .concat(lines.filter(([, text]) => relevant.test(text)).slice(0, 10));
     const nearby = new Set(matches.flatMap(([line]) => Array.from({ length: 7 }, (_, index) => Number(line) - 2 + index)));
-    const pinned = new Set(reviewedSources.filter(item => item.file === file.name).flatMap(({ from, to }) =>
-      Array.from({ length: to - from + 1 }, (_, i) => from + i)));
-    const selected = [...lines.filter(([line]) => pinned.has(Number(line))),
-      ...lines.filter(([line]) => !pinned.has(Number(line)) && nearby.has(Number(line))),
-      ...lines.slice(0, 23).filter(([line]) => !pinned.has(Number(line)) && !nearby.has(Number(line)))];
-    let budget = pinned.size ? 4800 : 1900;
+    const selected = [...lines.filter(([line]) => nearby.has(Number(line))),
+      ...lines.slice(0, 23).filter(([line]) => !nearby.has(Number(line)))];
+    let budget = 1900;
     return { name: file.name, lines: Object.fromEntries(selected.flatMap(([line, text]) => {
       if (budget <= 0) return [];
       const part = text.slice(0, Math.min(250, budget));
@@ -88,10 +83,11 @@ export async function generateRepositoryChapters({ library, models, connection, 
     '仅返回 JSON：{"sections":{"repoArchitecture":{"markdown":"正文","evidence":[{"kind":"code","file":"文件","from":2,"to":4,"quote":"源码原文"}]},"repoData":{"markdown":"正文","evidence":[]},"repoEngineering":{"markdown":"正文","evidence":[]}}}。',
     job.integratedRepo ? [
       '顶层加 sample，写出贯穿三组的同一个有具体值或字段的代表性输入，以及它的来源。若是构造示例，明确为教学样本。三组沿这个样本从数据构造、模块变换到输出或实验复用，不更换样本；缺环节就标出。',
-      '每组可另加 steps，按阅读顺序写 2–5 步，字段 title、why、input、operation、output、evidence 数组（格式同上）。每步必须有代码证据。对应论文时同时给论文证据，并加 concept（公式、图或论文步骤名）与 mapping（符号具体对应哪个代码对象、运算或模块）。只在源码支持时描述为直接调用。正文说明容易忽略的条件和证据缺口。',
+      '每组可另加 steps，按阅读顺序写 2–5 步，字段 title、why、input、operation、output、evidence 数组（格式同上）。实现映射必须有代码证据。对应论文时同时给论文证据，并加 concept（公式、图或论文步骤名）与 mapping（符号具体对应哪个代码对象、运算或模块）。只在源码支持时描述为直接调用。正文说明容易忽略的条件和证据缺口。',
+      `几何机制可加 geometry，使用 title,latex,objective,prediction,explanation,domain、inputs:[{id,label,min,max,value,step}]、steps:[{id,label,expr}]、outputs:[计算id]、marks:[{type:"point|vector|segment|rectangle",value,to,label,drag:["横坐标输入id","纵坐标输入id"]}]。expr 使用变量、数值和 [运算,...参数]，支持 ${demoOperations}。polar(正半径,角度输入) 的 vector 可用 angleInput 绑定旋转。教学步骤若有论文原文依据可加 formula（从该步论文 evidence.quote 逐字截取的公式）和 quantities（相关变量及图形值 id 数组），缺少源码时保留论文证据。`,
       '每组可加 reuse，写出一条可迁移的做法、前提与光靠当前记录无法验证的事。针对有明确源码输出的步骤，可加 quiz: {"question":"基于当前样本的一道输出预测题","alternatives":["错误输出1","错误输出2"],"explanation":"解释源码如何给出 output"}。此时 output 必须是该题准确、简短的正确选项。材料不足时省略题目。markdown 以 250–450 字概括必要细节。',
     ].join('\n') : '',
-    JSON.stringify({ focus: job.focus, chapters: repositoryChapters, pages, ...(reviewed && { reviewedSample: reviewed.sample }),
+    JSON.stringify({ focus: job.focus, chapters: repositoryChapters, pages,
       reading: job.sections.map(({ title, summary, markdown }) => ({ title, text: (summary || markdown).slice(0, 480) })),
       repository: { commit: repo.commit, inventory: inventory.slice(0, 90), files: windows } }),
   ].join('\n\n'), { signal, maxTokens: 4800 });
@@ -111,26 +107,40 @@ export async function generateRepositoryChapters({ library, models, connection, 
 
 const bounded = (value, limit) => typeof value === 'string' ? value.trim().slice(0, limit) : '';
 
-function repositoryGraph({ steps, reuse }, title, sample, context) {
+export function repositoryGraph({ steps, reuse, geometry: rawGeometry }, title, sample, context) {
   if (!Array.isArray(steps)) return undefined;
+  let geometry;
+  if (rawGeometry) {
+    try { geometry = parseDemo(rawGeometry); }
+    catch { /* Keep readable steps when a proposed diagram is invalid. */ }
+  }
+  const variables = new Set(geometry && [...geometry.inputs, ...geometry.steps].map(item => item.id));
   const limits = { title: 65, why: 450, input: 260, operation: 500, output: 260 };
   const nodes = steps.slice(0, 6).flatMap((step, stage) => {
     const details = Object.fromEntries(Object.entries(limits).map(([key, limit]) => [key, bounded(step?.[key], limit)]));
     const evidence = validateEvidence(step?.evidence, context);
-    const code = evidence.find(item => item.kind === 'code');
-    if (!details.title || !details.operation || !code) return [];
-    const { file, from, to } = code;
-    const source = context.files.find(item => item.name === file).lines;
-    const snippet = Array.from({ length: to - from + 1 }, (_, index) => (from + index) + '  ' + source[from + index]).join('\n');
+    const code = evidence.find(item => item.kind === 'code' && /^[0-9a-f]{40}$/i.test(item.commit));
     const paper = evidence.find(item => item.kind === 'paper');
-    const quiz = validatedQuiz(step.quiz, details.output);
+    if (!details.title || !details.operation || !(code || paper)) return [];
+    let snippet;
+    if (code) {
+      const { file, from, to } = code;
+      const source = numberedExcerpt(context.files.find(item => item.name === file));
+      snippet = Array.from({ length: to - from + 1 }, (_, index) => (from + index) + '  ' + source[from + index]).join('\n');
+    }
+    const quantities = Array.isArray(step.quantities) ? step.quantities.filter(id => variables.has(id)).slice(0, 24) : [];
+    const candidate = bounded(step.formula, 1000);
+    const formula = candidate && isRenderableMath(candidate, false) && Array.isArray(step.evidence) && step.evidence.slice(0, 8).some(item => item?.kind === 'paper' &&
+      typeof item.quote === 'string' && item.quote.includes(candidate) && context.pages.some(page => page.page === item.page && page.text.includes(item.quote)))
+      ? candidate : undefined;
+    const quiz = code && validatedQuiz(step.quiz, details.output);
     return [{ ...details, id: 'step' + stage, stage, evidence, snippet,
-      ...(paper && { concept: bounded(step.concept, 120), mapping: bounded(step.mapping, 650) }),
+      ...(paper && { formula, quantities, concept: bounded(step.concept, 120), mapping: code ? bounded(step.mapping, 650) : undefined }),
       ...(quiz && { quiz }) }];
   });
   if (!nodes.length) return undefined;
   const edges = nodes.slice(1).map((node, index) => ({ from: nodes[index].id, to: node.id, label: '阅读顺序' }));
-  return { title, intro: '', sample, reuse: bounded(reuse, 850), nodes, edges };
+  return { title, intro: '', sample, geometry: nodes.some(node => node.quantities?.length) ? geometry : undefined, reuse: bounded(reuse, 850), nodes, edges };
 }
 
 function validatedQuiz(raw, output) {
@@ -146,7 +156,11 @@ function validatedQuiz(raw, output) {
 export async function repositoryFiles(library, paper, repoId) {
   const repo = paper.repos.find(item => item.id === repoId);
   if (!repo) return { files: [] };
-  const files = JSON.parse(await readFile(library.path(paper.id, repo.id + '.repo.json'), 'utf8'));
+  const content = await readFile(library.path(paper.id, repo.id + '.repo.json'), 'utf8').catch(error => {
+    if (error.code === 'ENOENT') return '[]';
+    throw error;
+  });
+  const files = JSON.parse(content);
   return { repo, files };
 }
 

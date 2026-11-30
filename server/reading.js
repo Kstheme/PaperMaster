@@ -7,7 +7,6 @@ import { components, figureChapter, figureKeys } from './reading-figures.js';
 import { sourcesIn } from './interaction-source.js';
 import { readingFigureParts } from './reading-markdown.js';
 import { generateRepositoryChapters, repositoryChapters, repositoryContext, repositoryFigure } from './repository-reading.js';
-import { readingRepositoryBlock } from './draw2think-reading.js';
 import { readLanguage } from './language.js';
 import { choosePrompt } from './prompt-language.js';
 import { readingProse } from './stream-markdown.js';
@@ -120,9 +119,6 @@ export function createReadingService(library, models, onDeepReadCompleted) {
     const { question, repositoryStudy, ...visible } = job;
     const plan = readingPlan(job);
     const attempted = plan.filter(({ key, figure }) => figure && ['ready', 'failed'].includes(job.interaction.components[key]?.status)).length;
-    const paper = job.integratedRepo && library.get('papers', job.references[0].id);
-    const version = paper?.versions.find(item => item.id === job.references[0].versionId);
-    const repo = paper?.repos.find(item => item.id === job.repoId);
     let guided;
     if (job.guidedPlan) {
       const progress = guidedProgress(job.guidedPlan, job.guidedExercise);
@@ -135,10 +131,7 @@ export function createReadingService(library, models, onDeepReadCompleted) {
     return {
       ...visible,
       ...guided,
-      sections: job.sections.filter(item => item.key !== 'questions').map(section => {
-        if (!section.repository) return section;
-        return { ...section, repository: readingRepositoryBlock(section, paper, version, repo) };
-      }),
+      sections: job.sections.filter(item => item.key !== 'questions'),
       completedSteps: attempted + job.sections.length + Number(Boolean(job.guidedPlan)),
       planned: plan.map(({ key, title }) => ({ key, title })),
     };
@@ -336,13 +329,7 @@ export function createReadingService(library, models, onDeepReadCompleted) {
       if (job.integratedRepo && !job.repositoryStudy) {
         const repositoryStudy = await generateRepositoryChapters({ library, models, connection, job, material: texts[0], signal });
         signal.throwIfAborted();
-        const { paper, version } = texts[0];
-        const snapshot = paper.repos.find(item => item.id === job.repoId);
-        const sections = Object.entries(repositoryFigure);
-        job = update(job, { repositoryStudy: repositoryStudy.map(block => {
-          const key = sections.find(([, figure]) => figure === block.key)?.[0];
-          return readingRepositoryBlock({ key, repository: block }, paper, version, snapshot);
-        }) });
+        job = update(job, { repositoryStudy });
       }
       const plan = job.onlyComponent ? [{ key: job.onlyComponent, figure: true }] : readingPlan(job);
       for (const { key, title, goal, figure } of plan) {

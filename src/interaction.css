@@ -170,6 +170,9 @@
 .repository-views button[data-state=active], .repository-views button:hover { border-bottom-color: var(--accent); color: var(--accent); }
 .repository-views button[data-state=active] { font-weight: 650; }
 .repository-view { padding-block: 18px; }
+.repository-geometry .lab-results [data-active=true] { border-inline-start: 3px solid var(--signal); }
+.repository-geometry .lab-results [data-active=true] output, .repository-geometry .repository-formula { color: var(--signal); }
+.repository-implementation .file-code { border-inline-start: 3px solid var(--accent); }
 .repository-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); gap: 8px; margin-bottom: 14px; }
 .repository-steps button {
   display: flex; align-items: center; text-align: left; gap: 8px; padding: 8px 10px;
@@ -220,4 +223,25 @@
   .repository-views button { font-size: 13px; }
   .repository-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .repository-steps button { overflow-wrap: anywhere; }
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .repository-geometry {
+    color-scheme: dark;
+    --background: var(--studio-background);
+    --surface: var(--studio-surface);
+    --inset: var(--studio-inset);
+    --text: var(--studio-text);
+    --muted: var(--studio-muted);
+    --line: var(--studio-line);
+    --line-strong: #83907c;
+    --diagram-grid: var(--studio-line);
+    --accent: var(--studio-accent);
+    --tint: var(--studio-tint);
+    --signal: #f5c791;
+    --chart-3: #a7bcf1;
+    --chart-4: #d6abd9;
+    --chart-5: #a6c7af;
+    --chart-6: #efb3c6;
+    color: var(--text);
+  }
 }
