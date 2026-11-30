@@ -107,6 +107,7 @@ test('confirmed reading decisions flow from a pinned source to a matching immuta
             pipeline: { text: '点 → 生成 → 候选', state: 'known', evidence: saved ?
               [{ kind: 'saved', id: saved }] : [{ kind: 'paper', page: 1, quote }] },
             conditions: { text: '模型提议条件', state: 'known', evidence: [{ kind: 'paper', page: 1, quote }] },
+            domain: { text: '几何推理', state: 'known', evidence: [{ kind: 'paper', page: 1, quote }] },
           },
           idea: '迁移到新任务',
         }, { relevance: { kind: 'background', reason: '通用训练背景' },
@@ -250,21 +251,51 @@ test('confirmed reading decisions flow from a pinned source to a matching immuta
   const firstCandidate = draft.rows[0];
   assert.equal(firstCandidate.fields.pipeline.evidence[0].kind, 'code');
   assert.equal(firstCandidate.idea, '迁移到新任务');
-  const one = await call(root + '/apply', { token: draft.token, items: [{ id: firstCandidate.id }] });
+  assert.equal(firstCandidate.topicEvidence[0].quote, quote);
+  assert.equal(firstCandidate.fields.domain.text, '几何推理');
+  assert.equal(firstCandidate.fields.domain.evidence[0].versionId, firstCandidate.paper.versionId);
+  assert.deepEqual((await call(root)).rows, [], 'review alone leaves the table empty');
+  const one = await call(root + '/apply', { token: draft.token, items: [{
+    id: firstCandidate.id, idea: '读者设想：在新输入上验证',
+    fields: {
+      name: { text: '有界候选（读者改名）' },
+      pipeline: { text: '适用于任意未验证的输入', state: 'known', keepEvidence: true },
+      mechanism: { text: '读者改写的机制' },
+    },
+  }] });
   const row = one.rows[0];
+  assert.equal(row.fields.name.state, 'pending');
+  assert.equal(row.idea, '读者设想：在新输入上验证');
+  assert.equal(row.fields.pipeline.state, 'pending');
+  assert.deepEqual(row.fields.pipeline.evidence, []);
+  assert.deepEqual(row.fields.pipeline.original, { ...firstCandidate.fields.pipeline, paper: firstCandidate.paper });
+  assert.equal(row.fields.mechanism.state, 'pending');
+  assert.equal(row.fields.mechanism.original.text, firstCandidate.metaMethod.mechanism.text);
+  assert.deepEqual(row.fields.problem, firstCandidate.fields.problem);
   assert.equal(row.metaMethod.mechanism.text, '先生成有界候选再筛选');
   assert.equal(row.practice.text, '几何例子中的有界候选生成');
   assert.equal(row.experiment.outcome, 'effective');
   assert.equal(row.topicReason, undefined);
   const edited = await call(root + '/rows/' + row.id, { revision: one.revision,
     fields: { conditions: { text: '手工确认条件', state: 'known' } } }, 200, 'PATCH');
-  const snapshotId = randomUUID();
   const delivery = { revision: edited.revision, items: [{ id: row.id, includeIdea: false }] };
   const preflight = await call(root + '/delivery-preview', delivery);
+  const { snapshotId, receipt } = preflight;
   assert.equal(preflight.rows[0].idea, undefined);
-  const confirmed = await call(root + '/deliveries', { ...delivery, snapshotId, confirmed: true }, 201);
+  assert.deepEqual(await call(root + '/deliveries'), [], 'review alone creates no snapshot');
+  await call(root + '/deliveries', { ...delivery, snapshotId, receipt }, 400);
+  await call(root + '/deliveries', { ...delivery, snapshotId, confirmed: true }, 409);
+  await call(root + '/deliveries', { ...delivery, items: [{ id: row.id, includeIdea: true }],
+    snapshotId, receipt, confirmed: true }, 409);
+  const confirmed = await call(root + '/deliveries', { ...delivery, snapshotId, receipt, confirmed: true }, 201);
   assert.equal(confirmed.rows.length, 1);
+  assert.deepEqual(confirmed.rows, preflight.rows);
   assert.equal(confirmed.rows[0].idea, undefined);
+  const withIdea = { ...delivery, items: [{ id: row.id, includeIdea: true }] };
+  const ideaPreview = await call(root + '/delivery-preview', withIdea);
+  const ideaSnapshot = await call(root + '/deliveries', { ...withIdea,
+    snapshotId: ideaPreview.snapshotId, receipt: ideaPreview.receipt, confirmed: true }, 201);
+  const stalePreview = await call(root + '/delivery-preview', withIdea);
 
   draft = await preview([...refs, { id: paper.id, versionId: version2.id }]);
   const [v1, v2] = draft.rows;
@@ -272,12 +303,23 @@ test('confirmed reading decisions flow from a pinned source to a matching immuta
   assert.equal(v2.relatedId, row.id);
   assert.equal(v2.idea, '');
   const after = await call(root + '/apply', { token: draft.token, items: [
-    { id: v1.id, targetId: row.id, fields: { pipeline: 'adopt' } }, { id: v2.id, relatedId: row.id, carry: ['conditions'] },
+    { id: v1.id, targetId: row.id, idea: '读者后来修改了设想', fields: {
+      pipeline: 'adopt', problem: { text: '由建议改写的问题', fromSuggestion: true },
+    } }, { id: v2.id, relatedId: row.id, carry: ['conditions'] },
   ] });
   assert.equal(after.rows.length, 2);
   assert.equal(after.rows[0].fields.conditions.text, '手工确认条件');
+  assert.deepEqual(after.rows[0].fields.pipeline, v1.fields.pipeline);
+  assert.equal(after.rows[0].fields.problem.state, 'pending');
+  assert.equal(after.rows[0].fields.problem.original.text, v1.fields.problem.text);
+  assert.deepEqual(after.rows[0].experiment, row.experiment);
   assert.equal(after.rows[1].fields.conditions.state, 'pending');
   assert.deepEqual(after.rows[1].fields.conditions.evidence, []);
+  assert.equal(after.rows[1].fields.conditions.carriedFrom.paper.versionId, row.paper.versionId);
+  assert.equal(after.rows[1].fields.conditions.original.paper.versionId, v2.paper.versionId);
+  await call(root + '/deliveries', { ...withIdea, snapshotId: stalePreview.snapshotId,
+    receipt: stalePreview.receipt, confirmed: true }, 409);
+  assert.deepEqual(await call(root + '/deliveries', { ...delivery, snapshotId, receipt, confirmed: true }, 201), confirmed);
   await call(root + '/rows/' + row.id, { revision: after.revision,
     fields: { conditions: { text: '编辑后的条件', state: 'known' } } }, 200, 'PATCH');
 
@@ -334,6 +376,8 @@ test('confirmed reading decisions flow from a pinned source to a matching immuta
   assert.deepEqual(unrelated.rows, []);
   const jsonExport = await call(root + '/download/' + snapshotId);
   const markdown = await call(root + '/download/' + snapshotId + '?format=markdown');
+  assert.deepEqual(await call(root + '/download/' + ideaSnapshot.id), ideaSnapshot);
+  assert.equal(ideaSnapshot.rows[0].idea, '读者设想：在新输入上验证');
   assert.deepEqual(jsonExport, confirmed);
   assert.equal(jsonExport.rows[0].practice.text, '几何例子中的有界候选生成');
   assert.equal(jsonExport.rows[0].metaMethod.mechanism.text, '先生成有界候选再筛选');
@@ -351,7 +395,8 @@ test('confirmed reading decisions flow from a pinned source to a matching immuta
   assert.match(markdown, /Method A 得 21 分/);
   assert.match(markdown, /供下游评估迁移/);
   assert.match(markdown, new RegExp(snapshotId));
-  assert.doesNotMatch(markdown, /编辑后的条件|迁移到新任务/);
+  assert.match(markdown, /适用于任意未验证的输入|原始主张/);
+  assert.doesNotMatch(markdown, /编辑后的条件|迁移到新任务|读者设想：在新输入上验证/);
 });
 
 test('local library, four API protocols, reading, retries, exercise recovery and backup', async t => {
@@ -881,8 +926,9 @@ test('meta-method candidates keep one evidence record for each practice', async 
   const previewTheory = evidencePreview.rows.find(row => row.id === unmeasured.id);
   assert.equal(previewTheory.effectCheck, '原论文未验证效果');
   assert.equal(previewTheory.experiment, undefined);
-  const evidenceSnapshotId = randomUUID();
-  const evidenceConfirmed = await call(root + '/deliveries', { ...selection, snapshotId: evidenceSnapshotId, confirmed: true }, 201);
+  const { snapshotId: evidenceSnapshotId, receipt: evidenceReceipt } = evidencePreview;
+  const evidenceConfirmed = await call(root + '/deliveries', { ...selection, snapshotId: evidenceSnapshotId,
+    receipt: evidenceReceipt, confirmed: true }, 201);
   assert.deepEqual(evidenceConfirmed.rows, evidencePreview.rows);
   assert.equal(evidenceConfirmed.schemaVersion, 1);
   const revised = await call(root + '/rows/' + storedGrasp.id, { revision: patched.revision,
@@ -919,8 +965,9 @@ test('meta-method candidates keep one evidence record for each practice', async 
   assert.equal(legacyPreview.rows[0].practice, undefined);
   assert.equal(legacyPreview.rows[0].idea, '旧设想');
   assert.equal(legacyPreview.rows[0].fields.conditions.text, '旧条件仍可改');
-  const legacySnapshotId = randomUUID();
-  const legacyConfirmed = await call(root + '/deliveries', { ...legacySelection, snapshotId: legacySnapshotId, confirmed: true }, 201);
+  const { snapshotId: legacySnapshotId, receipt: legacyReceipt } = legacyPreview;
+  const legacyConfirmed = await call(root + '/deliveries', { ...legacySelection, snapshotId: legacySnapshotId,
+    receipt: legacyReceipt, confirmed: true }, 201);
   const legacyMarkdown = await call(root + '/download/' + legacySnapshotId + '?format=markdown');
   const legacyJson = await call(root + '/download/' + legacySnapshotId);
   assert.deepEqual(legacyJson, legacyConfirmed);

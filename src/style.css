@@ -182,6 +182,16 @@ h3 { font-size: 16px; }
 .method-option { padding: 10px 0; border-top: 1px solid var(--line); }
 .method-option summary { margin-bottom: 8px; }
 .method-option > label { margin: 5px 0 10px; }
+.method-option > details { margin-top: 10px; }
+.method-option h3 { margin: 0 0 4px; }
+.method-option .method-overview { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr)); gap: 8px 16px; padding: 10px 0; }
+.method-overview dt { color: var(--muted); font-size: 13px; font-weight: 650; }
+.method-overview dd { margin: 0 0 5px; }
+.method-claim-state { color: var(--muted); }
+.method-claim-state[data-state="pending"] { color: var(--signal); font-weight: 650; }
+.method-quote { margin: 4px 0 8px; padding-inline-start: 10px; border-inline-start: 2px solid var(--line); overflow-wrap: anywhere; }
+.method-provenance { margin-top: 6px; }
+.method-review-fields { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
 .method-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr)); gap: 10px; margin: 10px 0; }
 .method-fields > section { border: 1px solid var(--line); padding: 10px; display: grid; align-content: start; gap: 7px; }
 .field-diff { display: grid; gap: 7px; }
