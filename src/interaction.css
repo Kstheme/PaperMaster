@@ -282,3 +282,14 @@
   .lab-stage { padding: var(--space-3); }
 }
 .experiment-compare > .lab-bars { grid-column: 1 / -1; width: 100%; }
+
+.vector-diagram { margin: 0; }
+.vector-diagram .MafsView {
+  --mafs-bg: var(--inset);
+  --mafs-fg: var(--muted);
+  --mafs-line-color: var(--diagram-grid);
+}
+.vector-diagram figcaption { color: var(--muted); font-size: 12px; text-align: center; }
+@media (prefers-reduced-motion: reduce) {
+  .vector-diagram .mafs-movable-point * { transition: none; }
+}

@@ -10,6 +10,8 @@ import { Markdown } from './markdown.jsx';
 import { ReadingCard } from './reading-card.jsx';
 import { useLocale } from './locale.jsx';
 
+const VectorDiagram = React.lazy(() => import('./vector-diagram.jsx'));
+
 const palette = Array.from({ length: 6 }, (_, i) => 'var(--chart-' + (i + 1) + ')');
 
 function calculate(demo, values) {
@@ -156,6 +158,21 @@ function NumericInput({ input, value, onChange }) {
 }
 
 export function Geometry({ demo, result, onDrag, activeValues = [] }) {
+  const cartesianVectors = demo.marks.length > 0 && demo.marks.every(mark => {
+    if (mark.type !== 'vector' || mark.angleInput) return false;
+    if (!mark.drag) return true;
+    const [x, y] = mark.drag;
+    const expr = demo.steps.find(step => step.id === mark.value)?.expr;
+    return x !== y && Array.isArray(expr) && ((expr.length === 3 && expr[0] === 'vec' && expr[1] === x && expr[2] === y)
+      || (expr.length === 2 && expr[0] === x && expr[1] === y));
+  });
+  if (cartesianVectors) return result && <React.Suspense fallback={null}>
+    <VectorDiagram {...{ demo, result, onDrag, activeValues }}/>
+  </React.Suspense>;
+  return <GeometryMarks {...{ demo, result, onDrag, activeValues }}/>;
+}
+
+function GeometryMarks({ demo, result, onDrag, activeValues }) {
   const { t } = useLocale();
   const svg = useRef(null);
   const dragging = useRef(null);

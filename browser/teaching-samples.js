@@ -14,7 +14,7 @@ import { assertReadable } from './contrast.js';
 import { geometryFixture } from '../test/fixtures/geometry.mjs';
 import { softmaxFixture } from '../test/fixtures/softmax.mjs';
 
-test('Draw2Think and Softmax through the Windows library and reading history', async t => {
+test('Geometry, vector transforms and Softmax through the Windows library and reading history', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'papermaster-samples-'));
   t.after(() => rm(directory, { recursive: true, force: true, maxRetries: 3 }));
   const { graph, paper, context: { repo } } = geometryFixture('angle');
@@ -28,6 +28,21 @@ test('Draw2Think and Softmax through the Windows library and reading history', a
   try {
     seed(paper, 'repo', { key: 'repoData', title: graph.title, markdown: '[[FIGURE:repoData]]',
       repository: { key: 'repoData', title: graph.title, graph, markdown: graph.title, evidence: [], searched: [] } });
+    const transformVersion = crypto.randomUUID();
+    seed({ id: crypto.randomUUID(), title: 'Planar map', versionId: transformVersion,
+      versions: [{ id: transformVersion, name: 'Map.pdf', pages: 1 }], repos: [] }, 'deep', {
+      key: 'mechanism', title: 'Planar map', markdown: '[[PAPERMASTER_DEMO]]', simulation: {
+        title: 'Shear and reflect', latex: 'A v', objective: 'Compare the two endpoints.',
+        prediction: 'Which coordinate changes sign?', explanation: 'The second coordinate is reflected.',
+        domain: 12, inputs: ['u', 'v', 'k'].map((id, i) => ({ id, label: id, min: -3, max: 3, step: 0.5, value: i + 1 })),
+        steps: [{ id: 'source', expr: ['vec', 'u', 'v'] },
+          { id: 'mapped', expr: ['matvec', [[1, 'k'], [0, -1]], 'source'] },
+          { id: 'horizontal', expr: ['index', 'mapped', 0] }],
+        curve: { input: 'k', output: 'horizontal' },
+        outputs: ['mapped'], marks: [{ type: 'vector', value: 'source', label: 'Before', drag: ['u', 'v'] },
+          { type: 'vector', value: 'mapped', label: 'After' }],
+      },
+    });
     const versionId = crypto.randomUUID();
     seed({ id: crypto.randomUUID(), title: 'Softmax', versionId, versions: [{ id: versionId, name: 'Scores.pdf', pages: 1 }], repos: [] }, 'deep', { key: 'mechanism', title: 'Softmax', markdown: '[[PAPERMASTER_DEMO]]', simulation: softmaxFixture });
   } finally { library.close(); }
@@ -120,6 +135,50 @@ test('Draw2Think and Softmax through the Windows library and reading history', a
         assert.equal(await output.innerText(), '140');
         assert.equal(await button(/回填观测/).getAttribute('aria-pressed'), 'true');
 
+        await openReading('Planar map', /Deep read|完整精读/);
+        const plot = page.locator('.vector-diagram');
+        const input = id => page.getByRole('spinbutton', { name: id, exact: true });
+        const arrow = name => plot.locator('line[aria-label="' + name + '"]');
+        await arrow('Before').waitFor();
+        // Infer one graph unit from the initial (1,2) vector, independently of Mafs.
+        const unitPixels = () => arrow('Before').evaluate(el => el.x2.baseVal.value);
+        let unit = await unitPixels();
+        async function checkMap(x, y, k) {
+          const expected = [[x, y], [x + k * y, -y]];
+          assert.deepEqual(await plot.locator('output').allTextContents(), expected.map(v => '[' + v.join(', ') + ']'));
+          const curveMarker = page.locator('.lab-curve circle');
+          const markerX = Number(await curveMarker.getAttribute('cx'));
+          assert.ok(Math.abs(markerX - (12 + 256 * (k + 3) / 6)) < 0.01);
+          const ends = await plot.locator('line[aria-label]').evaluateAll(lines =>
+            lines.map(el => [el.x2.baseVal.value, -el.y2.baseVal.value]));
+          ends.forEach((point, i) => point.forEach((v, axis) =>
+            assert.ok(Math.abs(v / unit - expected[i][axis]) < 0.01, 'Rendered endpoint matches independent transform')));
+        }
+        await checkMap(1, 2, 3);
+        const handle = plot.locator('.mafs-movable-point');
+        await handle.scrollIntoViewIfNeeded();
+        const box = await handle.boundingBox();
+        const mid = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+        await page.mouse.move(mid.x, mid.y);
+        await page.mouse.down();
+        await page.mouse.move(mid.x - 2 * unit, mid.y + unit, { steps: 8 });
+        await page.mouse.up();
+        assert.equal(await input('u').inputValue(), '-1');
+        assert.equal(await input('v').inputValue(), '1');
+        await checkMap(-1, 1, 3);
+        await button(/Expand focus workspace|展开专注工作台/).press('Enter');
+        await arrow('Before').waitFor();
+        unit = -(await unitPixels());
+        await checkMap(-1, 1, 3);
+        await input('k').press('ArrowDown');
+        await input('v').fill('-2');
+        await checkMap(-1, -2, 2.5);
+        await button(/Return to inline demo|收回到正文/).press('Enter');
+        await arrow('Before').waitFor();
+        unit = -(await unitPixels());
+        await checkMap(-1, -2, 2.5);
+        assert.equal(await input('k').inputValue(), '2.5');
+
         await openReading('Softmax', /Deep read|完整精读/);
         const score = page.getByRole('slider').first();
         const term = button(/^wA$/);
@@ -142,7 +201,7 @@ test('Draw2Think and Softmax through the Windows library and reading history', a
         }
         await capture(page.locator('.formula-lab'), 'softmax-' + locale + '-' + theme);
         if (locale === 'en' && theme === 'dark') await captureSurface(page, 'math', page.locator('.lab-stage'));
-        t.diagnostic([locale, theme, browser.version(), '259/101 → 220/140; pinned steps; 3 normalized weights'].join(' | '));
+        t.diagnostic([locale, theme, browser.version(), '259/101 → 220/140; before/after vectors; parameter curve; 3 normalized weights'].join(' | '));
       }
     }
     assert.deepEqual(errors, []);
