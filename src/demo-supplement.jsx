@@ -15,9 +15,9 @@ export function DemoSupplement({ section, kind, repo, supplements }) {
       {(kind === 'repository' || repo) && <p>{t('implementationUnavailable')}</p>}
     </div>;
     return <div>
-      {!graph.geometry && <p role="status">{t('demoMaterialMissing')}</p>}
+      {!graph.geometry && <p role="status">{t('demoFormulaMissing')}</p>}
       <RepositoryWorkbench guide={graph} repo={repo}/>
-      {!graph.geometry && !graph.nodes.some(node => node.evidence.some(item => item.kind === 'code')) &&
+      {(kind === 'repository' || repo) && !graph.nodes.some(node => node.evidence.some(item => item.kind === 'code')) &&
         <p>{t('implementationUnavailable')}</p>}
     </div>;
   }

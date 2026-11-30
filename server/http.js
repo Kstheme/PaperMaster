@@ -604,7 +604,7 @@ function exportJob(library, job, key, title = true) {
         if (!part.key) return [part.markdown];
         const record = job.interaction.components[part.key];
         const source = record?.source;
-        return [record?.question, ...describeFigure(part.key), record?.evidence && citation(record.evidence),
+        return [record?.question, ...describeFigure(part.key), record?.missingMaterial, record?.evidence && citation(record.evidence),
           source && citation(paperLocation(paperIdentity(papers[0]), source.page, source.caption))];
       });
     parts.push(`### ${section.title}`, ...[section.summary, takeaways, ...body]
