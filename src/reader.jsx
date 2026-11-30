@@ -11,7 +11,7 @@ import { paintReadingHighlights, scrollToReadingOffset, selectionAnchor, selecti
 import { HighlightAnnotation } from './highlight-annotation.jsx';
 import { readingFigureParts, splitReadingMarkdown } from '../server/reading-markdown.js';
 import { useLocale } from './locale.jsx';
-import { FormulaLab } from './formula-lab.jsx';
+import { FormulaWorkbench } from './formula-lab.jsx';
 import { readChapterDemo } from './chapter-demo.js';
 
 export function sectionsWithDraft(sections, draft, generating) {
@@ -319,9 +319,9 @@ function Chapter({ item, figures, renderFigure, repo, onTool, initialStep, bodyR
           <Tabs.Trigger value="formula">{t('formulaDemo')}</Tabs.Trigger>
           <Tabs.Trigger value="sample">{t('sampleTrace')}</Tabs.Trigger>
         </Tabs.List>
-        <Tabs.Content value="formula"><FormulaLab key={item.key} demo={demo}/></Tabs.Content>
-        <Tabs.Content value="sample"><Sample steps={item.sample}/></Tabs.Content>
-      </Tabs.Root> : sample ? <Sample steps={item.sample}/> : demo ? <FormulaLab key={item.key} demo={demo}/> : null}
+        <Tabs.Content forceMount value="formula"><FormulaWorkbench key={item.key} demo={demo}/></Tabs.Content>
+        <Tabs.Content forceMount value="sample"><Sample steps={item.sample}/></Tabs.Content>
+      </Tabs.Root> : sample ? <Sample steps={item.sample}/> : demo ? <FormulaWorkbench key={item.key} demo={demo}/> : null}
       {trailing.map(renderPart)}
     </div>
   </>;

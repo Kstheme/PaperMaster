@@ -7,11 +7,13 @@ import { matchesSnapshot } from '../server/evidence.js';
 import { EvidenceLinks } from './workbench-fields.jsx';
 import { Markdown } from './markdown.jsx';
 import { ReadingCard } from './reading-card.jsx';
+import { DemoFocus } from './demo-focus.jsx';
 import { MotionTabsList } from './interface-motion.jsx';
 import { useLocale } from './locale.jsx';
 
 export function RepositoryWorkbench({ guide, repo, onTool, initialStep, exploration, onExplorationChange }) {
   const { t } = useLocale();
+  const [expanded, setExpanded] = useState(false);
   const demo = guide.geometry;
   const [local, setLocal] = useState(() => ({
     mode: 'sample', stepId: initialStep ?? guide.nodes[0].id,
@@ -54,7 +56,7 @@ export function RepositoryWorkbench({ guide, repo, onTool, initialStep, explorat
   </div>;
   const followup = onTool && <button type="button" onClick={() => onTool([followTarget.title, followTarget.operation].filter(Boolean).join('\n'),
     { repoId: repo?.id, file: followCode?.file, repositoryStep: followTarget.id })}>{t('askStep')}</button>;
-  return <Tabs.Root value={view} onValueChange={mode => change({ mode })}>
+  return <DemoFocus expanded={expanded} onExpandedChange={setExpanded}><Tabs.Root value={view} onValueChange={mode => change({ mode })}>
     <ReadingCard className={'repository-workbench ' + (demo ? 'repository-geometry' : 'engineering-card')} label={guide.title} kicker={t('repoSteps')} title={guide.title}
       intro={<div className="repository-card-intro">
         {guide.intro && <p>{guide.intro}</p>}
@@ -100,7 +102,7 @@ export function RepositoryWorkbench({ guide, repo, onTool, initialStep, explorat
               </div>
             </div>
           </div>
-          {sample && <details className="repository-demo-details"><summary>{t('checkWithSample')}</summary>{sample}</details>}
+          {sample && <details open={expanded || undefined} className="repository-demo-details"><summary>{t('checkWithSample')}</summary>{sample}</details>}
         </Tabs.Content>
         {canPractice && <Tabs.Content value="practice" className="repository-view">
           <div className={guide.reuse ? 'repository-pair' : undefined}>
@@ -119,11 +121,11 @@ export function RepositoryWorkbench({ guide, repo, onTool, initialStep, explorat
       </>}
       evidence={evidenceReady ? <>
         {evidenceItems.length > 0 && <EvidenceLinks items={evidenceItems} compact/>}
-        {showSnippet && <details key={evidenceStep.id}><summary>{t('viewStepSource')}</summary><pre className="file-code">{snippet}</pre></details>}
+        {showSnippet && <details open={expanded || undefined} key={evidenceStep.id}><summary>{t('viewStepSource')}</summary><pre className="file-code">{snippet}</pre></details>}
         {evidenceItems.length === 0 && !showSnippet && <p className="muted">{t('noStepEvidence')}</p>}
       </> : <p className="muted">{t('evidenceAfterAnswer')}</p>}
       save={followup || <p className="muted">{t('cannotAskStep')}</p>}/>
-  </Tabs.Root>;
+  </Tabs.Root></DemoFocus>;
 }
 
 function StepSelector({ nodes, current, select }) {
