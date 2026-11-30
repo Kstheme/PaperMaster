@@ -1,14 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { AppError } from './errors.js';
-import { evidenceMarkdown, markdownText } from './evidence.js';
+import { readerEvidenceMarkdown, markdownText } from './evidence.js';
 
 export const questionPosition = (moduleId, questionId) => ({ moduleId, questionId });
 export const maxRepairDepth = 2;
 
 // A supplement is graded together with the earlier reader answers it extends.
-export function guidedAnswerText(attempt, attempts) {
-  if (!attempt.supplementsAttemptId) return attempt.answer;
-  const fragments = [attempt.answer];
+export function guidedAnswerFragments(attempt, attempts) {
+  if (!attempt.supplementsAttemptId) return [attempt];
+  const fragments = [attempt];
   let parentId = attempt.supplementsAttemptId;
   const index = attempts.findIndex(item => item.id === attempt.id);
   // Only earlier entries can be parents; a cycle or a missing link cannot
@@ -17,11 +17,15 @@ export function guidedAnswerText(attempt, attempts) {
     const parent = attempts[i];
     if (parent.id !== parentId) continue;
     if (parent.targetId !== attempt.targetId || parent.questionId !== attempt.questionId ||
-        parent.depth !== attempt.depth || parent.status !== 'completed' || !parent.answer) return attempt.answer;
-    fragments.push(parent.answer);
+        parent.depth !== attempt.depth || parent.status !== 'completed' || !parent.answer) return [attempt];
+    fragments.push(parent);
     parentId = parent.supplementsAttemptId;
   }
-  return parentId ? attempt.answer : fragments.reverse().join('\n\n');
+  return parentId ? [attempt] : fragments.reverse();
+}
+
+export function guidedAnswerText(attempt, attempts) {
+  return guidedAnswerFragments(attempt, attempts).map(item => item.answer).join('\n\n');
 }
 
 export function guidedTurn(job) {
@@ -180,7 +184,10 @@ export function createGuidedReport(job, progress) {
         ] : []),
         ...(english?.status === 'pending' || progress.englishPending.includes(question.id) ? [labels.english] : []),
         ...(english?.status === 'passed' ? ['**' + labels.englishEvidence + '**\n\n> ' + inline(english.excerpt)] : []),
-        evidence.map(item => '- ' + evidenceMarkdown(item) + ' · “' + inline(item.quote) + '”').join('\n'),
+        evidence.flatMap(item => {
+          const link = readerEvidenceMarkdown(item, language);
+          return link ? ['- ' + link + ' · “' + inline(item.quote) + '”'] : [];
+        }).join('\n'),
       ].join('\n\n');
       return [{ id: question.id, markdown, understoodAttemptId: record?.understoodAttemptId, englishAttemptId: record?.englishAttemptId }];
     })),

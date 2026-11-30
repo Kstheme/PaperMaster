@@ -15,7 +15,7 @@
   padding: 18px;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: radial-gradient(var(--line-strong) .7px, transparent .7px) 0 0 / 12px 12px;
+  background: radial-gradient(var(--diagram-grid) .7px, transparent .7px) 0 0 / 12px 12px var(--background);
 }
 .relationship-center, .relationship-node {
   display: grid;
@@ -39,8 +39,12 @@
 .relationship-neighbors li { position: relative; }
 .relationship-neighbors li::before { inset-inline-end: 100%; width: 22px; }
 .relationship-node { display: grid; background: var(--surface); }
-.relationship-node[data-kind="shared_mechanism"] { border-inline-start: 3px solid var(--accent); }
-.relationship-node[data-kind="same_problem_different_methods"] { border-inline-start: 3px dashed var(--accent); }
+.relationship-legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0 0 10px; padding: 0; list-style: none; color: var(--muted); font-size: .875rem; }
+.relationship-legend li { display: flex; align-items: center; gap: 7px; }
+.relationship-legend li::before { content: ''; width: 1.4em; border-block-start: 3px var(--edge-style) var(--edge-color); }
+.paper-relationships [data-kind="shared_mechanism"] { --edge-style: solid; --edge-color: var(--accent); }
+.paper-relationships [data-kind="same_problem_different_methods"] { --edge-style: dashed; --edge-color: var(--signal); }
+.relationship-node[data-kind] { border-inline-start: 3px var(--edge-style) var(--edge-color); }
 .relationship-center strong, .relationship-node strong { font-family: var(--display); font-size: 1.1rem; }
 .relationship-graph span, .relationship-entry > small { font-size: .85em; color: var(--muted); }
 

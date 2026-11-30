@@ -13,10 +13,11 @@ import { ConnectionPicker, EffortField, modelTool, paperMatches, useAction, useC
 import { MotionTabsList, positionHighlight } from './interface-motion.jsx';
 import { FirstReading, firstReadingSkipped, rememberFirstReading } from './first-reading.jsx';
 import { ZoteroImport } from './zotero-import.jsx';
-import { GuidedOverviewSources, GuidedReading } from './guided-reading.jsx';
+import { GuidedReading, useGuidedViewport } from './guided-reading.jsx';
 import { ZoteroNote } from './zotero-note.jsx';
 import { figureChapter, figureKeys } from '../server/reading-figures.js';
 import { LocaleProvider, translate, useLocale } from './locale.jsx';
+import { ThemeSelector } from './reader-theme.jsx';
 import './style.css';
 import './interaction.css';
 import './motion.css';
@@ -46,7 +47,7 @@ function useLibrary() {
 function ImportPaper({ onPaper, onError, isMain }) {
   const [run, busy] = useAction(onError);
   const { t } = useLocale();
-  return <section className="panel import">
+  return <section className="panel auxiliary-panel import">
     {isMain ? <h1>{t('importHeading')}</h1> : <h2>{t('importHeading')}</h2>}
     <label htmlFor="local-pdf">{t('choosePdf')}</label>
     <input id="local-pdf" type="file" accept=".pdf,application/pdf" disabled={busy} onChange={event => {
@@ -108,18 +109,20 @@ function ProviderForm({ library, catalog, openCodeCatalog, refreshOpenCode, prov
   const [toolModel, setToolModel] = useState('');
   const [effort, setEffort] = useState('default');
   const [feedback, setFeedback] = useState('');
-  const [run, busy] = useAction(setFeedback);
+  const [error, setError] = useState('');
+  const [run, busy] = useAction(setError);
   const [keyMode, setKeyMode] = useState('key');
   const { language, t } = useLocale();
   const definition = library.providers[provider];
   const tool = modelTool(provider);
   const changeModel = value => { setToolModel(value); setEffort('default'); };
-  return <section className="panel">
+  return <section className="panel auxiliary-panel">
     <h2>{t('modelConnection')}</h2>
     <form className="settings-form" onSubmit={event => {
       event.preventDefault();
       const form = event.currentTarget;
       const config = Object.fromEntries(new FormData(form));
+      setFeedback('');
       if (config.provider === 'codex') config.model = config.model.trim();
       run(async () => {
         const connection = await api('connections', { method: 'POST', json: config });
@@ -129,7 +132,7 @@ function ProviderForm({ library, catalog, openCodeCatalog, refreshOpenCode, prov
         setFeedback('connectionAdded');
       });
     }}>
-      <label>{t('accessMethod')}<select name="provider" value={provider} onChange={event => { setProvider(event.target.value); changeModel(''); setFeedback(''); }}>
+      <label>{t('accessMethod')}<select name="provider" value={provider} onChange={event => { setProvider(event.target.value); changeModel(''); setFeedback(''); setError(''); }}>
         {Object.entries(library.providers).map(([id]) => <option key={id} value={id}>{t('provider.' + id)}</option>)}
       </select></label>
       <label>{t('connectionName')}<input name="label" placeholder={t('provider.' + provider)}/></label>
@@ -153,6 +156,7 @@ function ProviderForm({ library, catalog, openCodeCatalog, refreshOpenCode, prov
       <div className="actions"><button className="primary" disabled={busy || !definition ||
         (tool === 'opencode' && !openCodeCatalog.models.some(item => item.id === toolModel))}>{t('addConnection')}</button></div>
     </form>
+    {error && <p role="alert" className="error">{error}</p>}
     {feedback && <p role="status" className="message">{t(feedback)}</p>}
   </section>;
 }
@@ -199,7 +203,7 @@ function Connections({ library, onSaved, onUpdated, onError }) {
     <div className="two-panels">
       <ProviderForm library={library} catalog={catalog} openCodeCatalog={openCodeCatalog} refreshOpenCode={refreshOpenCode}
         provider={provider} setProvider={setProvider} onSaved={onSaved}/>
-    <section className="panel">
+    <section className="panel auxiliary-panel">
       <h2>{t('addedConnections')}</h2>
       {library.connections.length === 0 && <p className="muted">{t('addConnectionHint')}</p>}
       {library.connections.length > 0 && !library.defaultConnection &&
@@ -378,7 +382,7 @@ function Note({ paper, jobs, onError, revisionSignal, preferredVersion }) {
     setText(note.markdown); setSaved(note.markdown); setVersion(note.revision);
   }, [path]);
   useEffect(() => { load().catch(error => onError(error.message)); }, [load, onError, revisionSignal]);
-  return <section className="panel">
+  return <section className="panel auxiliary-panel">
     <h2>{t('tabNote')}</h2>
     <label htmlFor="note-text" className="muted">Markdown</label>
     <textarea id="note-text" className="note-editor" rows="16" value={text} disabled={version === null}
@@ -482,7 +486,8 @@ function JobView({ job, paper, library, onJob, onError, onNote }) {
   const visible = showSections(job);
   const readable = sectionsWithDraft(visible, job.draft, active(job.status));
   const canFollow = job.references.length === 1 && job.mode !== 'compare' && visible.some(item => item.markdown);
-  const currentChapter = visible.find(item => item.key === chapter && item.markdown);
+  const currentChapter = visible.find(item => item.key === chapter && item.markdown) ??
+    (guided ? visible.find(item => item.markdown) : undefined);
   const figures = job.interaction ? Object.groupBy(figureKeys(job), key => figureChapter(job.mode, key)) : undefined;
   const canUpgrade = !guided && !active(job.status) && (job.mode === 'repo' ? (!job.repoWalkthroughVersion || !job.interaction)
     : ['skim', 'deep', 'guided'].includes(job.mode) && !(job.formatVersion >= 4));
@@ -513,6 +518,29 @@ function JobView({ job, paper, library, onJob, onError, onNote }) {
       onNote();
     });
   }
+  const [supplementStates, setSupplementStates] = useState({});
+  const supplements = !active(job.status) && job.references.length === 1 && ['skim', 'deep', 'guided', 'repo'].includes(job.mode) && {
+    records: job.demoSupplements, states: supplementStates,
+    picker: !library.connections.some(item => item.id === job.connectionId) &&
+      <ConnectionPicker library={library} value={resumeConnection} onChange={setResumeConnection} {...connectionLabels}/>,
+    async request(section, kind) {
+      const slot = section + '/' + kind;
+      const update = state => setSupplementStates(previous => ({ ...previous, [slot]: state }));
+      update({ pending: true });
+      try {
+        const saved = await api(path + '/demo-supplement/' + encodeURIComponent(section) + '/' + kind, {
+          method: 'POST', json: { connectionId: resumeConnection },
+        });
+        update({ saved });
+      } catch (error) { update({ error: error.message }); }
+    },
+  };
+  const reader = readable.length > 0 ? <Reader key={job.id} id={job.id} sections={readable} supplements={supplements} busy={busy} repo={repo}
+    onTool={canFollow ? openFollowup : undefined} onChapter={setChapter}
+    figures={figures} renderFigure={(name, onTool) => <ReadingFigure name={name} supplements={supplements} job={job} repo={repo} busy={busy} onNote={onNote} onTool={onTool}
+      onRetry={key => run(async () => onJob(await api(path + '/component/' + key, { method: 'POST' })))}/>}
+    onNote={onNote} canAppendNote={job.status === 'completed' && job.mode !== 'compare'}
+    onAppend={job.status === 'completed' && job.mode !== 'compare' ? append : null}/> : null;
   return <div className={'reading-workspace' + (canFollow && followupsOpen ? ' reading-with-followups' : '')}>
     <div className="reading-main">
     <section className="run" aria-label={t('readingTask')}>
@@ -554,18 +582,10 @@ function JobView({ job, paper, library, onJob, onError, onNote }) {
         { method: 'POST', json: { sendImages } })))}>{t('startGenerating')}</button>
     </details>}
     {!job.integratedRepo && repositoryPanel}
-    {isLesson && <a className="exercise-link" href="#guided-exercise">{t('jumpExercise')}</a>}
-    {readable.length > 0 && <Reader key={job.id} id={job.id} sections={readable} busy={busy} repo={repo}
-      onTool={canFollow ? openFollowup : undefined} onChapter={setChapter}
-      figures={figures} renderFigure={(name, onTool) => <ReadingFigure name={name} job={job} repo={repo} busy={busy} onNote={onNote} onTool={onTool}
-        onRetry={key => run(async () => onJob(await api(path + '/component/' + key, { method: 'POST' })))}/>}
-      onNote={onNote} canAppendNote={job.status === 'completed' && job.mode !== 'compare'}
-      onAppend={job.status === 'completed' && job.mode !== 'compare' ? append : null}/>}
-    {guided && <GuidedOverviewSources evidence={visible[0]?.evidence}/>}
-    {guided && job.guidedPlan && <GuidedReading {...{ job, library, onError, onNote }}/>}
+    {isLesson ? <Exercise key={job.id} {...{ job, library, onError, reader }}/>
+      : guided && job.guidedPlan ? <GuidedReading {...{ job, library, onError, onNote }} overview={reader}/> : reader}
     {job.integratedRepo && repositoryPanel}
-    <ReadingSources job={job}/>
-    {isLesson && <Exercise key={job.id} job={job} library={library} onError={onError}/>}
+    {!guided && <ReadingSources job={job}/>}
     </div>
     {canFollow && <Followups job={job} library={library} open={followupsOpen} onHide={() => toggleFollowups(false)}
       intent={intent} currentChapter={currentChapter && { section: currentChapter.key, title: currentChapter.title }}
@@ -574,7 +594,9 @@ function JobView({ job, paper, library, onJob, onError, onNote }) {
   </div>;
 }
 
-function Exercise({ job, library, onError }) {
+function Exercise({ job, library, onError, reader }) {
+  const { t } = useLocale();
+  const [pane, setPane] = useState('demo');
   const [state, setState] = useState(null);
   const [attempt, setAttempt] = useState(null);
   const [feedback, setFeedback] = useState('');
@@ -615,39 +637,49 @@ function Exercise({ job, library, onError }) {
     timer = setTimeout(poll, 500);
     return () => { ignore = true; clearTimeout(timer); };
   }, [attemptId, inFlight, reload, onError]);
-  if (!state) return <p className="muted" role="status">正在恢复题目…</p>;
+  const panel = useRef(null);
+  useGuidedViewport(panel, panel, root, Boolean(state));
+  if (!state) return <>{reader}<p className="muted" role="status">{t('legacy.loading')}</p></>;
   const stopped = attempt && ['failed', 'interrupted', 'cancelled'].includes(attempt.status);
-  return <section className="panel exercise" id="guided-exercise">
-    <div className="row-between"><h2>引导练习</h2><span className="muted">已验证 {state.passed} / {state.total} · 暂缓 {state.skipped}</span></div>
-    {feedback && <div className="feedback"><strong>上一条反馈</strong><Markdown>{feedback}</Markdown></div>}
-    {!state.question && <p>本轮练习已结束。</p>}
-    {state.question && <>
-      <p className="muted">{state.question.objective}</p>
-      <Markdown>{state.question.prompt}</Markdown>
-      {inFlight && <p className="muted" role="status">正在整理答题反馈…</p>}
-      {stopped && <p className="error" role="alert">{attempt.error || stateLabels[attempt.status]}</p>}
-      <form onSubmit={event => {
+  return <div ref={panel} className="guided-session-body"><section className="guided-conversation" id="guided-exercise" data-demo-pane={pane}>
+    <header className="guided-chat-header"><h2>{t('mode.guided')}</h2><span>{t('legacy.progress', state)}</span></header>
+    <div className="guided-question-bar">
+      {state.question ? <Markdown>{state.question.prompt}</Markdown> : <p>{t('legacy.finished')}</p>}
+      <div className="guided-pane-switch">{['demo', 'dialogue'].map(name => <button type="button" key={name}
+        aria-pressed={pane === name} onClick={() => setPane(name)}>{t('pane.' + name)}</button>)}</div>
+    </div>
+    <div className="guided-question-body">
+      <div className="guided-demo-scroll">{reader}</div>
+      <div className="guided-chat-scroll">
+        {state.question && <p>{state.question.objective}</p>}
+        {feedback && <div className="feedback"><strong>{t('legacy.previous')}</strong><Markdown>{feedback}</Markdown></div>}
+        {inFlight && <p className="muted" role="status">{t('legacy.waiting')}</p>}
+        {stopped && <p className="error" role="alert">{attempt.error || t('status.' + attempt.status)}</p>}
+      </div>
+    </div>
+    {state.question && <footer className="guided-chat-footer"><form className="guided-reply" onSubmit={event => {
         event.preventDefault();
+        setPane('dialogue');
         run(async () => {
           setAttempt(await api(root + '/answer', { method: 'POST', json: { questionId: state.question.id, connectionId: connection, answer, effort } }));
         });
       }}>
-        <label>你的推理<textarea rows="4" value={answer} onChange={event => setAnswer(event.target.value)} required maxLength={6000}/></label>
+        <label>{t('guided.answer')}<textarea rows="4" value={answer} onChange={event => setAnswer(event.target.value)} required maxLength={6000}/></label>
         <div className="actions">
-          <ConnectionPicker library={library} value={connection} onChange={setConnection}/>
-          <EffortField connection={model} catalog={catalog} value={effort} onChange={setEffort} inherit/>
-          <button className="primary" disabled={inFlight || busy || !answer.trim() || !connection}>提交</button>
-          {inFlight ? <button type="button" onClick={() => run(async () => setAttempt(await api(`jobs/${attemptId}/stop`, { method: 'POST' })))}>停止反馈</button> :
+          <ConnectionPicker library={library} value={connection} onChange={setConnection}
+            label={t('connection')} placeholder={t('chooseConnection')} localModel={t('localModel')}/>
+          <EffortField connection={model} catalog={catalog} value={effort} onChange={setEffort} inherit localize label={t('effort')}/>
+          <button className="primary" disabled={inFlight || busy || !answer.trim() || !connection}>{t('guided.submit')}</button>
+          {inFlight ? <button type="button" onClick={() => run(async () => setAttempt(await api(`jobs/${attemptId}/stop`, { method: 'POST' })))}>{t('guided.stop')}</button> :
             <button type="button" disabled={busy} onClick={() => run(async () => {
               setState(await api(root + '/skip', { method: 'POST', json: { questionId: state.question.id } }));
               setAttempt(null); setAnswer(''); setFeedback('');
-            })}>暂缓此题</button>}
+            })}>{t('guided.defer')}</button>}
           {stopped && <button type="button" disabled={busy || !connection} onClick={() => run(async () =>
-            setAttempt(await api(`jobs/${attemptId}/resume`, { method: 'POST', json: { connectionId: connection, effort } })))}>续跑上次反馈</button>}
+            setAttempt(await api(`jobs/${attemptId}/resume`, { method: 'POST', json: { connectionId: connection, effort } })))}>{t('guided.retryFeedback')}</button>}
         </div>
-      </form>
-    </>}
-  </section>;
+      </form></footer>}
+  </section></div>;
 }
 
 function App() {
@@ -666,11 +698,15 @@ function App() {
   const [guide, setGuide] = useState('pending');
   const [guideStep, setGuideStep] = useState(0);
   const [run, busy] = useAction(setError);
+  const [guideProvider, setGuideProvider] = useState('codex');
+  const [guideModelRevision, setGuideModelRevision] = useState(0);
+  const guideOpenCode = useToolCatalog(guide === 'open' && guideProvider === 'opencode' ? 'opencode' : undefined, guideModelRevision);
   const guideCatalog = useCodexCatalog(guide === 'open');
   const paper = library.papers.find(item => item.id === selected);
   const readingKey = importedVersion ? importedVersion + ':' + importSequence : paper?.id;
   const foundPapers = library.papers.filter(item => paperMatches(item, query));
-  const requestedPdf = !importedVersion && incoming.get('paper') === selected && paper?.versions.find(item => item.id === incoming.get('pdf'));
+  const pdfRequest = !importedVersion && incoming.has('pdf') && incoming.get('paper') === selected;
+  const requestedPdf = pdfRequest && paper?.versions.find(item => item.id === incoming.get('pdf'));
   const visibleVersion = requestedPdf || (tab === 'result' && paper?.versions.find(item => item.id === current?.references[0]?.versionId))
     || paper?.versions.find(item => item.id === importedVersion)
     || paper?.versions.find(item => item.id === paper.versionId);
@@ -689,8 +725,8 @@ function App() {
     setGuide(existing || firstReadingSkipped(library) ? 'workbench' : 'open');
   }, [ready, guide, library.papers.length, library.jobs.length, library.firstReadingSkipped]);
   useEffect(() => {
-    if (!ready) return;
-    const previous = incoming.get('job') || (!incoming.has('pdf') && localStorage.getItem('papermaster.job'));
+    if (!ready || incoming.has('pdf')) return;
+    const previous = incoming.get('job') || localStorage.getItem('papermaster.job');
     const job = library.jobs.find(item => item.id === previous && item.references[0]?.id === selected);
     if (job) {
       if (incoming.get('job') === job.id && incoming.get('chapter')) localStorage.setItem('papermaster.chapter.' + job.id, incoming.get('chapter'));
@@ -744,11 +780,23 @@ function App() {
     onJob(job);
   }
 
-  return <LocaleProvider language={interfaceLanguage}><div className="workspace">
+  const guidedSession = tab === 'result' && current?.mode === 'guided' && (Boolean(current.guidedPlan) || current.status === 'completed');
+  if (pdfRequest && (incoming.has('page') || !requestedPdf)) {
+    const page = incoming.get('page');
+    const validPage = /^[1-9]\d*$/.test(page) && Number(page) <= (requestedPdf?.pages ?? Infinity);
+    return <LocaleProvider language={interfaceLanguage}><main className="pdf-evidence-page">
+      {!ready ? <p role="status">{error || t('loadingPdf')}</p> : requestedPdf && validPage
+        ? <PinnedPdf paper={paper} version={requestedPdf} page={page}/>
+        : <p role="alert">{t('pdfUnavailable')}</p>}
+    </main></LocaleProvider>;
+  }
+  const PaperHeader = guidedSession ? 'details' : 'header';
+  return <LocaleProvider language={interfaceLanguage}><div className="workspace" data-guided-session={guidedSession || undefined}>
     <a className="skip-link" href="#paper-workspace">{t('skipToReading')}</a>
     <header className="topbar">
       <div className="brand"><span><BookOpen size={19} aria-hidden="true"/></span>PaperMaster</div>
       <nav className="actions topbar-actions" aria-label={t('workspaceTools')}>
+        <ThemeSelector/>
         <LanguageSettings language={library.language} busy={busy} onError={setError} onChange={async patch => {
           setLanguage(await api('settings/language', { method: 'PUT', json: patch }));
         }}/>
@@ -783,7 +831,8 @@ function App() {
       {guide === 'open' && <FirstReading step={guideStep} onStep={setGuideStep} paper={paper} connections={library.connections}
         onSkip={skipGuide}
         importPanel={<ImportPaper isMain={false} onError={setError} onPaper={async (result, versionId) => { await reload(); select(result.id, versionId); }}/>}
-        connectPanel={<ProviderForm library={library} catalog={guideCatalog} onSaved={async item => { await reload(); setConnection(item.id); }}/>}
+        connectPanel={<ProviderForm library={library} catalog={guideCatalog} provider={guideProvider} setProvider={setGuideProvider}
+          openCodeCatalog={guideOpenCode} refreshOpenCode={() => setGuideModelRevision(value => value + 1)} onSaved={async item => { await reload(); setConnection(item.id); }}/>}
         readingPanel={<StartReading key={readingKey} initialVersionId={importedVersion}
           {...{ paper, library, connection, setConnection, onJob: finishGuide, onChanged: reload, onError: setError }}/>}/>}
       {guide === 'workbench' && <>
@@ -794,10 +843,13 @@ function App() {
         onSaved={async item => { await reload(); setConnection(item.id); }}/>}
       {tab === 'methods' && <MethodWorkspace library={library} defaultConnection={connection} onError={setError}/>}
       {paper && !['connections', 'methods'].includes(tab) && <>
-        <header className="paper-header" data-compact={tab !== 'read'}>
+        <PaperHeader className={guidedSession ? 'guided-paper-details' : 'paper-header'} data-compact={tab !== 'read'}>
+          {guidedSession && <summary title={t('paperFacts')}><BookOpen size={16} aria-hidden="true"/>
+            <h1>{paper.title}</h1><ChevronRight size={16} aria-hidden="true"/>
+          </summary>}
           <div className="paper-heading">
             <div className="eyebrow"><BookOpen size={14} aria-hidden="true"/>{paper.arxivId ? 'arXiv ' + paper.arxivId : t('localPaper')}</div>
-            <h1>{paper.title}</h1>
+            {!guidedSession && <h1>{paper.title}</h1>}
             {paper.authors && <p className="paper-authors">{paper.authors}</p>}
           </div>
           <PaperFacts paper={paper} version={visibleVersion}/>
@@ -811,8 +863,8 @@ function App() {
               run(async () => { await api(`papers/${paper.id}/title`, { method: 'PATCH', json: { title } }); await reload(); });
             }}><input name="title" aria-label={t('paperTitle')} defaultValue={paper.title} maxLength={255} required/><button>{t('save')}</button></form></details>
           </div>
-        </header>
-        {requestedPdf && <PinnedPdf paper={paper} version={requestedPdf} page={incoming.get('page')} onError={setError}/>}
+        </PaperHeader>
+        {requestedPdf && <PinnedPdf paper={paper} version={requestedPdf}/>}
         <Tabs.Root className="paper-workspace-tabs" value={tab} onValueChange={setTab}>
           <MotionTabsList className="tabs" value={tab} aria-label={t('paperWorkspace')}>
             <Tabs.Trigger value="read">{t('tabRead')}</Tabs.Trigger><Tabs.Trigger value="result" disabled={!current}>{t('tabResult')}</Tabs.Trigger>
@@ -850,8 +902,9 @@ function PaperFacts({ paper, version }) {
   </dl>;
 }
 
-function PinnedPdf({ paper, version, page, onError }) {
+function PinnedPdf({ paper, version, page }) {
   const { t } = useLocale();
+  const [failed, setFailed] = useState(false);
   const [href, setHref] = useState('');
   useEffect(() => {
     let source;
@@ -860,16 +913,16 @@ function PinnedPdf({ paper, version, page, onError }) {
       if (controller.signal.aborted) return;
       source = URL.createObjectURL(blob);
       setHref(source + (/^[1-9]\d*$/.test(page || '') ? '#page=' + page : ''));
-    }).catch(error => { if (!controller.signal.aborted) onError(error.message); });
+    }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => {
       controller.abort();
       if (source) URL.revokeObjectURL(source);
     };
-  }, [paper.id, version.id, page, onError]);
+  }, [paper.id, version.id, page]);
   return <section className="panel">
     <h2>{t('originalEvidence')}</h2>
     <p>{version.arxivVersion || version.name}{page && t('pageSuffix', { page })}</p>
-    {href ? <a href={href} target="_blank" rel="noreferrer">{t('openPdf')}</a> : <p role="status">{t('loadingPdf')}</p>}
+    {failed ? <p role="alert">{t('pdfUnavailable')}</p> : href ? <a href={href} target="_blank" rel="noreferrer">{t('openPdf')}</a> : <p role="status">{t('loadingPdf')}</p>}
   </section>;
 }
 

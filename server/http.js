@@ -17,12 +17,12 @@ import { components, figureChapter, figureKeys } from './reading-figures.js';
 import { solveDemo } from './interaction-math.js';
 import { prepareSource } from './interaction-source.js';
 import { modelServices, providers } from './providers.js';
-import { evidenceMarkdown, markdownText, uuid as idPattern } from './evidence.js';
+import { readerEvidenceMarkdown, matchesSnapshot, graphCodeEvidence, paperIdentity, paperLocation, evidenceMarkdown, markdownText, uuid as idPattern } from './evidence.js';
 import { followupService } from './followups.js';
 import { highlightService } from './highlights.js';
 import { deliveryMarkdown, methodTables } from './method-tables.js';
-import { traceRepository } from './repository-reading.js';
-import { readingRepositoryBlock } from './draw2think-reading.js';
+import { repositoryFiles, traceRepository } from './repository-reading.js';
+import { demoSupplementService } from './demo-supplement.js';
 import { readLanguage, saveLanguage } from './language.js';
 import { readFirstReading, saveFirstReading } from './first-reading.js';
 import { paperRelationships } from './paper-relationships.js';
@@ -40,6 +40,7 @@ export async function createApp({ directory, port = 0, remoteFetch, vault = cred
   const library = await openLibrary(directory);
   const models = modelServices(library, vault, remoteFetch, codex, openCodeConnect);
   const shutdown = new AbortController();
+  const supplementDemo = demoSupplementService(library, models, shutdown.signal);
   const relationships = paperRelationships(library, models, shutdown.signal);
   const reader = createReadingService(library, models, relationships.readingCompleted);
   const followups = followupService(library, models);
@@ -70,7 +71,7 @@ export async function createApp({ directory, port = 0, remoteFetch, vault = cred
         return json(res, { token: session });
       }
       if (req.headers['x-papermaster-session'] !== session) throw new AppError('请刷新页面以恢复本地会话。', 403);
-      await route(req, res, url, { library, reader, models, tables, followups, highlights, relationships, zotero, noteReturn, serialized, signal: shutdown.signal });
+      await route(req, res, url, { library, reader, models, supplementDemo, tables, followups, highlights, relationships, zotero, noteReturn, serialized, signal: shutdown.signal });
     } catch (error) {
       if (res.headersSent || res.destroyed) { if (!res.writableEnded) res.destroy(); return; }
       if (error instanceof AppError) json(res, { error: error.message, code: error.code }, error.status);
@@ -106,7 +107,7 @@ export async function createApp({ directory, port = 0, remoteFetch, vault = cred
   };
 }
 
-async function route(req, res, url, { library, reader, models, followups, highlights, tables, relationships, zotero, noteReturn, serialized, signal }) {
+async function route(req, res, url, { library, reader, models, supplementDemo, followups, highlights, tables, relationships, zotero, noteReturn, serialized, signal }) {
   const parts = url.pathname.slice('/api/'.length).split('/');
   const [resource, id, action, member] = parts;
   const method = req.method;
@@ -199,9 +200,8 @@ async function route(req, res, url, { library, reader, models, followups, highli
       return json(res, await attachRepository(library, paper, input), 201);
     }
     if (action === 'repo' && member && method === 'GET') {
-      const repo = paper.repos.find(item => item.id === member);
+      const { repo, files } = await repositoryFiles(library, paper, member);
       if (!repo) throw new AppError('仓库快照不存在。', 404);
-      const files = JSON.parse(await readFile(library.path(paper.id, repo.id + '.repo.json'), 'utf8'));
       return json(res, { repo, files });
     }
     if (action === 'title' && method === 'PATCH') {
@@ -286,6 +286,10 @@ async function route(req, res, url, { library, reader, models, followups, highli
     if (id) {
       const job = get('jobs', id);
       if (!action && method === 'GET') return json(res, reader.present(job));
+      if (action === 'demo-supplement' && member && parts.length === 5 && method === 'POST') {
+        const input = await body(req);
+        return json(res, await supplementDemo(job, member, parts[4], input.connectionId));
+      }
       if (action === 'followups' && !member && method === 'GET') return json(res, followups.list(id));
       if (action === 'followups' && member && !parts[4] && method === 'DELETE') return json(res, followups.remove(id, member));
       if (action === 'followups' && member && parts[4] === 'stop' && !parts[5] && method === 'POST') {
@@ -554,14 +558,24 @@ function exportJob(library, job, key, title = true) {
     ...identity,
     ...(repo ? [`仓库：${repo.url}/tree/${repo.commit}`] : []),
   ];
+  const supplements = library.get('demoSupplements', job.id)?.items ?? {};
+  const citation = item => {
+    if (!matchesSnapshot(item, repo)) return '';
+    const link = readerEvidenceMarkdown(item, job.generationLanguage);
+    return link && item.quote ? link + ' · ' + markdownText(item.quote) : link;
+  };
   function describeFigure(name) {
     const record = job.interaction.components[name];
     const data = record?.data;
     if (!data) return ['#### ' + components[name] + ' · 待补齐', record?.error || '尚未生成'];
     if (name.startsWith('graph')) {
-      return ['#### ' + (data.title || components[name]), data.intro, ...data.nodes.map(node =>
-        `- **${node.title}**：${node.why} 输入 ${node.input}，输出 ${node.output}。` +
-        (node.code ? ` 实现：\`${node.code.file}\`${node.code.symbol ? ' · ' + node.code.symbol : ''}。` : ''))];
+      return ['#### ' + (data.title || components[name]), data.intro, ...data.nodes.map(node => {
+        const evidence = graphCodeEvidence(node, repo).filter(item => matchesSnapshot(item, repo));
+        const located = evidence.some(item => item.kind === 'code' && item.file === node.code?.file);
+        return `- **${node.title}**：${node.why} 输入 ${node.input}，输出 ${node.output}。` +
+          (located ? ` 实现：\`${node.code.file}\`${node.code.symbol ? ' · ' + node.code.symbol : ''}。` : '') +
+          ' ' + evidence.map(citation).filter(Boolean).join('、');
+      })];
     }
     if (name.startsWith('formula')) return ['#### ' + data.title + ' · 教学演示', '$$\n' + data.latex + '\n$$', data.objective, data.explanation];
     const cell = value => String(value ?? '未确认').replaceAll('|', '\\|').replace(/\s*\n\s*/g, ' ');
@@ -576,19 +590,27 @@ function exportJob(library, job, key, title = true) {
     if (section.repository) keys.push(section.repository.key);
     const body = readingFigureParts(splitReadingMarkdown(section.markdown, false).before, keys)
       .flatMap(part => {
-        const block = readingRepositoryBlock(section, papers[0].paper, papers[0].version, repo);
+        const block = section.repository;
         if (part.key && part.key === block?.key) {
           const guide = block.walkthrough ?? block.graph;
           return ['#### ' + (guide?.title || block.title), guide?.sample, block.markdown, ...(guide?.nodes || []).map(node =>
             '- **' + markdownText(node.title) + '** · ' + [node.concept, node.operation, node.mapping]
-              .filter(Boolean).map(markdownText).join('。') + ' ' + node.evidence.map(evidenceMarkdown).join('、')),
-            guide?.reuse && '可复用做法 · ' + guide.reuse];
+              .filter(Boolean).map(markdownText).join('。') + ' ' + (node.evidence || []).map(citation).filter(Boolean).join('、')),
+            ...(block.evidence || []).map(citation).filter(Boolean), guide?.reuse && '可复用做法 · ' + guide.reuse];
         }
-        return part.key ? describeFigure(part.key) : [part.markdown];
+        if (!part.key) return [part.markdown];
+        const source = job.interaction.components[part.key]?.source;
+        return [...describeFigure(part.key), source && citation(paperLocation(paperIdentity(papers[0]), source.page, source.caption))];
       });
     parts.push(`### ${section.title}`, ...[section.summary, takeaways, ...body]
       .filter(Boolean), ...(section.model ? [`模型：${section.model}`] : []));
-    if (section.evidence?.length) parts.push('本章证据\n\n' + section.evidence.map(source => '- ' + evidenceMarkdown(source)).join('\n'));
+    const supplementEvidence = ['chapter', 'repository', ...keys.filter(name => name.startsWith('formula'))]
+      .flatMap(kind => supplements[section.key + '/' + kind]?.graph?.nodes ?? [])
+      .flatMap(node => node.evidence ?? []);
+    const standalone = section.walkthrough ?? section.graph;
+    const citations = [...new Set([...(section.evidence ?? []), ...(standalone?.nodes ?? []).flatMap(node => node.evidence ?? []),
+      ...supplementEvidence].map(citation).filter(Boolean))];
+    if (citations?.length) parts.push('本章证据\n\n' + citations.map(link => '- ' + link).join('\n'));
     if (section.searched) parts.push('已查阅文件：' + section.searched.map(markdownText).join('、'));
   }
   if (!key && job.mode === 'guided' && job.guidedVersion !== 1) {

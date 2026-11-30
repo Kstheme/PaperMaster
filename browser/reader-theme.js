@@ -1,0 +1,414 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { chromium } from 'playwright-core';
+import { createApp } from '../server/http.js';
+import { openLibrary } from '../server/library.js';
+import { solveDemo } from '../server/interaction-math.js';
+
+import { geometryFixture } from '../test/fixtures/geometry.mjs';
+import { assertReadable } from './contrast.js';
+
+test('Windows reader preserves theme, submitted demos, retries and supplements through restart', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'papermaster-theme-'));
+  const launch = colorScheme => chromium.launchPersistentContext(join(directory, 'browser-profile'), {
+    channel: process.env.PAPERMASTER_BROWSER_CHANNEL || 'msedge', colorScheme, reducedMotion: 'reduce',
+  });
+  let app;
+  let context;
+  try {
+    context = await launch('dark');
+    const page = await context.newPage();
+    page.setDefaultTimeout(10000);
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    const quote = 'The two angles add to a full turn.';
+    await page.setContent('<svg width="120" height="48"><rect width="120" height="48" fill="#f32d75"/></svg><p>Figure 1: Score legend</p><p>' + quote + '</p>');
+    const pdf = await page.pdf({ printBackground: true });
+    const id = randomUUID(), versionId = randomUUID(), connectionId = randomUUID();
+    const question = { id: randomUUID(), prompt: { zh: '为什么回填 101°？', en: 'Why return 101°?' },
+      answerLanguage: 'any', rubric: 'Relate the two angles to a full turn.' };
+    const evidence = [{ kind: 'paper', page: 1, quote }];
+    const module = { id: randomUUID(), title: 'Angles', objective: 'Explain the angle conversion', topics: ['idea'],
+      passCriteria: question.rubric, questions: [question], evidence };
+    const source = { id: 'figure-1-1', page: 1, type: 'figure', number: 1, caption: 'Score legend' };
+    const section = { key: 'ranking', title: '分数 · Scores', markdown: 'Compare 分数 $s_i$ with `score[i]`.', simulation: 'softmax' };
+    const reading = { id: randomUUID(), references: [{ id, versionId }], connectionId, status: 'completed', mode: 'deep',
+      sections: [section], formatVersion: 4, interaction: { sources: [source], components: {} } };
+    const { graph, context: { repo } } = geometryFixture('angle');
+    question.simulation = graph.geometry;
+    const oldLesson = { ...reading, id: randomUUID(), mode: 'guided', interaction: undefined,
+      sections: [{ ...section, simulation: graph.geometry }, { key: 'questions', questions: [
+        { id: 'old-question', prompt: 'Explain the observed angle.', rubric: 'Use the complement.', objective: 'Connect the two readings.' },
+      ] }] };
+    const failedCard = { ...reading, id: randomUUID(), sections: [{ key: 'mechanism', title: 'Mechanism', markdown: 'Retained prose.' }],
+      interaction: { components: { formula: { status: 'failed', error: 'Original formula error' } } } };
+    const mapping = { ...failedCard, id: randomUUID(), repoId: repo.id, interaction: { components: {
+      graph: { status: 'ready', data: { ...graph, focus: graph.nodes[0].id } },
+      formula: { status: 'ready', data: { ...graph.geometry, module: 'unknown' } },
+      formula2: { status: 'ready', data: { ...graph.geometry, module: graph.nodes[0].id } },
+    } } };
+    const oldCard = { ...failedCard, id: randomUUID(), formatVersion: 3 };
+    const repository = { key: 'angle', title: 'Angle study', searched: [], evidence: [], markdown: 'Inspect the angle.', walkthrough: graph };
+    const repoJob = { ...reading, id: randomUUID(), mode: 'repo', repoId: repo.id, interaction: undefined,
+      sections: [{ ...section, simulation: undefined, repository }] };
+    const skim = { ...reading, id: randomUUID(), mode: 'skim', interaction: undefined };
+    const guided = { ...reading, id: randomUUID(), mode: 'guided', updated: '2025-06-15T12:00:00Z', interaction: undefined, generationLanguage: 'en', guidedVersion: 1,
+      guidedPlan: { paper: { paperId: id, versionId, title: 'Scores', version: 'v1' }, modules: [module], missing: [] },
+      guidedPosition: { moduleId: module.id, questionId: question.id }, guidedExercise: { questions: {}, attempts: [], repairStack: [] } };
+    const library = await openLibrary(directory);
+    const legacyAttempt = { id: randomUUID(), targetId: question.id, questionId: question.id, depth: 0,
+      answer: quote, connectionId, status: 'running', created: '2026-11-29T12:00:00Z' };
+    const legacy = { ...guided, id: randomUUID(), guidedExercise: { ...guided.guidedExercise, attempts: [legacyAttempt] } };
+    try {
+      library.put('papers', { id, title: 'Scores', versionId, versions: [{ id: versionId, name: 'Scores.pdf', pages: 1 }], repos: [repo] });
+      library.put('connections', { id: connectionId, provider: 'openai', credential: 'vault', label: 'Test model', model: 'fixture' });
+      for (const job of [skim, reading, repoJob, oldLesson, failedCard, oldCard, mapping]) library.put('jobs', job);
+      library.put('jobs', guided);
+      library.put('jobs', legacy);
+      await mkdir(library.path(id, ''));
+      await writeFile(library.path(id, versionId + '.pdf'), pdf);
+      await writeFile(library.path(id, versionId + '.json'), JSON.stringify([quote]));
+    } finally { library.close(); }
+
+    let finishFeedback;
+    let calls = 0;
+    const prompts = [];
+    const options = { directory, vault: { get: async () => 'fixture' }, remoteFetch: async (url, init) => {
+      calls++;
+      prompts.push(JSON.parse(JSON.parse(init.body).input.split('\n\n').at(-1)));
+      const partial = calls === 2;
+      const beginning = '{"markdown":"Checking the angles.';
+      const result = JSON.stringify({ markdown: 'Checking the angles.\n\nThe conversion is correct.', assessments: [{
+        targetId: question.id, understanding: { status: partial ? 'partial' : 'passed', met: ['Angle conversion'], missing: partial ? ['Reason'] : [], excerpts: [quote] },
+        evidence, english: null,
+      }], repair: partial ? { markdown: 'Explain the subtraction.', prompt: question.prompt, rubric: question.rubric, answerLanguage: 'any' } : null, example: null });
+      return new Response(new ReadableStream({ start(controller) {
+        const send = event => controller.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(event) + '\n\n'));
+        send({ type: 'response.output_text.delta', delta: beginning + '\\n\\n' });
+        finishFeedback = () => {
+          send({ type: 'response.output_text.delta', delta: calls === 1 ? 'incomplete' : result.slice(beginning.length + 4) });
+          send({ type: 'response.completed' });
+          controller.close();
+        };
+        if (calls > 1) finishFeedback();
+      } }), { headers: { 'content-type': 'text/event-stream' } });
+    } };
+    app = await createApp(options);
+    const link = job => app.url + '/?paper=' + id + '&job=' + job.id;
+    const scheme = (page, value) => page.waitForFunction(value =>
+      getComputedStyle(document.documentElement).colorScheme === value, value);
+    const theme = page.getByRole('combobox', { name: /阅读主题|Reader theme/ });
+    // Check the first-load palette while the React bundle is still on the wire.
+    const bundle = /\/assets\/[^/]+\.js$/;
+    const gate = Promise.withResolvers();
+    await page.route(bundle, async route => { await gate.promise; await route.continue(); });
+    try {
+      await page.goto(link(reading), { waitUntil: 'commit' });
+      await scheme(page, 'dark');
+    } finally {
+      gate.resolve();
+      await page.unrouteAll({ behavior: 'wait' });
+    }
+    async function checkReading() {
+      const article = page.locator('article');
+      for (const item of [theme, article.getByRole('heading', { name: section.title }), article.getByText(/Compare 分数/).locator('.katex-html'),
+        article.getByText('score[i]', { exact: true }), article.getByText(/Compare 分数/)]) await assertReadable(item);
+    }
+    await scheme(page, 'dark');
+    await checkReading();
+    assert.equal(await theme.inputValue(), 'system');
+    await theme.selectOption('light');
+    await scheme(page, 'light');
+    await checkReading();
+    await theme.selectOption('system');
+    await scheme(page, 'dark');
+    await page.getByLabel('界面语言').selectOption('en');
+    await page.getByRole('option', { name: 'Follow system', exact: true }).waitFor({ state: 'attached' });
+    await page.emulateMedia({ colorScheme: 'light' });
+    await scheme(page, 'light');
+    await checkReading();
+    const slider = page.getByRole('slider', { name: 'Adjust Candidate A' });
+    await slider.press('End');
+    const value = await slider.inputValue();
+    assert.equal(value, '4');
+    const firstBar = page.locator('.lab-bars li i').first();
+    const chartColor = () => firstBar.evaluate(bar => getComputedStyle(bar).backgroundColor);
+    const dayChart = await chartColor();
+    await page.getByText('Figures and tables in the paper', { exact: true }).click();
+    await page.getByText(/Original figure 1/i).click();
+    const figure = page.getByRole('img', { name: 'Score legend' });
+    await figure.evaluate(img => img.decode());
+    async function paperPixels() {
+      // Crop the themed frame from the element screenshot, independent of page scroll and fractional layout.
+      const png = await figure.screenshot();
+      return page.evaluate(async base64 => {
+        const image = new Image();
+        image.src = 'data:image/png;base64,' + base64;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = image.width - 4;
+        canvas.height = image.height - 4;
+        canvas.getContext('2d').drawImage(image, -2, -2);
+        return canvas.toDataURL();
+      }, png.toString('base64'));
+    }
+    const dayFigure = await paperPixels();
+    await theme.selectOption('dark');
+    await scheme(page, 'dark');
+    await checkReading();
+    assert.equal(await slider.inputValue(), value);
+    assert.notEqual(await chartColor(), dayChart);
+    assert.equal(await paperPixels(), dayFigure, 'The displayed original figure changed color');
+    await page.getByRole('heading', { name: section.title }).waitFor();
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.emulateMedia({ colorScheme: 'light' });
+    await scheme(page, 'dark');
+    await page.goto(link(repoJob));
+    const ray = page.getByRole('slider', { name: graph.geometry.inputs[0].label });
+    await ray.press('ArrowLeft');
+    const angle = await ray.inputValue();
+    await page.getByRole('button', { name: new RegExp(graph.nodes[1].title) }).click();
+    const rayLine = page.locator('.geometry svg line').last();
+    const rayColor = () => rayLine.evaluate(line => getComputedStyle(line).stroke);
+    const nightDrawing = await rayColor();
+    await theme.selectOption('light');
+    await scheme(page, 'light');
+    assert.equal(await ray.inputValue(), angle);
+    assert.equal(await page.getByRole('button', { name: new RegExp(graph.nodes[1].title) }).getAttribute('aria-pressed'), 'true');
+    assert.notEqual(await rayColor(), nightDrawing);
+    const pinned = graph.nodes[1].evidence.find(item => item.kind === 'code').url;
+    await page.locator('.repository-workbench .evidence-trigger').click();
+    const dialog = page.getByRole('dialog');
+    assert.equal(await dialog.getByRole('link').getAttribute('href'), pinned);
+    await page.keyboard.press('Escape');
+    await page.goto(link(skim));
+    await page.getByRole('heading', { name: section.title }).waitFor();
+    await theme.selectOption('dark');
+    await scheme(page, 'dark');
+    await context.close();
+    context = await launch('light');
+    const reopened = await context.newPage();
+    reopened.setDefaultTimeout(10000);
+    reopened.on('pageerror', error => errors.push(error.message));
+    await reopened.goto(app.url);
+    await reopened.getByRole('button', { name: 'Scores', exact: true }).click();
+    await reopened.getByRole('tab', { name: 'Reading history' }).click();
+    await reopened.getByRole('button', { name: /Guided deep read.*2025/ }).click();
+    const selector = reopened.getByRole('combobox', { name: 'Reader theme' });
+    assert.equal(await selector.inputValue(), 'dark');
+    await scheme(reopened, 'dark');
+    const answer = reopened.getByRole('textbox', { name: 'Your answer' });
+    await answer.fill(quote);
+    const button = name => reopened.getByRole('button', { name, exact: true });
+    const field = reopened.getByRole('spinbutton', { name: graph.geometry.inputs[0].label });
+    await reopened.setViewportSize({ width: 1600, height: 1000 });
+    await field.fill('259');
+    await button(graph.geometry.steps.at(-1).label).click();
+    await button('Expand focus workspace').click();
+    const visibleInViewport = locator => locator.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= innerHeight;
+    });
+    for (const locale of ['zh', 'en']) {
+      await reopened.getByLabel(/界面语言|Interface language/).selectOption(locale);
+      for (const theme of ['light', 'dark']) {
+        await reopened.getByLabel(/阅读主题|Reader theme/).selectOption(theme);
+        await scheme(reopened, theme);
+        const composer = reopened.getByRole('textbox', { name: /Your answer|你的回答/ });
+        assert.ok(await visibleInViewport(composer));
+        assert.equal(await composer.inputValue(), quote);
+        assert.ok(await visibleInViewport(reopened.getByText(question.prompt[locale], { exact: true })));
+        assert.equal(await field.inputValue(), '259');
+        await field.fill('221');
+        await reopened.getByRole('slider').press('ArrowLeft');
+        await button(/Return to inline demo|收回到正文/).press('Enter');
+        assert.equal(await field.inputValue(), '220');
+        assert.equal(await reopened.locator('.lab-results output').innerText(), '140');
+        assert.equal(await composer.inputValue(), quote);
+        assert.ok(await reopened.getByRole('button', { name: /Submit answer|提交作答/ }).isEnabled());
+        await field.fill('259');
+        await button(/Expand focus workspace|展开专注工作台/).press('Enter');
+      }
+    }
+    await reopened.setViewportSize({ width: 580, height: 900 });
+    await button('Dialogue').click();
+    assert.equal(await field.isVisible(), false);
+    assert.ok(await visibleInViewport(answer));
+    await button('Learning route').click();
+    await button('Conversation').click();
+    await button('Reading follow-up').click();
+    const sideQuestion = reopened.getByRole('complementary', { name: 'Reading follow-up' }).getByRole('textbox').last();
+    await sideQuestion.fill('Where is this discussed?');
+    await button('Hide sidebar').click();
+    await button('Reading follow-up').click();
+    assert.equal(await sideQuestion.inputValue(), 'Where is this discussed?');
+    await button('Hide sidebar').click();
+    await button('Demo').click();
+    assert.equal(await field.inputValue(), '259');
+    assert.equal(await button(graph.geometry.steps.at(-1).label).getAttribute('aria-pressed'), 'true');
+    assert.equal(await button('Return to inline demo').getAttribute('aria-expanded'), 'true');
+    assert.equal(await answer.inputValue(), quote);
+    assert.equal(calls, 0);
+    await selector.selectOption('system');
+    await scheme(reopened, 'light');
+    assert.equal(await answer.inputValue(), quote);
+    await reopened.emulateMedia({ colorScheme: 'dark' });
+    await scheme(reopened, 'dark');
+    const api = app.url + '/api/jobs/' + guided.id;
+    const { token } = await (await fetch(app.url + '/api/session')).json();
+    const headers = { 'x-papermaster-session': token, 'content-type': 'application/json' };
+    const values = { raw: 259 };
+    const valid = { questionId: question.id, targetId: question.id, step: 'inner', mode: 'expanded', scenario: null,
+      values, readings: solveDemo(graph.geometry, values) };
+    for (const invalid of [undefined, { ...valid, questionId: module.id }, { ...valid, targetId: module.id },
+      { ...valid, step: 'missing' }, { ...valid, mode: 'other' }, { ...valid, scenario: 42 },
+      { ...valid, values: {} }, { ...valid, values: { raw: 361 } }, { ...valid, values: { raw: '259' } },
+      { ...valid, values: { ...values, extra: 0 } }, { ...valid, problem: 'invented' },
+      { ...valid, readings: { ...valid.readings, inner: 140 } }]) {
+      const response = await fetch(api + '/guided-exercise', { method: 'POST', headers, body: JSON.stringify({
+        action: 'submit', answer: quote, targetId: question.id, afterAttemptId: null, demoState: invalid,
+      }) });
+      assert.equal(response.status, 422);
+      assert.equal((await response.json()).code, 'invalid_demo_state');
+    }
+    const liveVector = await reopened.locator('.lab-substitutions dd').filter({ hasText: /^arm =/ }).locator('output').textContent();
+    const before = await (await fetch(api, { headers })).json();
+    assert.equal(before.guidedProgress.verified, 0);
+    assert.deepEqual(before.guidedExercise.attempts, []);
+    assert.equal(calls, 0);
+    const submission = reopened.waitForRequest(req => req.url().endsWith('/guided-exercise') && req.method() === 'POST');
+    await reopened.getByRole('button', { name: 'Submit answer' }).click();
+    const { demoState } = (await submission).postDataJSON();
+    assert.deepEqual([demoState.questionId, demoState.targetId, demoState.values.raw, demoState.readings.inner,
+      demoState.step, demoState.mode], [question.id, question.id, 259, 101, 'inner', 'expanded']);
+    await reopened.getByText('Checking the angles.', { exact: true }).waitFor();
+    await selector.selectOption('light');
+    await scheme(reopened, 'light');
+    await reopened.getByText(question.prompt.en, { exact: true }).waitFor();
+    await button('Demo').click();
+    await field.fill('220');
+    await button('Dialogue').click();
+    finishFeedback();
+    await button('Retry feedback').click();
+    await button('Submit expanded answer').waitFor();
+    assert.deepEqual(prompts[0].demoState, demoState);
+    assert.deepEqual(prompts[1], prompts[0]);
+    await answer.fill('Subtract 220 from a full turn to obtain 140.');
+    await button('Submit expanded answer').click();
+    await button('View learning report').waitFor();
+    assert.deepEqual(prompts[2].fragments.map(item => item.demoState.values.raw), [259, 220]);
+    assert.equal(prompts[2].demoState.readings.inner, 140);
+    const port = Number(new URL(app.url).port);
+    await app.close();
+    app = await createApp({ ...options, port });
+    await reopened.goto(link(guided));
+    await button('Dialogue').click();
+    const disclosures = reopened.getByText('Demo at submission', { exact: true });
+    for (const [index, raw, inner] of [[0, 259, 101], [1, 220, 140]]) {
+      const summary = disclosures.nth(index);
+      await summary.click();
+      const details = summary.locator('..');
+      if (index === 0) assert.ok(await details.getByText(liveVector, { exact: true }).isVisible());
+      assert.ok(await details.getByText(String(raw), { exact: true }).first().isVisible());
+      assert.ok(await details.getByText(String(inner), { exact: true }).isVisible());
+    }
+    assert.equal(await disclosures.count(), 2);
+    assert.equal(calls, 3);
+
+    // Retry an interrupted pre-snapshot answer, even when a client sends current control values.
+    await reopened.goto(link(legacy));
+    await button('Dialogue').click();
+    await button('Retry feedback').waitFor();
+    assert.equal(await disclosures.count(), 0);
+    const { token: restartedToken } = await (await fetch(app.url + '/api/session')).json();
+    const retry = await fetch(app.url + '/api/jobs/' + legacy.id + '/guided-exercise', { method: 'POST',
+      headers: { ...headers, 'x-papermaster-session': restartedToken }, body: JSON.stringify({ action: 'retry',
+        targetId: question.id, afterAttemptId: legacyAttempt.id, demoState: valid }) });
+    assert.equal(retry.status, 202);
+    const [retried] = (await retry.json()).guidedExercise.attempts;
+    assert.deepEqual([retried.id, retried.created, retried.demoState], [legacyAttempt.id, legacyAttempt.created, undefined]);
+    await reopened.reload();
+    await button('View learning report').waitFor();
+    assert.equal(prompts[3].demoState, undefined);
+
+    await reopened.goto(link(mapping));
+    for (const name of ['formula', 'formula2']) {
+      const card = reopened.locator('[data-reading-figure="' + name + '"]');
+      await card.getByRole('button', { name: 'Expand focus workspace' }).click();
+      if (name === 'formula') {
+        await card.getByText('Implementation not located in this revision').waitFor();
+        assert.equal(await card.locator('a.module-source').count(), 0);
+      } else {
+        assert.equal(await card.locator('a.module-source').getAttribute('href'), graph.nodes[0].evidence.find(item => item.kind === 'code').url);
+      }
+    }
+    for (const job of [failedCard, oldCard]) {
+      await reopened.goto(link(job));
+      const card = reopened.locator('[data-reading-figure="formula"]');
+      await card.getByText('Original formula error', { exact: true }).waitFor();
+      assert.ok(await card.getByRole('button', { name: /Retry/ }).isEnabled());
+      assert.equal(await card.getByRole('button', { name: /Complete this demo/ }).count(), Number(job === oldCard));
+    }
+    await reopened.setViewportSize({ width: 1600, height: 1000 });
+    await reopened.goto(link(oldLesson));
+    const legacyAnswer = reopened.getByRole('textbox', { name: 'Your answer' });
+    await legacyAnswer.fill('My draft about the two angles.');
+    await field.fill('259');
+    assert.ok(await reopened.getByText('Connect the two readings.').isVisible());
+    await reopened.setViewportSize({ width: 580, height: 900 });
+    await button('Dialogue').click();
+    assert.equal(await field.isVisible(), false);
+    assert.ok(await visibleInViewport(legacyAnswer));
+    assert.ok(await visibleInViewport(reopened.getByText('Explain the observed angle.')));
+    await selector.selectOption('light');
+    await button('Demo').click();
+    assert.equal(await field.inputValue(), '259');
+    assert.equal(await legacyAnswer.inputValue(), 'My draft about the two angles.');
+    const skip = reopened.waitForResponse(response => response.url().endsWith('/' + oldLesson.id + '/skip'));
+    await button('Defer the original question').click();
+    assert.equal((await (await skip).json()).skipped, 1);
+    await reopened.getByText('This round is complete.').waitFor();
+    assert.equal(calls, 4);
+
+    await reopened.goto(app.url + '/?paper=' + id + '&pdf=' + versionId);
+    const evidencePage = await context.newPage();
+    await evidencePage.goto(app.url + '/?paper=' + id + '&pdf=' + versionId + '&page=1');
+    const original = evidencePage.getByRole('link', { name: /PDF/i });
+    const href = await original.getAttribute('href');
+    assert.match(href, /#page=1$/);
+    for (const preference of ['dark', 'light']) {
+      await selector.selectOption(preference);
+      await scheme(evidencePage, preference);
+      assert.equal(await original.getAttribute('href'), href);
+      const pending = reopened.waitForEvent('download');
+      await reopened.getByRole('button', { name: 'Download original' }).click();
+      const downloaded = await pending;
+      assert.deepEqual(await readFile(await downloaded.path()), pdf);
+    }
+    for (const name of ['Main note', 'Related papers']) {
+      const tab = reopened.getByRole('tab', { name });
+      await tab.click();
+      for (const preference of ['dark', 'light']) {
+        await selector.selectOption(preference);
+        assert.equal(await tab.getAttribute('aria-selected'), 'true');
+        await assertReadable(tab);
+      }
+    }
+    for (const name of ['Method tables', 'Model connection', 'Import a paper']) {
+      await reopened.getByRole('button', { name, exact: true }).click();
+      for (const preference of ['dark', 'light']) {
+        await selector.selectOption(preference);
+        await assertReadable(reopened.getByRole('main').getByRole('heading').first());
+      }
+    }
+    assert.deepEqual(errors, []);
+  } finally {
+    await context?.close();
+    await app?.close();
+    await rm(directory, { recursive: true, force: true, maxRetries: 3 });
+  }
+});

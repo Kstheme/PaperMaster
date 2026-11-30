@@ -2,7 +2,6 @@ import { AppError, requiredText } from './errors.js';
 import { loadPaper } from './import.js';
 import { evidenceMarkdown, markdownText, modelObject, numberedExcerpt, relevantPages, uuid, validateEvidence } from './evidence.js';
 import { repositoryFiles } from './repository-reading.js';
-import { readingRepositoryBlock } from './draw2think-reading.js';
 import { readingProse } from './stream-markdown.js';
 import { readLanguage } from './language.js';
 import { choosePrompt } from './prompt-language.js';
@@ -80,7 +79,7 @@ export function followupService(library, models) {
       const { repo, files } = await repositoryFiles(library, material.paper, position.repoId || job.repoId);
       if (position.repoId && !repo) throw new AppError('提问位置的仓库提交不存在。', 404);
       const chapter = job.sections.find(item => item.key === position.section);
-      const block = repo && repo.id === job.repoId && readingRepositoryBlock(chapter, material.paper, material.version, repo);
+      const block = repo && repo.id === job.repoId && chapter?.repository;
       const graph = job.interaction?.components?.[position.component]?.data;
       const nodes = graph?.nodes ?? (block?.walkthrough ?? block?.graph)?.nodes;
       const step = nodes?.find(node => node.id === position.repositoryStep);

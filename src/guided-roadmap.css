@@ -1,0 +1,103 @@
+.guided-map {
+  min-width: 0;
+  margin-block: 18px;
+}
+
+.guided-map-track {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(8rem, 1fr);
+  align-items: stretch;
+  gap: 0;
+  margin: 0;
+  padding: 4px 4px 12px;
+  overflow-x: auto;
+  list-style: none;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.guided-map-track > li {
+  position: relative;
+  min-width: 0;
+  scroll-snap-align: start;
+}
+
+.guided-map-track > li:not(:last-child)::before {
+  position: absolute;
+  inset-block-start: 22px;
+  inset-inline: 26px -14px;
+  height: 2px;
+  background: var(--line);
+  content: '';
+}
+.guided-map-track > li.guided-map-done:not(:last-child)::before { background: var(--accent); }
+
+.guided-map button.guided-map-node {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+  width: calc(100% - 4px);
+  min-height: 100%;
+  padding: 8px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  text-align: start;
+}
+.guided-map .guided-map-node:hover .guided-map-name { text-decoration: underline; text-underline-offset: .2em; }
+.guided-map-stop {
+  display: grid;
+  position: relative;
+  place-items: center;
+  width: 29px;
+  height: 29px;
+  margin-bottom: 8px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--muted);
+  font: 600 13px/1 "Segoe UI", sans-serif;
+}
+.guided-map-done .guided-map-stop { border-color: var(--accent); background: var(--accent); color: var(--primary-ink); }
+.guided-map-node[aria-pressed="true"] .guided-map-stop {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--accent);
+}
+.guided-map-name { color: var(--text); font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.guided-map-node[aria-pressed="true"] .guided-map-name { color: var(--accent); }
+.guided-map-count { margin-top: 4px; color: var(--muted); font-size: .76rem; font-variant-numeric: tabular-nums; }
+
+.guided-map-detail { margin-top: 7px; padding: clamp(14px, 2vw, 22px); border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.guided-map-detail h3 { font-size: 1.12rem; line-height: 1.4; }
+.guided-map-objective { margin-top: 4px; color: var(--muted); overflow-wrap: anywhere; }
+.guided-map-criteria { margin-block: 8px 12px; font-size: .88rem; }
+.guided-map-criteria summary { width: fit-content; color: var(--accent); }
+.guided-map-criteria p { margin-top: 4px; }
+.guided-map-restriction { margin: 10px 0; color: var(--muted); font-size: .86rem; }
+.guided-map-questions { margin: 0; padding: 0; list-style: none; }
+.guided-map-question {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px;
+  padding: 12px 2px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.guided-map-question:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+.guided-map-question:last-child { padding-bottom: 0; }
+.guided-map-state-icon { margin-top: 3px; color: var(--muted); }
+.guided-map-current .guided-map-state-icon { color: var(--accent); }
+.guided-map-state { color: var(--muted); font-size: .78rem; }
+.guided-map-current .guided-map-state { color: var(--accent); font-weight: 650; }
+.guided-map-question button { align-self: center; white-space: nowrap; font-size: .84rem; }
+.guided-map-question-text > p { margin-top: 2px; }
+@media (max-width: 680px) {
+  .guided-map-track { grid-auto-columns: minmax(7rem, 40%); }
+  .guided-map-question { grid-template-columns: auto minmax(0, 1fr); gap: 6px 10px; }
+  .guided-map-question button { grid-column: 2; justify-self: start; }
+}

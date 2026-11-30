@@ -39,12 +39,14 @@
     "start": "node bin/papermaster.js",
     "build": "vite build",
     "prepack": "npm run build",
-    "test": "node --test"
+    "test": "node --test",
+    "test:explorers": "npm run build && node --test browser/explorers.js",
+    "test:reader-theme": "npm run build && node --test --test-concurrency=1 browser/reader-theme.js browser/auxiliary-themes.js",
+    "test:teaching-samples": "npm run build && node --test --test-concurrency=1 browser/teaching-samples.js browser/reader-theme.js",
+    "test:paper-reuse": "npm run build && node --test browser/paper-reuse.js"
   },
   "dependencies": {
-    "@radix-ui/react-slider": "^1.3.0",
     "@radix-ui/react-tabs": "^1.1.0",
-    "echarts": "^6.0.0",
     "katex": "^0.16.0",
     "lucide-react": "^0.468.0",
     "pdfjs-dist": "^5.4.0",
@@ -63,6 +65,7 @@
     "unified": "^11.0.5"
   },
   "devDependencies": {
+    "playwright-core": "^1.61.1",
     "vite": "^7.0.0"
   }
 }

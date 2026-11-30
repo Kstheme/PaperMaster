@@ -6,7 +6,7 @@ import './paper-relationships.css';
 
 const copy = {
   en: {
-    title: 'Related papers', graph: 'One-hop graph', list: 'Relationships', center: 'Current paper',
+    title: 'Related papers', graph: 'One-hop graph', list: 'Relationships', legend: 'Relationship types', center: 'Current paper',
     model: 'Model connection', chooseModel: 'Choose a model connection', generate: 'Generate relationships',
     loading: 'Loading relationships…', generating: 'Comparing completed deep reads…', reload: 'Reload relationships',
     version: 'Deep-read version', latest: 'Latest', automatic: 'Automatically update relationships after new deep reads',
@@ -19,7 +19,7 @@ const copy = {
     page: page => 'p. ' + page,
   },
   zh: {
-    title: '相关论文', graph: '一跳图谱', list: '关系列表', center: '当前论文',
+    title: '相关论文', graph: '一跳图谱', list: '关系列表', legend: '关联类型', center: '当前论文',
     model: '模型连接', chooseModel: '请选择模型连接', generate: '生成论文关联',
     loading: '正在加载论文关联…', generating: '正在比较已完成精读的论文…', reload: '重新加载论文关联',
     version: '精读版本', latest: '最新', automatic: '完成新精读后自动更新关联',
@@ -70,6 +70,10 @@ function RelationshipResults({ snapshot, labels }) {
   return <>
     <section aria-labelledby="relationship-graph-heading">
       <h3 id="relationship-graph-heading">{labels.graph}</h3>
+      <ul className="relationship-legend" aria-label={labels.legend}>
+        {['shared_mechanism', 'same_problem_different_methods'].map(kind =>
+          <li data-kind={kind} key={kind}>{labels[kind]}</li>)}
+      </ul>
       <div className="relationship-graph">
         <div className="relationship-center">
           <small>{labels.center}</small>
@@ -167,7 +171,7 @@ export function PaperRelationships({ paperId, connections, defaultConnection }) 
   const generating = data?.generating;
   const needsModelPicker = data?.status === 'idle' || (data?.canEnable && !data.autoUpdate && !connection) ||
     data?.updates.some(update => !update.queued && !connectionFor(update.connectionId ?? data.connectionId));
-  return <section className="panel paper-relationships">
+  return <section className="panel auxiliary-panel paper-relationships">
     <h2>{labels.title}</h2>
     {loadError && <div className="actions">
       <p role="alert" className="error">{loadError}</p>

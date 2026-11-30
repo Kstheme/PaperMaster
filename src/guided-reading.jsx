@@ -1,48 +1,79 @@
-import React, { useEffect, useState } from 'react';
-import { evidenceHref } from '../server/evidence.js';
+import { EvidenceCard } from './evidence-card.jsx';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { BookOpen, ClipboardList, MessagesSquare, Route } from 'lucide-react';
 import { api, download } from './api.js';
 import { useLocale } from './locale.jsx';
 import { Markdown } from './markdown.jsx';
-import { ConnectionPicker, EffortField, useAction, useCodexCatalog, useConnectionChoice } from './workbench-fields.jsx';
+import { ConnectionPicker, useAction, useConnectionChoice } from './workbench-fields.jsx';
+import { GuidedConversation } from './guided-conversation.jsx';
+import { GuidedRoadmap } from './guided-roadmap.jsx';
+import './guided-workspace.css';
 
-function GuidedSources({ items }) {
-  const { t } = useLocale();
-  return <ul className="evidence-links">{items.map((source, index) => <li key={evidenceHref(source) + index}>
-    <a href={evidenceHref(source)} target="_blank" rel="noreferrer">
-      {[source.title, source.version, t('guided.pdfPage', { page: source.page }), source.label].filter(Boolean).join(' · ')}
-    </a>
-    <div><q>{source.quote}</q></div>
-  </li>)}</ul>;
+const views = [
+  ['conversation', 'guided.conversation', MessagesSquare],
+  ['route', 'guided.route', Route],
+  ['overview', 'guided.overview', BookOpen],
+  ['report', 'guided.report', ClipboardList],
+];
+
+function initialView(job) {
+  const link = new URL(window.location.href);
+  if (link.hash === '#guided-report') return 'report';
+  if (link.hash.startsWith('#guided-route-question-')) return 'route';
+  if (link.searchParams.get('job') === job.id && ['chapter', 'thread', 'highlight'].some(key => link.searchParams.has(key))) return 'overview';
+  return !job.guidedPosition && job.guidedReport ? 'report' : 'conversation';
 }
 
-export function GuidedOverviewSources({ evidence }) {
-  const { t } = useLocale();
-  if (!evidence?.length) return null;
-  return <aside className="panel" aria-labelledby="guided-overview-sources">
-    <h2 id="guided-overview-sources">{t('guided.overviewSources')}</h2>
-    <GuidedSources items={evidence}/>
-  </aside>;
+export function useGuidedViewport(session, panel, path, ready) {
+  // A small screen can open below the library and paper headers. Bring the session
+  // into view once, then leave scrolling and keyboard focus under reader control.
+  useLayoutEffect(() => {
+    const el = session.current;
+    if (el && el.getBoundingClientRect().top > window.innerHeight * .45) el.scrollIntoView({ block: 'start' });
+  }, [path, ready]);
+
+  useLayoutEffect(() => {
+    if (!ready) return;
+    const el = panel.current;
+    const viewport = window.visualViewport;
+    function fit() {
+      const bottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
+      const height = Math.floor(bottom - Math.max(0, el.getBoundingClientRect().top) - 10);
+      el.style.setProperty('--guided-chat-height', Math.max(250, height) + 'px');
+    }
+    fit();
+    const resize = new ResizeObserver(fit);
+    const nav = session.current.querySelector(':scope > nav');
+    if (nav) resize.observe(nav);
+    const header = session.current.closest('main')?.querySelector('.guided-paper-details');
+    if (header) resize.observe(header);
+    window.addEventListener('resize', fit);
+    window.addEventListener('scroll', fit, { passive: true });
+    viewport?.addEventListener('resize', fit);
+    viewport?.addEventListener('scroll', fit);
+    return () => {
+      resize.disconnect();
+      window.removeEventListener('resize', fit);
+      window.removeEventListener('scroll', fit);
+      viewport?.removeEventListener('resize', fit);
+      viewport?.removeEventListener('scroll', fit);
+    };
+  }, [ready]);
 }
 
-export function GuidedReading({ job, library, onError, onNote }) {
-  const { t, language } = useLocale();
+export function GuidedReading({ job, library, onError, onNote, overview }) {
+  const { t } = useLocale();
   const [snapshot, setSnapshot] = useState(job);
+  const [view, setView] = useState(() => initialView(job));
   const [run, busy] = useAction(onError);
+  const panel = useRef(null);
+  const session = useRef(null);
   const path = 'jobs/' + job.id;
   const { guidedPlan: plan, guidedPosition: position, guidedExercise: state, guidedProgress: totals,
     guidedTurn: turn, guidedReport: report, guidedReportDifference: difference } = snapshot;
   const attempts = state?.attempts ?? [];
+  const locked = busy || attempts.at(-1)?.status === 'running';
   const progress = state?.questions ?? {};
-  const repair = position && state?.repairStack.at(-1);
-  const module = plan.modules.find(item => item.id === position?.moduleId);
-  const question = module?.questions.find(item => item.id === position.questionId);
-  const target = repair ?? question;
-  const history = attempts.filter(item => item.targetId === target?.id);
-  const latest = history.at(-1);
-  const previous = attempts.at(-1);
-  const originalHistory = repair ? attempts.filter(item => item.targetId === question?.id) : [];
-  const earlierRepairs = state?.repairStack.slice(0, -1) ?? [];
-  const running = latest?.status === 'running';
 
   useEffect(() => {
     if (busy) return;
@@ -64,13 +95,17 @@ export function GuidedReading({ job, library, onError, onNote }) {
     return () => { controller.abort(); clearTimeout(timer); };
   }, [path, busy, onError]);
 
-  function focusPanel(id) {
-    requestAnimationFrame(() => document.getElementById(id)?.focus());
-  }
+  useGuidedViewport(session, panel, path, view === 'conversation');
 
-  useEffect(() => {
-    if (window.location.hash === '#guided-report') focusPanel('guided-report');
-  }, [path]);
+  function openView(next, focusId) {
+    if (window.location.hash === '#guided-report' || window.location.hash.startsWith('#guided-route-question-')) {
+      const url = new URL(window.location.href);
+      url.hash = '';
+      window.history.replaceState(window.history.state, '', url);
+    }
+    setView(next);
+    if (focusId) requestAnimationFrame(() => document.getElementById(focusId)?.focus());
+  }
 
   function command(action, options) {
     return run(async () => {
@@ -78,99 +113,68 @@ export function GuidedReading({ job, library, onError, onNote }) {
         json: { action, targetId: turn.targetId, afterAttemptId: turn.afterAttemptId, ...options },
       });
       setSnapshot(updated);
-      if (action === 'finish') focusPanel('guided-report');
-      if (action === 'reopen' || action === 'resume') focusPanel('guided-core-question');
+      if (action === 'finish' || (action === 'continue' && !updated.guidedPosition && updated.guidedReport)) {
+        openView('report', 'guided-report');
+      } else if (['navigate', 'reopen', 'resume'].includes(action)) {
+        openView('conversation', 'guided-core-question');
+      }
+      return updated;
     });
   }
 
-  const questions = plan.modules.flatMap(item => item.questions);
-  const questionById = new Map(questions.map(item => [item.id, item]));
-  const reviewQuestionId = totals.nextPosition?.questionId ?? questions.find(({ id }) => totals.statuses[id] === 'deferred')?.id;
-  const locked = busy || previous?.status === 'running';
   const removable = plan.modules.filter(item => item.questions.every(({ id }) =>
     !progress[id] && !attempts.some(attempt => attempt.questionId === id)));
-  return <>
-    <section className="panel guided-route" aria-labelledby="guided-route-title">
-      <h2 id="guided-route-title">{t('guided.route')}</h2>
-      <p role="status">{t('guided.progress', { ...totals, mastered: totals.masteredModuleIds.length })}</p>
-      {totals.masteredAll && <p role="status"><strong>{t('guided.masteredScope')}</strong></p>}
-      <ol>
-        {plan.modules.map(item => <li key={item.id}>
-          <h3>{item.title}</h3>
-          {totals.masteredModuleIds.includes(item.id) && <strong>{t('guided.masteredModule')}</strong>}
-          <p>{item.objective}</p>
-          <GuidedSources items={item.evidence}/>
-          <dl>
-            <dt>{t('guided.questionCount')}</dt><dd>{item.questions.length}</dd>
-            <dt>{t('guided.passCriteria')}</dt><dd>{item.passCriteria}</dd>
-          </dl>
-          {item.questions.filter(({ id }) => totals.statuses[id] === 'deferred').map(question => <div className="guided-deferred"
-            id={'guided-route-question-' + question.id} tabIndex={-1} key={question.id}>
-            <button type="button" disabled={locked} onClick={() => command('reopen', { questionId: question.id })}>
-              {t('guided.reopen')}
-            </button>
-            <span>{question.prompt[language]}</span>
-          </div>)}
-          {item.questions.filter(({ id }) => totals.statuses[id] === 'unverified').map(question => <p key={question.id}
-            id={'guided-route-question-' + question.id} tabIndex={-1}>
-            {question.prompt[language]} · {t(totals.englishPending.includes(question.id) ? 'guided.englishPending' : 'guided.pendingVerification')}
-          </p>)}
-        </li>)}
-      </ol>
-      {plan.missing.length > 0 && <>
-        <h3>{t('guided.missing')}</h3>
-        <ul>{plan.missing.map(({ topic, reason }) => <li key={topic}>{t('guided.topic.' + topic)} · {reason}</li>)}</ul>
-      </>}
-      <div className="actions">
-        {question && <a href="#guided-core-question">{t(repair ? 'guided.resumeRepair' : 'guided.openQuestion')}</a>}
-        {!question && totals.nextPosition && <button type="button" disabled={locked} onClick={() => command('resume')}>{t('guided.continue')}</button>}
-        {report && <a href="#guided-report">{t('guided.viewReport')}</a>}
-        {!totals.masteredAll && !difference && <button type="button" disabled={locked} onClick={() => command('finish')}>{t(report ? 'guided.refreshReport' : 'guided.finish')}</button>}
+  const reviewQuestionId = totals.nextPosition?.questionId ?? plan.modules.flatMap(item => item.questions)
+    .find(({ id }) => totals.statuses[id] === 'deferred')?.id;
+
+  function reviewQuestion() {
+    setView('route');
+    const hash = '#guided-route-question-' + reviewQuestionId;
+    requestAnimationFrame(() => {
+      if (window.location.hash !== hash) window.location.hash = hash;
+      else document.getElementById(hash.slice(1))?.focus();
+    });
+  }
+
+  return <section className="guided-session" ref={session} aria-label={t('mode.guided')}>
+    <nav className="guided-session-nav" aria-label={t('mode.guided')}>
+      {views.filter(([id]) => id !== 'overview' || overview).map(([id, label, Icon]) =>
+        <button type="button" key={id} aria-pressed={id === view} onClick={() => openView(id)}>
+          <Icon size={16} aria-hidden="true"/>{t(label)}
+        </button>)}
+    </nav>
+    <div ref={panel} className="guided-session-body">
+      <div hidden={view !== 'conversation'}>
+        <GuidedConversation job={snapshot} {...{ library, busy, command }} onReport={() => openView('report', 'guided-report')}/>
       </div>
-      <RouteRevision {...{ library, removable }} canAddPrerequisite={turn.canAddPrerequisite} disabled={locked} preferred={job.connectionId}
-        changes={snapshot.guidedRouteChanges ?? []}
-        onRevise={options => run(async () => {
-          setSnapshot(await api(path + '/guided-route', { method: 'POST', json: options }));
-          return true;
-        })}/>
-    </section>
-    <section className="panel exercise" id="guided-core-question" tabIndex={-1} aria-labelledby="guided-question-title">
-      <h2 id="guided-question-title">{t('guided.coreQuestion')}</h2>
-      {question ? <>
-        <p className="muted">{module.title}</p>
-        <GuidedQuestion question={question} evidence={module.evidence}/>
-        {question.answerLanguage === 'en' && totals.statuses[question.id] === 'verified' &&
-          <p role="status">{t('guided.understanding.passed')} · {t('guided.english.passed')}</p>}
-        {totals.englishPending.includes(question.id) && <p role="status">{t('guided.englishPending')}</p>}
-        {repair && <div className="feedback">
-          {originalHistory.length > 0 && <details>
-            <summary>{t('guided.originalFeedback')}</summary>
-            {originalHistory.map(attempt => <AttemptFeedback key={attempt.id} {...{ attempt, questionById }}/>)}
-          </details>}
-          {earlierRepairs.map((step, index) => <details key={step.id}>
-            <summary>{t('guided.repairLevel', { depth: index + 1 })}</summary>
-            <Markdown>{step.markdown}</Markdown>
-            <GuidedQuestion question={step} evidence={step.evidence}/>
-            {attempts.filter(item => item.targetId === step.id).map(attempt =>
-              <AttemptFeedback key={attempt.id} {...{ attempt, questionById }}/>)}
-          </details>)}
-          <h3>{t('guided.repairLevel', { depth: state.repairStack.length })}</h3>
-          <Markdown>{repair.markdown}</Markdown>
-          <GuidedQuestion question={repair} evidence={repair.evidence}/>
-        </div>}
-        {history.slice(0, -1).map((attempt, index) => <details key={attempt.id}>
-          <summary>{t('guided.previousAttempt', { count: index + 1 })}</summary>
-          <AttemptFeedback {...{ attempt, questionById }}/>
-        </details>)}
-        {latest && <AttemptFeedback attempt={latest} questionById={questionById}/>}
-        <ExerciseActions key={target.id} {...{ job, library, latest, busy, running, repair, command }}
-          canRepair={turn.canRepair} canSupplement={turn.canSupplement}
-          englishOnly={!repair && totals.englishPending.includes(question.id)} verified={!repair && totals.statuses[question.id] === 'verified'}/>
-      </> : <p>{t(totals.nextPosition ? 'guided.resumeFromRoute' : 'guided.noCurrentQuestion')}</p>}
-    </section>
-    {report && <GuidedReport key={report.id} {...{ report, path, onError, onNote, difference, totals, locked, reviewQuestionId }}
-      refresh={() => command('finish')} paperTitle={plan.paper.title}/>}
-  </>;
+      {view === 'overview' && overview}
+      {view === 'route' && <section className="guided-route" aria-labelledby="guided-route-title">
+        <h2 id="guided-route-title">{t('guided.route')}</h2>
+        <p className="guided-progress-summary" role="status">{t('guided.progress', { ...totals, mastered: totals.masteredModuleIds.length })}</p>
+        <GuidedRoadmap {...{ plan, position, locked }} totals={{ ...totals, questions: progress }} repairing={Boolean(state?.repairStack?.length)}
+          onNavigate={questionId => command('navigate', { questionId })} onCurrent={() => openView('conversation', 'guided-core-question')}/>
+        {plan.missing.length > 0 && <details className="guided-revision"><summary>{t('guided.missing')}</summary>
+          <ul>{plan.missing.map(({ topic, reason }) => <li key={topic}>{t('guided.topic.' + topic)} · {reason}</li>)}</ul>
+        </details>}
+        <RouteRevision {...{ library, removable }} canAddPrerequisite={turn.canAddPrerequisite} disabled={locked} preferred={job.connectionId}
+          changes={snapshot.guidedRouteChanges ?? []} onRevise={options => run(async () => {
+            setSnapshot(await api(path + '/guided-route', { method: 'POST', json: options }));
+            return true;
+          })}/>
+      </section>}
+      {view === 'report' && <div className="guided-report-view">
+        {report && <GuidedReport key={report.id} {...{ report, path, onError, onNote, difference, totals, locked, reviewQuestionId }}
+          onReview={reviewQuestion} refresh={() => command('finish')} paperTitle={plan.paper.title}/>}
+        {!report && <h2>{t('guided.report')}</h2>}
+        <div className="actions">
+          {!totals.masteredAll && !difference && <button type="button" disabled={locked}
+            onClick={() => command('finish')}>{t(report ? 'guided.refreshReport' : 'guided.finish')}</button>}
+          {report && <button type="button" onClick={() => openView(position || totals.nextPosition ? 'conversation' : 'route')}>
+            {t(position || totals.nextPosition ? 'guided.continue' : 'guided.route')}</button>}
+        </div>
+      </div>}
+    </div>
+  </section>;
 }
 
 function RouteRevision({ library, preferred, changes, removable, canAddPrerequisite, disabled, onRevise }) {
@@ -209,7 +213,7 @@ function RouteRevision({ library, preferred, changes, removable, canAddPrerequis
         <button disabled={disabled || !detail.trim() || (adding ? !connectionId : !removable.length)}>{t('guided.applyRoute')}</button>
       </form>
     </details>
-    {changes.length > 0 && <details className="guided-revision" open>
+    {changes.length > 0 && <details className="guided-revision">
       <summary>{t('guided.routeHistory')}</summary>
       <ol>{changes.toReversed().map(change => <li key={change.id}>
         <strong>{t('guided.reason.' + change.reason)}</strong> · {change.detail}
@@ -221,7 +225,13 @@ function RouteRevision({ library, preferred, changes, removable, canAddPrerequis
   </>;
 }
 
-function GuidedReport({ report, path, paperTitle, onError, onNote, difference, totals, locked, reviewQuestionId, refresh }) {
+// Saved reports append their PDF links and excerpts as a final Markdown list.
+// Keep those in the original snapshot for downloads and notes.
+function reportReadingText(markdown = '') {
+  return markdown.trimEnd().replace(/(?:\r?\n- \[.*\]\(<[^>\n]+>\) · “.*”)+$/u, '').trimEnd();
+}
+
+function GuidedReport({ report, path, paperTitle, onError, onNote, difference, totals, locked, reviewQuestionId, onReview, refresh }) {
   const { t } = useLocale();
   const [selected, setSelected] = useState([]);
   const [saved, setSaved] = useState(false);
@@ -237,7 +247,7 @@ function GuidedReport({ report, path, paperTitle, onError, onNote, difference, t
         { saved: difference.savedVerified, current: totals.verified, changed: difference.changedQuestionIds.length })}
         {totals.englishPending.length > 0 && <> {t('guided.englishRemaining', { count: totals.englishPending.length })}</>}</p>
       <div className="actions">
-        {reviewQuestionId && <a href={'#guided-route-question-' + reviewQuestionId}>{t('guided.viewUnverified')}</a>}
+        {reviewQuestionId && <button type="button" onClick={onReview}>{t('guided.viewUnverified')}</button>}
         <button type="button" disabled={locked || busy} onClick={refresh}>{t('guided.refreshSavedReport')}</button>
       </div>
     </div>}
@@ -262,89 +272,14 @@ function GuidedReport({ report, path, paperTitle, onError, onNote, difference, t
     {report.groups.map(group => <section key={group.id} aria-label={group.title}>
       <h3>{group.title}</h3>
       {group.passages.length ? group.passages.map(item => <div className="guided-passage" key={item.id}>
-        <Markdown>{item.markdown}</Markdown>
+        <Markdown>{reportReadingText(item.markdown)}</Markdown>
+        {item.markdown.trimEnd() !== reportReadingText(item.markdown) && <EvidenceCard>
+          <Markdown>{item.markdown.slice(reportReadingText(item.markdown).length)}</Markdown>
+        </EvidenceCard>}
         <label className="checkbox"><input type="checkbox" checked={selected.includes(item.id)} disabled={busy}
           onChange={event => select(item.id, event.target.checked)}/>{t('guided.selectPassage')}</label>
       </div>) : <p className="muted">{t('guided.none')}</p>}
     </section>)}
     {report.materials && <Markdown>{report.materials}</Markdown>}
   </section>;
-}
-
-function GuidedQuestion({ question, evidence }) {
-  const { t, language } = useLocale();
-  const primary = language === 'en' ? 'en' : 'zh';
-  const secondary = primary === 'en' ? 'zh' : 'en';
-  return <>
-    {[primary, secondary].map(lang => <div key={lang} lang={lang === 'zh' ? 'zh-CN' : 'en'}>
-      <Markdown>{question.prompt[lang]}</Markdown>
-    </div>)}
-    {question.answerLanguage === 'en' && <p className="muted">{t('guided.answerInEnglish')}</p>}
-    <p><strong>{t('guided.passCriteria')}</strong> · {question.rubric}</p>
-    <GuidedSources items={evidence}/>
-  </>;
-}
-
-function AttemptFeedback({ attempt, questionById }) {
-  const { t, language } = useLocale();
-  const { result, draft, status } = attempt;
-  return <div className="feedback">
-    <strong>{t('guided.submittedAnswer')}</strong>
-    <blockquote className="guided-answer">{attempt.answer}</blockquote>
-    {status !== 'completed' && <p role="status">{t('guided.feedback.' + status)}</p>}
-    {(result?.markdown || draft) && <Markdown>{result?.markdown || draft}</Markdown>}
-    {result?.assessments?.filter(item => item.understanding).map(({ targetId, understanding, english, evidence }) => <div key={targetId}>
-      {targetId !== attempt.targetId && <h4>{questionById.get(targetId)?.prompt[language]}</h4>}
-      <p><strong>{t('guided.understanding.' + understanding.status)}</strong></p>
-      {[['met', 'guided.met'], ['missing', 'guided.gaps'], ['excerpts', 'guided.answerEvidence']].map(([field, label]) =>
-        understanding[field]?.length > 0 && <div key={field}>
-          <strong>{t(label)}</strong>
-          <ul>{understanding[field].map((text, index) => <li key={index}>{field === 'excerpts' ? <q>{text}</q> : text}</li>)}</ul>
-        </div>)}
-      {english && <p><strong>{t('guided.english.' + english.status)}</strong> · {english.feedback}
-        {english.excerpt && <> · <q>{english.excerpt}</q></>}</p>}
-      <GuidedSources items={evidence}/>
-    </div>)}
-    {result?.example && <>
-      <h3>{t('guided.workedExample')}</h3>
-      <Markdown>{result.example}</Markdown>
-    </>}
-  </div>;
-}
-
-function ExerciseActions({ job, library, latest, busy, running, repair, canRepair, command, verified, canSupplement, englishOnly }) {
-  const { t } = useLocale();
-  const [answer, setAnswer] = useState('');
-  const [connectionId, setConnection] = useConnectionChoice(library, latest?.connectionId ?? job.connectionId);
-  const [effort, setEffort] = useState('connection');
-  const model = library.connections.find(item => item.id === connectionId);
-  const catalog = useCodexCatalog(model?.provider === 'codex');
-  const retryable = ['failed', 'cancelled', 'interrupted'].includes(latest?.status);
-  if (running) return <button type="button" disabled={busy} onClick={() => command('stop')}>{t('guided.stop')}</button>;
-  if (verified) return <button className="primary" type="button" disabled={busy}
-    onClick={() => command('continue')}>{t('guided.continue')}</button>;
-  const repairPassed = repair && latest?.result?.assessments[0]?.passed;
-  const example = Boolean(latest?.result?.example);
-  const submitLabel = canSupplement ? 'guided.supplement' : 'guided.submit';
-  return <form onSubmit={event => {
-    event.preventDefault();
-    if (!busy && connectionId && answer.trim()) command('submit', { connectionId, effort, answer, supplement: canSupplement });
-  }}>
-    {!repairPassed && !example && <>
-      <label>{t(englishOnly ? 'guided.answerEnglishOnly' : 'guided.answer')}<textarea rows="4" value={answer} onChange={event => setAnswer(event.target.value)} maxLength={6000}/></label>
-      <div className="actions">
-        <ConnectionPicker library={library} value={connectionId} onChange={setConnection}
-          label={t('connection')} placeholder={t('chooseConnection')} localModel={t('localModel')}/>
-        <EffortField connection={model} catalog={catalog} value={effort} onChange={setEffort} inherit localize label={t('effort')}/>
-        <button className="primary" disabled={busy || !answer.trim() || !connectionId}>{t(submitLabel)}</button>
-        {retryable && <button type="button" disabled={busy || !connectionId}
-          onClick={() => command('retry', { connectionId, effort })}>{t('guided.retryFeedback')}</button>}
-      </div>
-    </>}
-    <div className="actions">
-      {canRepair && <button type="button" disabled={busy} onClick={() => command('repair')}>{t('guided.openRepair')}</button>}
-      {repair && <button type="button" disabled={busy} onClick={() => command('return')}>{t('guided.return')}</button>}
-      <button type="button" disabled={busy} onClick={() => command('defer')}>{t('guided.defer')}</button>
-    </div>
-  </form>;
 }

@@ -1,4 +1,6 @@
-import React, { lazy, Suspense, memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { matchesSnapshot } from '../server/evidence.js';
+import { EvidenceCard } from './evidence-card.jsx';
+import React, { memo, useMemo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import * as Tabs from '@radix-ui/react-tabs';
 import { ArrowLeft, ArrowRight, BookmarkPlus } from 'lucide-react';
 import { Sample } from './illustrations.jsx';
@@ -11,15 +13,17 @@ import { paintReadingHighlights, scrollToReadingOffset, selectionAnchor, selecti
 import { HighlightAnnotation } from './highlight-annotation.jsx';
 import { readingFigureParts, splitReadingMarkdown } from '../server/reading-markdown.js';
 import { useLocale } from './locale.jsx';
-
-const Softmax = lazy(() => import('./softmax.jsx'));
+import { FormulaWorkbench } from './formula-lab.jsx';
+import { RepositoryWorkbench } from './repository-workbench.jsx';
+import { DemoSupplement } from './demo-supplement.jsx';
+import { needsDemoSupplement, repositoryDemoBlock, readChapterDemo } from '../server/chapter-demo.js';
 
 export function sectionsWithDraft(sections, draft, generating) {
   if (!draft || sections.some(section => section.key === draft.key)) return sections;
   return [...sections, { ...draft, draftStatus: generating ? 'generating' : 'incomplete' }];
 }
 
-export function Reader({ id, sections, onAppend, busy, figures, renderFigure, onTool, onChapter, repo, onNote, canAppendNote = false }) {
+export function Reader({ id, sections, supplements, onAppend, busy, figures, renderFigure, onTool, onChapter, repo, onNote, canAppendNote = false }) {
   const storageKey = 'papermaster.chapter.' + id;
   const [selected, setSelected] = useState(() => localStorage.getItem(storageKey));
   const activeIndex = Math.max(0, sections.findIndex(item => item.key === selected));
@@ -260,7 +264,7 @@ export function Reader({ id, sections, onAppend, busy, figures, renderFigure, on
         </div>
         {highlightError && <p className="error" role="alert">{highlightError}</p>}
         {active.draftStatus && <p className="muted" role="status">{t('draft.' + active.draftStatus)}</p>}
-        <Chapter item={active} figures={figures?.[active.key]} repo={repo} initialStep={initialStep}
+        <Chapter item={active} supplements={supplements} figures={figures?.[active.key]} repo={repo} initialStep={initialStep}
           bodyRef={active.draftStatus ? undefined : bodyRef} onTool={onTool && !active.draftStatus ? openTool : undefined}
           renderFigure={name => renderFigure(name, onTool && !active.draftStatus ? openTool : undefined)}/>
         {toolbar && !active.draftStatus && <div className="reading-highlight-toolbar" role="toolbar" aria-label={t('readingHighlight')} style={{ top: toolbar.top, left: toolbar.left }}
@@ -273,11 +277,10 @@ export function Reader({ id, sections, onAppend, busy, figures, renderFigure, on
             onClick={() => openTool(toolbar.anchor.quote, { at: toolbar.anchor.start })}>{t('askSelection')}</button>}
           {toolbarHighlight && <button type="button" className="reading-highlight-write" onClick={() => deleteHighlight(toolbarHighlight)}>{t('deleteHighlight')}</button>}
         </div>}
-        {active.searched && <aside className="repo-reading-evidence">
-          <h3>{t('chapterEvidence')}</h3>
-          {active.evidence?.length ? <EvidenceLinks items={active.evidence}/> : <p className="muted">{t('noEvidence')}</p>}
-          <details><summary>{t('filesConsulted')}</summary><ul>{active.searched.map(file => <li key={file}><code>{file}</code></li>)}</ul></details>
-        </aside>}
+        {(active.searched || active.evidence) && <EvidenceCard label={t('chapterEvidence')}>
+          <EvidenceLinks items={active.evidence?.filter(item => matchesSnapshot(item, repo))} implementation={Boolean(active.searched)}/>
+          {!!active.searched?.length && <details><summary>{t('filesConsulted')}</summary><ul>{active.searched.map(file => <li key={file}><code>{file}</code></li>)}</ul></details>}
+        </EvidenceCard>}
         {sections.length > 1 && <nav className="chapter-pagination" aria-label={t('adjacentChapters')}>
           {activeIndex > 0 && <button onClick={() => turnPage(activeIndex - 1)}><ArrowLeft size={15}/>{sections[activeIndex - 1].title}</button>}
           {activeIndex < sections.length - 1 && <button onClick={() => turnPage(activeIndex + 1)}>{sections[activeIndex + 1].title}<ArrowRight size={15}/></button>}
@@ -293,12 +296,29 @@ const ChapterMarkdown = memo(function ChapterMarkdown({ children }) {
   return <Markdown chapter>{children}</Markdown>;
 });
 
-function Chapter({ item, figures, renderFigure, repo, onTool, initialStep, bodyRef }) {
+function Chapter({ item, supplements, figures, renderFigure, repo, onTool, initialStep, bodyRef }) {
   const { t } = useLocale();
-  const sample = !figures?.length && Boolean(item.sample?.length);
-  const softmax = !figures?.length && item.simulation === 'softmax';
-  const { before, after } = splitReadingMarkdown(item.markdown, sample || softmax);
+  const sample = Boolean(item.sample?.length);
+  const demo = useMemo(() => readChapterDemo(item.simulation, t), [item.simulation, t]);
+  const { before, after } = splitReadingMarkdown(item.markdown, sample || demo);
+  const supplement = kind => supplements && !item.draftStatus && needsDemoSupplement(item, kind, repo) &&
+    <DemoSupplement section={item.key} kind={kind} repo={repo} supplements={supplements}/>;
+  const repository = repositoryDemoBlock(item);
+  const standaloneGuide = !item.repository && (repository?.walkthrough ?? repository?.graph);
+  const repositoryView = repository && <>
+    {item.repository ? <RepositoryReading block={repository} repo={repo} onTool={onTool} initialStep={initialStep}/>
+      : standaloneGuide?.nodes?.length > 0 && <RepositoryWorkbench guide={{ ...standaloneGuide, geometry: readChapterDemo(standaloneGuide.geometry, t) }}
+        repo={repo} onTool={onTool} initialStep={initialStep}/>}
+    {supplement('repository')}
+  </>;
   const keys = [...(figures || []), ...(item.repository ? [item.repository.key] : [])];
+  const leading = readingFigureParts(before, keys, false);
+  const remaining = keys.filter(key => !leading.some(part => part.key === key));
+  const trailing = readingFigureParts(after, remaining, !item.draftStatus || !figures);
+  const renderPart = (part, index) => part.key
+    ? <React.Fragment key={part.key}>{part.key === item.repository?.key
+      ? repositoryView : renderFigure(part.key)}</React.Fragment>
+    : <ChapterMarkdown key={index}>{part.markdown}</ChapterMarkdown>;
   return <>
     {item.summary && <div className="chapter-summary"><Markdown>{item.summary}</Markdown></div>}
     {!!item.takeaways?.length && <aside className="takeaways" aria-label={t('takeaways')}>
@@ -306,24 +326,18 @@ function Chapter({ item, figures, renderFigure, repo, onTool, initialStep, bodyR
       <ul>{item.takeaways.map((point, index) => <li key={index}><Markdown>{point}</Markdown></li>)}</ul>
     </aside>}
     <div className="chapter-body" ref={bodyRef}>
-      {readingFigureParts(before, keys, !item.draftStatus || !figures).map((part, index) => part.key
-        ? <React.Fragment key={part.key}>{part.key === item.repository?.key
-          ? <RepositoryReading block={item.repository} repo={repo} onTool={onTool} initialStep={initialStep}/> : renderFigure(part.key)}</React.Fragment>
-        : <ChapterMarkdown key={index}>{part.markdown}</ChapterMarkdown>)}
-      {sample && softmax ? <Tabs.Root className="chapter-demo" defaultValue="formula">
+      {leading.map(renderPart)}
+      {sample && demo ? <Tabs.Root className="chapter-demo" defaultValue="formula">
         <Tabs.List className="demo-tabs" aria-label={t('demoTabs')}>
           <Tabs.Trigger value="formula">{t('formulaDemo')}</Tabs.Trigger>
           <Tabs.Trigger value="sample">{t('sampleTrace')}</Tabs.Trigger>
         </Tabs.List>
-        <Tabs.Content value="formula"><Formula/></Tabs.Content>
-        <Tabs.Content value="sample"><Sample steps={item.sample}/></Tabs.Content>
-      </Tabs.Root> : sample ? <Sample steps={item.sample}/> : softmax ? <Formula/> : null}
-      {after && readingFigureParts(after).map((part, index) => <ChapterMarkdown key={'after-' + index}>{part.markdown}</ChapterMarkdown>)}
+        <Tabs.Content forceMount value="formula"><FormulaWorkbench key={item.key} demo={demo}/></Tabs.Content>
+        <Tabs.Content forceMount value="sample"><Sample steps={item.sample}/></Tabs.Content>
+      </Tabs.Root> : sample ? <Sample steps={item.sample}/> : demo ? <FormulaWorkbench key={item.key} demo={demo}/> : null}
+      {supplement('chapter')}
+      {!item.repository && repositoryView}
+      {trailing.map(renderPart)}
     </div>
   </>;
-}
-
-function Formula() {
-  const { t } = useLocale();
-  return <Suspense fallback={<p className="visual-loading muted" role="status">{t('loadingFormula')}</p>}><Softmax/></Suspense>;
 }
