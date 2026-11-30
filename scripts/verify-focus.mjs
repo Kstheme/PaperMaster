@@ -6,6 +6,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { geometryFixture } from '../test/fixtures/geometry.mjs';
 import { createApp } from '../server/http.js';
 import { openLibrary } from '../server/library.js';
 import { parseDemo } from '../server/interaction-schema.js';
@@ -13,6 +14,7 @@ import { parseDemo } from '../server/interaction-schema.js';
 const { chromium } = await import(pathToFileURL(process.env.PLAYWRIGHT_MODULE));
 const directory = await mkdtemp(join(tmpdir(), 'papermaster-focus-'));
 const paperId = randomUUID(), versionId = randomUUID();
+const geometry = geometryFixture('angle');
 const repo = { id: randomUUID(), url: 'https://github.com/example/fixture', commit: 'a'.repeat(40) };
 const date = new Date().toISOString();
 const graph = { nodes: [{ id: 'angle', title: 'Measure', code: { file: 'angle.js', line: 14 } }] };
@@ -26,7 +28,7 @@ const demo = parseDemo({
 const db = await openLibrary(directory);
 const language = process.env.FIXTURE_LANGUAGE || 'en';
 db.put('settings', { id: 'language', interface: language });
-db.put('papers', { id: paperId, title: 'Focus fixture', authors: 'Fixture', repos: [repo], versionId,
+db.put('papers', { id: paperId, title: 'Focus fixture', authors: 'Fixture', repos: [repo, geometry.context.repo], versionId,
   versions: [{ id: versionId, name: 'sample.pdf', pages: 1, date }] });
 await mkdir(join(directory, 'papers', paperId));
 await writeFile(db.path(paperId, 'note.md'), 'Prior note');
@@ -43,11 +45,7 @@ const figure = job({ markdown: 'Before.\n\n[[FIGURE:formula]]\n\nAfter.' }, { re
   interaction: { components: { graph: { status: 'ready', data: graph }, formula: { status: 'ready', data: demo } } } });
 const walkthrough = job({ markdown: 'Inspect the implementation.', repository: { key: 'repository', title: 'Angle',
   evidence: [], searched: ['angle.js'], markdown: 'Saved implementation notes.',
-  walkthrough: { title: 'Angle walkthrough', demo: 'angle', nodes: [
-    { id: 'measure-angle', title: 'Measure angle', operation: 'Measure the reflex angle.' },
-    { id: 'return', title: 'Return observation', formula: '360-a', operation: 'Return the smaller angle.',
-      snippet: 'return 360 - angle;' },
-  ] } } }, { repoId: repo.id });
+  walkthrough: geometry.graph } }, { repoId: geometry.context.repo.id });
 db.close();
 const app = await createApp({ directory });
 let browser;
@@ -109,16 +107,16 @@ try {
       await slider.focus();
       assert.equal(await slider.inputValue(), '285');
       for (let i = 0; i < 26; i++) await slider.press('ArrowLeft');
-      const returnStep = page.getByRole('button', { name: /Return observation/ });
+      const returnStep = page.getByRole('button', { name: new RegExp(geometry.graph.nodes[1].title) });
       await returnStep.click();
       await page.getByRole('button', { name: /Expand focus workspace|展开专注工作台/ }).click();
       assert.equal(await slider.inputValue(), '259');
-      await page.getByText('101°', { exact: true }).waitFor();
-      await page.getByText('return 360 - angle;', { exact: true }).first().waitFor();
+      assert.equal(await page.locator('.repository-sample dd output').last().textContent(), '101');
+      await page.getByText(/name=fc.name, response=result/).first().waitFor();
       for (let i = 0; i < 39; i++) await slider.press('ArrowLeft');
       await page.getByRole('button', { name: /Return to inline demo|收回到正文/ }).click();
       assert.equal(await slider.inputValue(), '220');
-      await page.getByText('140°', { exact: true }).waitFor();
+      assert.equal(await page.locator('.repository-sample dd output').last().textContent(), '140');
       assert.equal(await returnStep.getAttribute('aria-pressed'), 'true');
       console.log(language, colorScheme, width, 'chapter, pinned formula and repository round trips passed');
     }
