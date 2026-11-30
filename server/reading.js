@@ -11,6 +11,7 @@ import { readingRepositoryBlock } from './draw2think-reading.js';
 import { readLanguage } from './language.js';
 import { choosePrompt } from './prompt-language.js';
 import { observeJsonText } from './json-text-draft.js';
+import { guidedMaterial, guidedPrompt, guidedStages, observeGuidedOverview, parseGuidedOverview, parseGuidedPlan } from './guided-reading.js';
 
 const legacyDeep = [
   ['overview', '问题和方法全貌', '说明研究问题、约束和核心贡献，给出完整方法的输入、步骤和输出。'],
@@ -69,6 +70,7 @@ const stepsFor = job => {
   return job.mode === 'guided' ? [...legacyDeep, modes.guided.steps.at(-1)] : legacyDeep;
 };
 function readingPlan(job) {
+  if (job.guidedVersion === 1) return guidedStages(job.generationLanguage);
   const keys = figureKeys(job);
   const chapters = stepsFor(job).map(([key, title, goal]) => ({ key, title, goal }));
   const figures = keys.map(key => ({ key, title: components[key], figure: true }));
@@ -104,7 +106,7 @@ export function createReadingService(library, models) {
       if (!section.repository) return section;
       return { ...section, repository: readingRepositoryBlock(section, paper, version, repo) };
     }),
-      completedSteps: attempted + job.sections.length,
+      completedSteps: attempted + job.sections.length + Number(Boolean(job.guidedPlan)),
       planned: plan.map(({ key, title }) => ({ key, title })) };
   }
 
@@ -122,6 +124,14 @@ export function createReadingService(library, models) {
       throw new AppError(mode === 'compare' ? '比较需要至少两篇不同论文。' : '当前方式只接受一篇论文。');
     }
     const focus = mode === 'question' || input.focus ? requiredText(input.focus, '阅读问题', 4000) : '';
+    if (input.guidedVersion !== undefined) {
+      if (mode !== 'guided' || input.guidedVersion !== 1) throw new AppError('请选择有效的引导精读版本。');
+      const job = await createJob(input.connectionId, {
+        mode, references, focus, guidedVersion: 1, generationLanguage: readLanguage(library).effective,
+      }, input.effort);
+      schedule(job.id);
+      return present(job);
+    }
     const repos = library.get('papers', references[0].id).repos;
     const acceptsRepo = mode === 'repo' || illustratedModes.has(mode);
     const requestedRepo = mode === 'repo' ? input.repoId || repos.at(-1)?.id : input.repoId ?? repos.at(-1)?.id;
@@ -147,7 +157,7 @@ export function createReadingService(library, models) {
 
   function upgrade(id, input) {
     const original = get(id);
-    if (!(illustratedModes.has(original.mode) || original.mode === 'repo') ||
+    if (original.guidedVersion === 1 || !(illustratedModes.has(original.mode) || original.mode === 'repo') ||
         (original.mode === 'repo' ? original.repoWalkthroughVersion && original.interaction : original.formatVersion >= 4)) {
       throw new AppError('请选择可升级的阅读记录。');
     }
@@ -183,6 +193,7 @@ export function createReadingService(library, models) {
   function lesson(id) {
     const job = get(id);
     if (job.mode !== 'guided' || job.status !== 'completed') throw new AppError('请先完成引导精读准备。');
+    if (job.guidedVersion === 1) throw new AppError('请从学习路线打开当前核心题。', 409, 'guided_version');
     return job;
   }
 
@@ -280,6 +291,10 @@ export function createReadingService(library, models) {
       const connection = { ...saved, ...(saved.provider === 'codex' && job.codexModel !== undefined && { model: job.codexModel }), effort: job.effort };
       const texts = await Promise.all(job.references.map(ref => loadPaper(library, ref.id, ref.versionId)));
       const signal = run.controller.signal;
+      if (job.guidedVersion === 1) {
+        await runGuided(job, connection, texts[0], signal);
+        return;
+      }
       const repo = !job.repoGuide && job.repoId && JSON.parse(await readFile(library.path(texts[0].paper.id, job.repoId + '.repo.json'), 'utf8'));
       if (job.integratedRepo && !job.repositoryStudy) {
         const repositoryStudy = await generateRepositoryChapters({ library, models, connection, job, material: texts[0], signal });
@@ -335,6 +350,33 @@ export function createReadingService(library, models) {
       update(current, { status: 'failed', error: error instanceof AppError ? error.message : '任务未能完成，请重试。',
         errorCode: error.code ?? (error.name === 'TimeoutError' ? 'model_timeout' : 'failed') });
     }
+  }
+
+  async function runGuided(job, connection, material, signal) {
+    const language = job.generationLanguage;
+    const source = guidedMaterial(material);
+    const [overview, plan] = readingPlan(job);
+    const prompt = stage => guidedPrompt(stage.key, { source, language, focus: job.focus });
+    signal.throwIfAborted();
+    if (!job.sections.some(section => section.key === overview.key)) {
+      const result = await models.generate(connection, prompt(overview), {
+        signal, maxTokens: 3400,
+        onDelta: observeGuidedOverview(language, markdown => {
+          signal.throwIfAborted();
+          job = update(job, { draft: { ...overview, markdown } });
+        }),
+      });
+      signal.throwIfAborted();
+      const section = parseGuidedOverview(result.text, material, source, language, overview);
+      job = update(job, { draft: undefined, sections: [{ ...section, model: result.model, connectionId: job.connectionId,
+        effort: result.effort, effectiveEffort: result.effectiveEffort }] });
+    }
+    const result = await models.generate(connection, prompt(plan), { signal, maxTokens: 6500 });
+    signal.throwIfAborted();
+    const guidedPlan = parseGuidedPlan(result.text, material, source);
+    const first = guidedPlan.modules[0];
+    const guidedPosition = first ? { moduleId: first.id, questionId: first.questions[0].id } : null;
+    update(job, { status: 'completed', guidedPlan, guidedPosition });
   }
 
   async function runInteraction(initial, connection, material, repo, key, signal) {

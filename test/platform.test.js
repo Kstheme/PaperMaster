@@ -1340,6 +1340,170 @@ test('skim reveals a resumable draft before model completion and replaces it in 
   assert.equal(graphCalls, 1);
 });
 
+test('guided reading streams a pinned paper overview, validates its route, and restores the first core question', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'papermaster-guided-'));
+  const quote = 'The bounded scoring algorithm ranks candidates before selection';
+  const alternate = 'The replacement version discusses a different selection process';
+  const ref = { kind: 'paper', page: 1, quote };
+  const overviewData = {
+    problem: 'Which candidate should the scoring algorithm select?',
+    gap: null,
+    idea: 'Use bounded scores to rank candidates.',
+    workflow: 'Score candidates, rank them, and select one.',
+    mainEvidence: null,
+    references: { problem: [ref], gap: [], idea: [ref], workflow: [ref], mainEvidence: [] },
+  };
+  const question = {
+    prompt: { zh: '如何用有界分数确定候选项的顺序？', en: 'How do bounded scores determine candidate order?' },
+    rubric: 'Trace how scores determine order.', answerLanguage: 'any',
+  };
+  const makeModule = (title, topics, questions = [question]) => ({
+    title, topics, objective: 'Explain the selection process using the paper.', passCriteria: 'State the input and output.',
+    evidence: [ref], questions,
+  });
+  const route = {
+    modules: [
+      makeModule('Selection problem', ['problem']),
+      makeModule('Core idea', ['idea']),
+      makeModule('Data flow', ['workflow', 'mechanism'], [question, {
+        ...question, prompt: { zh: '请用英文复述排序步骤。', en: 'Restate the ranking step in English.' }, answerLanguage: 'en',
+      }]),
+      makeModule('Research implications', ['research']),
+    ],
+    missing: [{ topic: 'evidence', reason: 'No evaluation is reported.' }, { topic: 'limitations', reason: 'No limits are stated.' }],
+  };
+  let overviewCalls = 0;
+  let planCalls = 0;
+  let finishOverview;
+  let paper;
+  const remoteFetch = async (url, { body, signal }) => {
+    const prompt = JSON.parse(body).input;
+    assert.match(prompt, /^Task: PaperMaster guided /);
+    const source = JSON.parse(prompt.split('\n\n').at(-1));
+    assert.equal(source.paper.versionId, paper.versionId);
+    assert.match(source.pages[0].text, new RegExp(quote));
+    assert.doesNotMatch(prompt, new RegExp(alternate));
+    assert.equal(source.repository, undefined);
+    if (prompt.startsWith('Task: PaperMaster guided paper overview')) {
+      if (++overviewCalls === 1) return fixtureStream(url, {
+        ...overviewData, references: { ...overviewData.references, problem: [{ ...ref, quote: alternate }] },
+      });
+      const text = JSON.stringify(overviewData);
+      const initial = '{"problem":"Which candidate';
+      return new Response(new ReadableStream({
+        start(controller) {
+          const send = event => controller.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(event) + '\n\n'));
+          send({ type: 'response.output_text.delta', delta: initial });
+          finishOverview = () => {
+            send({ type: 'response.output_text.delta', delta: text.slice(initial.length) });
+            send({ type: 'response.completed' });
+            controller.close();
+          };
+          signal.addEventListener('abort', () => controller.error(signal.reason), { once: true });
+        },
+      }), { headers: { 'content-type': 'text/event-stream' } });
+    }
+    if (++planCalls === 1) return fixtureStream(url, {
+      ...route, modules: [{ ...route.modules[0], evidence: [{ ...ref, kind: 'code' }] }, ...route.modules.slice(1)],
+    });
+    if (planCalls === 2) return fixtureStream(url, {
+      ...route, modules: [{ ...route.modules[0], questions: [{ ...question, prompt: { zh: question.prompt.zh } }] }, ...route.modules.slice(1)],
+    });
+    return fixtureStream(url, route);
+  };
+  const options = { directory, remoteFetch, vault: { async set() {}, async get() { return 'fixture-key'; } } };
+  let app = await createApp(options);
+  t.after(async () => { await app.close(); await rm(directory, { recursive: true, force: true, maxRetries: 3 }); });
+  let headers = await sessionHeaders(app);
+  async function call(path, { json, bytes, expected = 200 } = {}) {
+    const response = await fetch(app.url + '/api/' + path, {
+      method: json || bytes ? 'POST' : 'GET',
+      headers: { ...headers, ...((json || bytes) && { 'content-type': bytes ? 'application/pdf' : 'application/json' }) },
+      body: json ? JSON.stringify(json) : bytes,
+    });
+    const value = await response.json();
+    assert.equal(response.status, expected, path + ' ' + JSON.stringify(value));
+    return value;
+  }
+  paper = await call('papers?name=guided-v1.pdf', {
+    bytes: pdf('Bounded candidate selection', quote + '.\nThe method uses an input list of candidate configurations and returns one ranked result.'),
+    expected: 201,
+  });
+  const connection = await call('connections', { json: { provider: 'openai', model: 'fixture', key: 'fixture-key' }, expected: 201 });
+  await app.close();
+  const library = await openLibrary(directory);
+  const version2 = { ...paper.versions[0], id: randomUUID(), name: 'guided-v2.pdf' };
+  const repo = { id: randomUUID(), url: 'https://github.com/example/example', commit: 'a'.repeat(40) };
+  library.put('papers', { ...paper, versionId: version2.id, versions: [...paper.versions, version2], repos: [repo] });
+  await writeFile(library.path(paper.id, version2.id + '.json'), JSON.stringify([alternate]));
+  library.close();
+  app = await createApp(options);
+  headers = await sessionHeaders(app);
+
+  const started = await call('jobs', { expected: 202, json: {
+    mode: 'guided', guidedVersion: 1, papers: [{ id: paper.id, versionId: paper.versionId }], connectionId: connection.id,
+    repoId: repo.id, interactive: true, sendImages: true,
+  } });
+  const path = 'jobs/' + started.id;
+  const resume = () => call(path + '/resume', { json: {}, expected: 202 });
+  const snapshot = async matches => {
+    for (let i = 0; i < 100; i++) {
+      const job = await call(path);
+      if (matches(job)) return job;
+      await delay(20);
+    }
+    assert.fail('Timed out waiting for the guided reading snapshot');
+  };
+  assert.deepEqual(started.planned.map(item => item.key), ['overview', 'guided-plan']);
+  assert.equal(started.repoId, undefined);
+  assert.equal(started.interaction, undefined);
+  const invalidOverview = await snapshot(job => job.status === 'failed');
+  assert.equal(invalidOverview.errorCode, 'invalid_model_output');
+  assert.deepEqual(invalidOverview.sections, []);
+  assert.equal(planCalls, 0);
+
+  await resume();
+  const draft = await snapshot(job => job.status === 'running' && job.draft?.markdown.endsWith('Which candidate'));
+  assert.deepEqual(draft.sections, []);
+  assert.equal(draft.guidedPlan, undefined);
+  assert.equal(draft.completedSteps, 0);
+  finishOverview();
+  const invalidPlan = await snapshot(job => job.status === 'failed');
+  assert.equal(invalidPlan.errorCode, 'invalid_model_output');
+  assert.equal(invalidPlan.completedSteps, 1);
+  assert.equal(invalidPlan.draft, undefined);
+  assert.equal(invalidPlan.guidedPlan, undefined);
+  assert.match(invalidPlan.sections[0].markdown, /论文材料缺失/);
+  assert.deepEqual(invalidPlan.sections[0].evidence, [{
+    kind: 'paper', paperId: paper.id, versionId: paper.versionId, title: paper.title,
+    version: paper.versions[0].name, page: 1, quote,
+  }]);
+
+  await resume();
+  assert.equal((await snapshot(job => job.status === 'failed')).errorCode, 'invalid_model_output');
+  await resume();
+  const completed = await snapshot(job => job.status === 'completed');
+  assert.equal(completed.completedSteps, 2);
+  assert.deepEqual(completed.sections, invalidPlan.sections);
+  assert.equal(completed.guidedPlan.paper.versionId, paper.versionId);
+  assert.deepEqual(completed.guidedPlan.missing, route.missing);
+  const [first, ...rest] = completed.guidedPlan.modules;
+  assert.deepEqual(completed.guidedPosition, { moduleId: first.id, questionId: first.questions[0].id });
+  assert.deepEqual(first.questions[0].prompt, question.prompt);
+  assert.equal(first.questions[0].rubric, question.rubric);
+  const ids = [first, ...rest].flatMap(item => [item.id, ...item.questions.map(q => q.id)]);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.deepEqual(completed.guidedPlan.modules.map(item => item.questions.length), [1, 1, 2, 1]);
+  assert.equal(overviewCalls, 2);
+  assert.equal(planCalls, 3);
+  assert.equal((await call(path + '/exercise', { expected: 409 })).code, 'guided_version');
+
+  await app.close();
+  app = await createApp(options);
+  headers = await sessionHeaders(app);
+  assert.deepEqual(await call(path), completed);
+});
+
 test('deep-read generation language follows the interface unless overridden', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'papermaster-language-'));
   const prompts = [];
