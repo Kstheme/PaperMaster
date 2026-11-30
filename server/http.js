@@ -88,7 +88,7 @@ export async function createApp({ directory, port = 0, remoteFetch, vault = cred
     async close() {
       const closed = new Promise(resolve => server.close(resolve));
       shutdown.abort();
-      await reader.close();
+      await Promise.all([reader.close(), followups.close()]);
       await closed;
       await mutation;
       library.close();
@@ -276,9 +276,15 @@ async function route(req, res, url, { library, reader, models, followups, highli
       const job = get('jobs', id);
       if (!action && method === 'GET') return json(res, reader.present(job));
       if (action === 'followups' && !member && method === 'GET') return json(res, followups.list(id));
-      if (action === 'followups' && member && method === 'DELETE') return json(res, followups.remove(id, member));
+      if (action === 'followups' && member && !parts[4] && method === 'DELETE') return json(res, followups.remove(id, member));
+      if (action === 'followups' && member && parts[4] === 'stop' && !parts[5] && method === 'POST') {
+        return json(res, await followups.stop(id, member, await body(req)));
+      }
       if (action === 'followups' && !member && method === 'POST') {
-        return json(res, await followups.ask(job, await body(req), signal));
+        const input = await body(req);
+        signal.throwIfAborted();
+        if (url.searchParams.get('background') === '1') return json(res, followups.start(job, input).thread, 202);
+        return json(res, await followups.ask(job, input));
       }
       if (action === 'highlights' && !member && method === 'GET') return json(res, highlights.list(id));
       if (action === 'highlights' && !member && method === 'POST') {

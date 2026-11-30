@@ -7,7 +7,7 @@ import { api } from './api.js';
 import { EffortInfo, EvidenceLinks } from './workbench-fields.jsx';
 import { RepositoryReading } from './interaction-reader.jsx';
 import { readingHighlightColors } from '../server/highlight-anchor.js';
-import { paintReadingHighlights, selectionAnchor, selectionBox } from './reading-highlights.js';
+import { paintReadingHighlights, scrollToReadingOffset, selectionAnchor, selectionBox } from './reading-highlights.js';
 import { HighlightAnnotation } from './highlight-annotation.jsx';
 import { readingFigureParts, splitReadingMarkdown } from '../server/reading-markdown.js';
 import { useLocale } from './locale.jsx';
@@ -19,7 +19,7 @@ export function sectionsWithDraft(sections, draft, generating) {
   return [...sections, { ...draft, draftStatus: generating ? 'generating' : 'incomplete' }];
 }
 
-export function Reader({ id, sections, onAppend, busy, figures, renderFigure, onTool, repo, onNote, canAppendNote = false }) {
+export function Reader({ id, sections, onAppend, busy, figures, renderFigure, onTool, onChapter, repo, onNote, canAppendNote = false }) {
   const storageKey = 'papermaster.chapter.' + id;
   const [selected, setSelected] = useState(() => localStorage.getItem(storageKey));
   const activeIndex = Math.max(0, sections.findIndex(item => item.key === selected));
@@ -34,9 +34,12 @@ export function Reader({ id, sections, onAppend, busy, figures, renderFigure, on
   const [annotationId, setAnnotationId] = useState(null);
   const linkedHighlight = useRef(new URLSearchParams(window.location.search));
   const appliedLink = useRef(false);
+  const scrolledFollowup = useRef(false);
   const scrolledAnnotation = useRef('');
   const incoming = linkedHighlight.current;
-  const initialStep = incoming.get('job') === id && incoming.get('chapter') === active.key ? incoming.get('step') : null;
+  const linkedChapter = incoming.get('job') === id && incoming.get('chapter') === active.key;
+  const initialStep = linkedChapter ? incoming.get('step') : null;
+  const linkedComponent = linkedChapter ? incoming.get('component') : null;
   const { t } = useLocale();
   const openHighlightLabel = t('openHighlight');
   const highlightColorLabel = {
@@ -45,6 +48,20 @@ export function Reader({ id, sections, onAppend, busy, figures, renderFigure, on
     blue: t('highlightBlue'),
     rose: t('highlightRose'),
   };
+
+  useEffect(() => { onChapter?.(active.key); }, [active.key, onChapter]);
+
+  useEffect(() => {
+    if (!linkedChapter || !incoming.has('thread') || scrolledFollowup.current) return;
+    const frame = requestAnimationFrame(() => {
+      scrolledFollowup.current = true;
+      if (incoming.has('at') && scrollToReadingOffset(bodyRef.current, Number(incoming.get('at')))) return;
+      const figure = linkedComponent && article.current?.querySelector(`[data-reading-figure="${CSS.escape(linkedComponent)}"]`);
+      const repository = initialStep && article.current?.querySelector('.repository-workbench');
+      (figure || repository || heading.current)?.scrollIntoView({ block: 'start' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [incoming, initialStep, linkedChapter, linkedComponent]);
 
   useEffect(() => {
     let ignore = false;
@@ -138,7 +155,8 @@ export function Reader({ id, sections, onAppend, busy, figures, renderFigure, on
     const selection = window.getSelection();
     const selected = selection && article.current?.contains(selection.anchorNode) && article.current.contains(selection.focusNode)
       ? selection.toString().trim() : '';
-    onTool({ section: active.key, title: active.title, text: (text || selected || '').slice(0, 3500), ...context });
+    const anchor = context || text ? null : selectionAnchor(bodyRef.current);
+    onTool({ section: active.key, title: active.title, text: (text || selected || '').slice(0, 3500), at: anchor?.start, ...context });
   }
 
   function select(key) {
@@ -251,6 +269,8 @@ export function Reader({ id, sections, onAppend, busy, figures, renderFigure, on
           {readingHighlightColors.map(color => <button key={color.id} type="button" data-color={color.id} aria-label={highlightColorLabel[color.id]} title={highlightColorLabel[color.id]}
             onClick={() => chooseColor(color.id)}/>)}
           <button type="button" className="reading-highlight-write" onClick={startAnnotation}>{t('writeAnnotation')}</button>
+          {onTool && <button type="button" className="reading-highlight-write"
+            onClick={() => openTool(toolbar.anchor.quote, { at: toolbar.anchor.start })}>{t('askSelection')}</button>}
           {toolbarHighlight && <button type="button" className="reading-highlight-write" onClick={() => deleteHighlight(toolbarHighlight)}>{t('deleteHighlight')}</button>}
         </div>}
         {active.searched && <aside className="repo-reading-evidence">

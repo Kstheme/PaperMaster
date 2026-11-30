@@ -3,48 +3,102 @@ import { loadPaper } from './import.js';
 import { evidenceMarkdown, markdownText, modelObject, numberedExcerpt, relevantPages, uuid, validateEvidence } from './evidence.js';
 import { repositoryFiles } from './repository-reading.js';
 import { readingRepositoryBlock } from './draw2think-reading.js';
+import { observeRenderableMarkdown, renderableStreamMarkdown } from './stream-markdown.js';
 import { readLanguage } from './language.js';
 import { choosePrompt } from './prompt-language.js';
 
 export function followupService(library, models) {
-  const active = new Set();
+  const active = new Map();
   const list = jobId => library.all('followups').filter(item => item.jobId === jobId);
+  const write = thread => library.put('followups', { ...thread, updated: new Date().toISOString() });
 
-  async function ask(job, input, signal) {
+  function updateTurn(thread, fields) {
+    return write({ ...thread, turns: [...thread.turns.slice(0, -1), { ...thread.turns.at(-1), ...fields }] });
+  }
+
+  for (const thread of library.all('followups')) {
+    if (thread.turns.at(-1)?.status === 'running') updateTurn(thread, { status: 'interrupted' });
+  }
+
+  function start(job, input) {
     if (!job.sections.some(section => section.markdown) || job.references.length !== 1) throw new AppError('请打开一份单篇论文阅读结果。');
     if (!uuid.test(input.threadId || '') || !uuid.test(input.turnId || '')) throw new AppError('追问标识无效。');
     const prior = library.get('followups', input.threadId);
     if (prior && prior.jobId !== job.id) throw new AppError('找不到这段阅读追问。', 404);
-    if (prior?.turns.some(turn => turn.id === input.turnId)) return prior;
-    if (active.has(input.threadId)) throw new AppError('请等待当前追问结束。', 409);
-    if ((prior?.turns.length || 0) >= 80) throw new AppError('这段追问已达到保存上限，请开启新问题。');
-    const question = requiredText(input.question, '追问内容', 4000);
-    const connection = library.get('connections', input.connectionId || job.connectionId);
+    const existing = prior?.turns.find(turn => turn.id === input.turnId);
+    const run = active.get(input.threadId);
+    if (existing && input.retryAttempt === undefined) {
+      return { thread: prior, done: run?.turnId === existing.id ? run.done : undefined };
+    }
+    if (input.retryAttempt !== undefined) {
+      if (!existing || !Number.isInteger(input.retryAttempt)) throw new AppError('追问重试标识无效。');
+      if (existing.attempt !== input.retryAttempt || existing.status === 'running') {
+        return { thread: prior, done: run?.turnId === existing.id ? run.done : undefined };
+      }
+      if (existing !== prior.turns.at(-1) || !['cancelled', 'failed', 'interrupted'].includes(existing.status)) {
+        throw new AppError('这条追问当前无需重试。', 409);
+      }
+    }
+    if (run || (!existing && prior?.turns.at(-1)?.status &&
+        prior.turns.at(-1).status !== 'completed')) throw new AppError('请先完成当前追问。', 409);
+    if (!existing && (prior?.turns.length || 0) >= 80) throw new AppError('这段追问已达到保存上限，请开启新问题。');
+    const question = existing?.question ?? requiredText(input.question, '追问内容', 4000);
+    const connection = library.get('connections', input.connectionId || existing?.connectionId || job.connectionId);
     if (!connection) throw new AppError('请选择模型连接。');
-    const position = input.position ? readingPosition(job, input.position) : prior?.turns.at(-1)?.position;
-    if (!position) throw new AppError('请从一个阅读章节发起追问。');
-    active.add(input.threadId);
+    const position = prior?.origin || readingPosition(job, input.position);
+    const turn = { ...existing, id: input.turnId, question, position, connectionId: connection.id,
+      answer: existing?.answer || '', evidence: [], status: 'running', attempt: (existing?.attempt || 0) + 1,
+      error: undefined, errorCode: undefined, errorStatus: undefined };
+    const thread = write({ id: input.threadId, jobId: job.id, origin: position,
+      turns: [...(existing ? prior.turns.slice(0, -1) : prior?.turns || []), turn] });
+    const controller = new AbortController();
+    const task = { controller, turnId: turn.id };
+    active.set(thread.id, task);
+    task.done = generate(job, thread, connection, input.effort, controller.signal)
+      .finally(() => active.delete(thread.id));
+    task.done.catch(error => console.error('PaperMaster follow-up persistence failed:', error.code || error.name));
+    return { thread, done: task.done };
+  }
+
+  async function ask(job, input) {
+    const { thread, done } = start(job, input);
+    const result = done ? await done : thread;
+    const turn = result.turns.find(turn => turn.id === input.turnId);
+    if (turn.status === 'failed') throw new AppError(turn.error, turn.errorStatus, turn.errorCode);
+    return result;
+  }
+
+  async function generate(job, thread, connection, selectedEffort, signal) {
+    const { question, position: pinned } = thread.turns.at(-1);
+    const position = { ...pinned };
+    const save = fields => { thread = updateTurn(thread, fields); return thread; };
     try {
-      const effort = await models.resolveEffort(connection, input.effort);
+      const effort = await models.resolveEffort(connection, selectedEffort);
+      signal.throwIfAborted();
       const ref = job.references[0];
       const material = await loadPaper(library, ref.id, ref.versionId);
       const { repo, files } = await repositoryFiles(library, material.paper, position.repoId || job.repoId);
       if (position.repoId && !repo) throw new AppError('提问位置的仓库提交不存在。', 404);
       const chapter = job.sections.find(item => item.key === position.section);
       const block = repo && repo.id === job.repoId && readingRepositoryBlock(chapter, material.paper, material.version, repo);
-      const step = (block?.walkthrough ?? block?.graph)?.nodes.find(node => node.id === position.repositoryStep);
-      const code = step?.evidence.find(item => item.kind === 'code');
-      const paper = step?.evidence.find(item => item.kind === 'paper');
+      const graph = job.interaction?.components?.[position.component]?.data;
+      const nodes = graph?.nodes ?? (block?.walkthrough ?? block?.graph)?.nodes;
+      const step = nodes?.find(node => node.id === position.repositoryStep);
+      const code = step?.evidence?.find(item => item.kind === 'code');
+      const paper = step?.evidence?.find(item => item.kind === 'paper');
       if (step) {
-        position.repoId = repo.id;
-        position.file = code?.file;
+        if (repo) position.repoId = repo.id;
+        position.file = code?.file || step.code?.file;
         if (paper) position.page = paper.page;
       } else {
         delete position.repositoryStep;
         if (position.file && !files.some(file => file.name === position.file)) delete position.file;
       }
-      const history = prior?.turns.slice(-8).map(({ question, answer, position }) =>
-        ({ question, answer: answer.slice(0, 3200), position })) || [];
+      signal.throwIfAborted();
+      thread = { ...thread, origin: position };
+      save({ position });
+      const history = thread.turns.slice(0, -1).slice(-8).map(({ question, answer, position }) =>
+        ({ question, answer: answer.slice(0, 3200), position }));
       const pages = relevantPages(material.pages, question + ' ' + position.text + ' ' + chapter.title);
       if (position.page && material.pages[position.page - 1] && !pages.some(page => page.page === position.page)) {
         pages.unshift({ page: position.page, text: material.pages[position.page - 1].slice(0, 4500) });
@@ -58,39 +112,68 @@ export function followupService(library, models) {
         else selectedFiles.unshift({ name: code.file, lines });
       }
       const generationLanguage = readLanguage(library).effective;
+      const onDelta = observeRenderableMarkdown(answer => {
+        signal.throwIfAborted();
+        if (answer && thread.turns.at(-1).answer !== answer) save({ answer });
+      }, 'answer');
       const result = await models.generate(connection, [
         ...followupInstructions(generationLanguage),
         JSON.stringify({ question, position, chapter: chapter.markdown.slice(0, 6000), history, pages,
           ...(step && { readingStep: { title: step.title, operation: step.operation, evidence: step.evidence } }),
           ...(repo && { commit: repo.commit, code: selectedFiles.map(file => ({ name: file.name, lines: numberedExcerpt(file) })) }) }),
-      ].join('\n\n'), { signal, effort, maxTokens: 2600 });
+      ].join('\n\n'), { signal, effort, onDelta, maxTokens: 2600 });
       signal?.throwIfAborted();
       const value = modelObject(result.text);
       if (typeof value.answer !== 'string' || !value.answer.trim() || value.answer.length > 28_000) {
         throw new AppError('模型没有返回可保存的回答。', 502, 'invalid_model_output');
       }
+      const answer = renderableStreamMarkdown(value.answer, { complete: true });
+      if (!answer) throw new AppError('模型没有返回可保存的回答。', 502, 'invalid_model_output');
       const evidence = validateEvidence(value.evidence, { material, pages, repo, files: selectedFiles });
-      const turn = { id: input.turnId, question, position, answer: value.answer.trim(), evidence,
-        model: result.model, connectionId: connection.id, effort: result.effort, effectiveEffort: result.effectiveEffort };
-      return library.put('followups', { id: input.threadId, jobId: job.id, origin: prior?.origin || position,
-        turns: [...(prior?.turns || []), turn], updated: new Date().toISOString() });
-    } finally {
-      active.delete(input.threadId);
+      return save({ answer, evidence, status: 'completed', model: result.model,
+        effort: result.effort, effectiveEffort: result.effectiveEffort });
+    } catch (error) {
+      if (signal.aborted) return save({ status: signal.reason === 'stop' ? 'cancelled' : 'interrupted' });
+      return save({ status: 'failed', error: error instanceof AppError ? error.message : '追问未能完成，请重试。',
+        errorStatus: error instanceof AppError ? error.status : 502, errorCode: error.code || 'failed' });
     }
+  }
+
+  function get(jobId, threadId) {
+    const thread = uuid.test(threadId) && library.get('followups', threadId);
+    if (!thread || thread.jobId !== jobId) throw new AppError('找不到这段阅读追问。', 404);
+    return thread;
+  }
+
+  async function stop(jobId, threadId, { turnId, attempt }) {
+    const thread = get(jobId, threadId);
+    const turn = thread.turns.at(-1);
+    const run = active.get(threadId);
+    if (!run || turn.id !== turnId || turn.attempt !== attempt) return thread;
+    run.controller.abort('stop');
+    return run.done;
+  }
+
+  async function close() {
+    const runs = [...active.values()];
+    for (const run of runs) run.controller.abort('shutdown');
+    await Promise.all(runs.map(run => run.done));
   }
 
   function note(job, threadId, input) {
     const thread = uuid.test(threadId) && library.get('followups', threadId);
     const turn = thread?.jobId === job.id && thread.turns.find(item => item.id === input.turnId);
-    if (!turn) throw new AppError('追问回答不存在。', 404);
-    const text = requiredText(input.text, '要保存的内容', 12_000);
+    if (!turn || (turn.status && turn.status !== 'completed')) throw new AppError('追问回答不存在。', 404);
+    const text = requiredText(input.text, '要保存的内容', 28_000);
     const observation = input.observation ? requiredText(input.observation, '读者补充', 6000) : '';
     if (input.kind && !['observation', 'idea'].includes(input.kind)) throw new AppError('读者补充类型无效。');
     const indices = Array.isArray(input.evidence) ? [...new Set(input.evidence)] : turn.evidence.map((_, index) => index);
     if (indices.some(index => !Number.isInteger(index) || !turn.evidence[index])) throw new AppError('所选证据无效。');
     const evidence = indices.map(index => turn.evidence[index]);
-    const query = new URLSearchParams({ paper: job.references[0].id, job: job.id, chapter: turn.position.section, thread: thread.id });
+    const query = new URLSearchParams({ paper: job.references[0].id, job: job.id, chapter: turn.position.section, thread: thread.id, turn: turn.id });
+    if (turn.position.component) query.set('component', turn.position.component);
     if (turn.position.repositoryStep) query.set('step', turn.position.repositoryStep);
+    if (turn.position.at !== undefined) query.set('at', turn.position.at);
     const position = '[提问位置 · ' + markdownText(turn.position.title) + '](/?' + query + ')';
     const quotation = turn.position.text ? '\n\n> ' + markdownText(turn.position.text).replace(/\r?\n/g, '\n> ') : '';
     return ['### 阅读追问', position + quotation, text, evidence.length
@@ -98,13 +181,12 @@ export function followupService(library, models) {
     ...(observation ? [(input.kind === 'idea' ? '**迁移设想**' : '**读者观察**') + '\n\n' + observation] : [])].join('\n\n');
   }
   function remove(jobId, threadId) {
-    const thread = uuid.test(threadId) && library.get('followups', threadId);
-    if (!thread || thread.jobId !== jobId) throw new AppError('找不到这段阅读追问。', 404);
+    get(jobId, threadId);
     if (active.has(threadId)) throw new AppError('请等待当前追问结束再删除。', 409);
     library.remove('followups', threadId);
     return { id: threadId };
   }
-  return { list, ask, note, remove };
+  return { list, start, ask, stop, close, note, remove };
 }
 
 function followupInstructions(language) {
@@ -127,6 +209,7 @@ function readingPosition(job, position) {
   return { section: chapter.key, title: chapter.title,
     text: typeof position.text === 'string' ? position.text.trim().slice(0, 3500) : '',
     ...(component && { component: position.component }), ...(Number.isInteger(page) && { page }),
+    ...(Number.isSafeInteger(position.at) && position.at >= 0 && { at: position.at }),
     ...(typeof position.repoId === 'string' && uuid.test(position.repoId) && { repoId: position.repoId }),
     ...(typeof position.file === 'string' && { file: position.file.slice(0, 300) }),
     ...(typeof position.repositoryStep === 'string' && { repositoryStep: position.repositoryStep.slice(0, 80) }) };
