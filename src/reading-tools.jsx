@@ -1,3 +1,4 @@
+import { EvidenceCard } from './evidence-card.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
 import { Markdown } from './markdown.jsx';
@@ -220,8 +221,7 @@ function Turn({ turn, busy, canRetry, onStop, onRetry, onContinue, onDraft }) {
     {turn.model && <p className="muted">{turn.position.title} · {turn.model}</p>}
     {turn.answer && <div ref={answer}><Markdown>{turn.answer}</Markdown></div>}
     {complete ? <>
-      <EvidenceLinks items={turn.evidence}/>
-      {!turn.evidence.length && <p className="muted">{t('originalEvidencePending')}</p>}
+      <EvidenceCard><EvidenceLinks items={turn.evidence}/></EvidenceCard>
       <EffortInfo entry={turn} localize/>
       <div className="actions">
         <button type="button" onMouseDown={event => event.preventDefault()} onClick={() => onDraft(answer.current)}>{t('excerptToNote')}</button>

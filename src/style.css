@@ -504,3 +504,13 @@ fieldset legend { color: var(--muted); }
     display: block; position: fixed; inset: 0; z-index: 35; padding: 0; border: 0; background: #342f2140;
   }
 }
+
+.pdf-evidence-page { max-width: 48rem; margin: 2rem auto; padding-inline: 1rem; }
+html:has(.evidence-dialog[open]) { overflow: hidden; }
+.evidence-trigger { justify-self: start; margin-block: .35rem; color: var(--muted); background: transparent; }
+.evidence-dialog { width: min(38rem, 90vw); max-height: 78vh; overflow: auto; padding: 1.25rem; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+.evidence-dialog::backdrop { background: rgb(24 24 20 / .35); }
+.evidence-dialog header { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+.evidence-dialog h3 { margin: 0; }
+.evidence-dialog li { margin-block: .55rem; }
+.evidence-dialog blockquote { margin: .35rem 0; }

@@ -1,3 +1,4 @@
+import { EvidenceCard, EvidenceLinks } from './evidence-card.jsx';
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { ArrowRight, ArrowUp, BookOpen, Check, ChevronDown, RotateCw, SlidersHorizontal, Square } from 'lucide-react';
 import { useLocale } from './locale.jsx';
@@ -30,7 +31,7 @@ function TutorMessage({ children }) {
   </div>;
 }
 
-function QuestionMessage({ target, depth = 0 }) {
+function QuestionMessage({ target, depth = 0, evidence = target.evidence }) {
   const { t, language } = useLocale();
   const other = language === 'zh' ? 'en' : 'zh';
   return <TutorMessage>
@@ -42,6 +43,7 @@ function QuestionMessage({ target, depth = 0 }) {
       <div lang={other}><Markdown>{target.prompt[other]}</Markdown></div>
       <p><strong>{t('guided.passCriteria')}</strong> · {target.rubric}</p>
     </details>
+    <EvidenceCard><EvidenceLinks items={evidence}/></EvidenceCard>
   </TutorMessage>;
 }
 
@@ -56,6 +58,7 @@ function Assessment({ item, attemptTarget, questions }) {
       understanding[field]?.length > 0 && <div key={field}>
         <p>{t(label)}</p><ul>{understanding[field].map((text, index) => <li key={index}>{field === 'excerpts' ? <q>{text}</q> : text}</li>)}</ul>
       </div>)}
+    <EvidenceCard><EvidenceLinks items={item.evidence}/></EvidenceCard>
     {english && <p><strong>{t('guided.english.' + english.status)}</strong> · {english.feedback}
       {english.excerpt && <> · <q>{english.excerpt}</q></>}</p>}
   </div>;
@@ -198,7 +201,7 @@ export function GuidedConversation({ job, library, busy, command, onReport }) {
   const target = repair || question;
   const attempts = state?.attempts ?? [];
   const latest = target && attempts.findLast(item => item.targetId === target.id);
-  const questions = new Map(plan.modules.flatMap(item => item.questions.map(q => [q.id, q])));
+  const questions = new Map(plan.modules.flatMap(item => item.questions.map(q => [q.id, { ...q, evidence: item.evidence }])));
   const record = question && state?.questions?.[question.id];
   const credits = new Set(repair ? [] : [record?.understoodAttemptId, record?.englishAttemptId, record?.verifiedAttemptId].filter(Boolean));
   const history = target ? attempts.filter(item => item.targetId === target.id || credits.has(item.id)) : [];
@@ -246,7 +249,7 @@ export function GuidedConversation({ job, library, busy, command, onReport }) {
     <div ref={scroll} className="guided-chat-scroll" role="region" tabIndex={0} aria-label={t('mode.guided')}
       onScroll={event => { const node = event.currentTarget; atBottom.current = node.scrollHeight - node.clientHeight - node.scrollTop < 32; }}>
       <ConversationHistory key={target.id} attempts={earlier} {...{ questions, steps }}/>
-      <QuestionMessage target={target} depth={repair ? state.repairStack.length : 0}/>
+      <QuestionMessage key={target.id} target={target} evidence={repair ? repair.evidence : module.evidence} depth={repair ? state.repairStack.length : 0}/>
       {!repair && totals.englishPending.includes(question.id) && <p className="guided-chat-verdict" role="status">{t('guided.englishPending')}</p>}
       {history.map(attempt => <Exchange key={attempt.id} attempt={attempt} questions={questions}
         creditedQuestionId={attempt.targetId === target.id ? undefined : question.id}/>)}
