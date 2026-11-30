@@ -3,7 +3,7 @@ import { loadPaper } from './import.js';
 import { evidenceMarkdown, markdownText, modelObject, numberedExcerpt, relevantPages, uuid, validateEvidence } from './evidence.js';
 import { repositoryFiles } from './repository-reading.js';
 import { readingRepositoryBlock } from './draw2think-reading.js';
-import { observeRenderableMarkdown, renderableStreamMarkdown } from './stream-markdown.js';
+import { readingProse } from './stream-markdown.js';
 import { readLanguage } from './language.js';
 import { choosePrompt } from './prompt-language.js';
 
@@ -112,7 +112,8 @@ export function followupService(library, models) {
         else selectedFiles.unshift({ name: code.file, lines });
       }
       const generationLanguage = readLanguage(library).effective;
-      const onDelta = observeRenderableMarkdown(answer => {
+      const prose = readingProse({ language: generationLanguage });
+      const onDelta = prose.observe(answer => {
         signal.throwIfAborted();
         if (answer && thread.turns.at(-1).answer !== answer) save({ answer });
       }, 'answer');
@@ -127,7 +128,7 @@ export function followupService(library, models) {
       if (typeof value.answer !== 'string' || !value.answer.trim() || value.answer.length > 28_000) {
         throw new AppError('模型没有返回可保存的回答。', 502, 'invalid_model_output');
       }
-      const answer = renderableStreamMarkdown(value.answer, { complete: true });
+      const answer = prose.finish(value.answer);
       if (!answer) throw new AppError('模型没有返回可保存的回答。', 502, 'invalid_model_output');
       const evidence = validateEvidence(value.evidence, { material, pages, repo, files: selectedFiles });
       return save({ answer, evidence, status: 'completed', model: result.model,

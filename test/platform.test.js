@@ -1904,8 +1904,15 @@ test('skim reveals a resumable draft before model completion and replaces it in 
 
   await resume();
   const fourth = await nextStream(3);
-  delta(fourth, '{"markdown":"Final chapter costs $50.\\n\\nOne copy.\\n\\n| Incomplete | Table |","summary":"Final summary"}');
-  await snapshot(job => job.draft?.markdown.endsWith('One copy.'));
+  const opening = 'Final chapter costs $50.\n\n实验成本为 ';
+  const finalMarkdown = opening + '$50。\n\n用 $\\badReadingCommand{x}$ 评分，分数越大排名越高。\n\nOne copy.';
+  const modelJson = JSON.stringify({ markdown: finalMarkdown + '\n\n| Incomplete | Table |', summary: 'Final summary' });
+  const amountStart = modelJson.indexOf('$50。');
+  delta(fourth, modelJson.slice(0, amountStart));
+  await snapshot(job => job.draft?.markdown === opening);
+  delta(fourth, modelJson.slice(amountStart));
+  const validated = opening + '$50。\n\n用 〔公式未能显示〕 评分，分数越大排名越高。\n\nOne copy.';
+  await snapshot(job => job.draft?.markdown === validated);
   fourth.send({ type: 'response.completed' });
   fourth.end();
   const result = await snapshot(job => job.status === 'completed');
@@ -1914,7 +1921,7 @@ test('skim reveals a resumable draft before model completion and replaces it in 
   assert.equal(result.completedSteps, 2);
   assert.deepEqual(result.interaction.components.graph, graph);
   assert.deepEqual(result.sections.map(({ key, markdown }) => ({ key, markdown })),
-    [{ key: 'skim', markdown: 'Final chapter costs $50.\n\nOne copy.' }]);
+    [{ key: 'skim', markdown: validated }]);
   assert.equal(streams.length, 4);
   assert.equal(graphCalls, 1);
 });
@@ -2786,9 +2793,13 @@ test('guided reading streams a pinned overview and preserves exercises, progress
   assert.equal(mastered.guidedProgress.verified, 5);
   assert.equal(mastered.guidedProgress.deferred, 0);
   assert.equal(mastered.guidedProgress.masteredModuleIds.length, 4);
-  assert.equal(mastered.guidedReport.masteredAll, true);
-  assert.notEqual(mastered.guidedReport.id, earlyReport.id);
-  assert.match(mastered.guidedReport.markdown, /已掌握本次学习范围/);
+  assert.deepEqual(mastered.guidedReport, earlyReport);
+  assert.ok(mastered.guidedReportDifference);
+  const refreshed = await action(mastered, 'finish');
+  assert.equal(refreshed.guidedReportDifference, null);
+  assert.equal(refreshed.guidedReport.masteredAll, true);
+  assert.notEqual(refreshed.guidedReport.id, earlyReport.id);
+  assert.match(refreshed.guidedReport.markdown, /已掌握本次学习范围/);
   await call(reportPath + '/note', { json: selectedPassage, expected: 409 });
 
   additionFor = ({ reason, missing }) => {
@@ -2809,7 +2820,8 @@ test('guided reading streams a pinned overview and preserves exercises, progress
   const remastered = await evaluated();
   assert.equal(remastered.guidedProgress.masteredAll, true);
   assert.equal(remastered.guidedProgress.verified, 6);
-  assert.notEqual(remastered.guidedReport.id, mastered.guidedReport.id);
+  assert.deepEqual(remastered.guidedReport, refreshed.guidedReport);
+  assert.ok(remastered.guidedReportDifference);
 });
 
 test('related papers update only eligible version pairs and preserve valid historical evidence through a local retry', async t => {

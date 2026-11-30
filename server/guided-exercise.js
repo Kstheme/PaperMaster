@@ -2,11 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { AppError, requiredText } from './errors.js';
 import { modelObject } from './evidence.js';
 import { guidedAdditionPrompt, guidedMaterial, guidedReferences, parseGuidedAddition } from './guided-reading.js';
-import { createGuidedReport, guidedProgress, nextGuidedPosition, questionPosition, questionVerified } from './guided-progress.js';
+import { createGuidedReport, guidedAnswerText, guidedProgress, guidedTurn, maxRepairDepth, questionPosition } from './guided-progress.js';
 import { loadPaper } from './import.js';
-import { observeRenderableMarkdown, renderableStreamMarkdown } from './stream-markdown.js';
+import { readingProse } from './stream-markdown.js';
 
-const maxRepairDepth = 2;
 const active = attempt => attempt?.status === 'running';
 const retryable = attempt => ['failed', 'cancelled', 'interrupted'].includes(attempt?.status);
 const empty = () => ({ attempts: [], questions: {}, repairStack: [] });
@@ -43,27 +42,9 @@ function hasEnglishPassage(excerpt) {
   return latin > letters - latin;
 }
 
-function markdown(value) {
-  const rendered = renderableStreamMarkdown(modelText(value, 8000), { complete: true });
-  if (!rendered) invalid();
-  return rendered;
-}
-
 const coreQuestions = plan => plan.modules.flatMap(module => module.questions.map(question => ({
   ...question, moduleId: module.id, evidence: module.evidence, modulePassCriteria: module.passCriteria,
 })));
-
-function readerAnswer(attempt, attempts) {
-  const fragments = [attempt.answer];
-  let parentId = attempt.supplementsAttemptId;
-  for (let i = attempts.length - 1; parentId && i >= 0; i--) {
-    const parent = attempts[i];
-    if (parent.id !== parentId) continue;
-    fragments.push(parent.answer);
-    parentId = parent.supplementsAttemptId;
-  }
-  return fragments.reverse().join('\n\n');
-}
 
 function attemptPrompt(job, attempt, targets, source, answer) {
   const { targetId, depth } = attempt;
@@ -108,7 +89,12 @@ function parseAssessment(raw, target, answer, material, source) {
   };
 }
 
-function parseResult(response, attempt, targets, material, source, answer) {
+function parseResult(response, attempt, targets, material, source, answer, prose) {
+  function markdown(value) {
+    const rendered = prose.finish(modelText(value, 8000));
+    if (!rendered) invalid();
+    return rendered;
+  }
   const value = modelObject(response);
   const { assessments } = value;
   if (!Array.isArray(assessments) || assessments.length < 1 || assessments.length > targets.length) invalid();
@@ -147,9 +133,9 @@ export function createGuidedExercise({ library, models, get, update }) {
   const deliveries = new Set();
   let closing = false;
 
-  function replaceAttempt(job, state, attempt, patch = {}) {
+  function replaceAttempt(job, state, attempt) {
     const attempts = state.attempts.map(item => item.id === attempt.id ? attempt : item);
-    return update(job, { guidedExercise: { ...state, attempts, ...patch } });
+    return update(job, { guidedExercise: { ...state, attempts } });
   }
 
   for (const job of library.all('jobs')) {
@@ -172,38 +158,26 @@ export function createGuidedExercise({ library, models, get, update }) {
       const connection = library.get('connections', attempt.connectionId);
       const material = await loadPaper(library, job.references[0].id, job.references[0].versionId);
       const source = guidedMaterial(material);
+      const progress = guidedProgress(job.guidedPlan, job.guidedExercise);
       const targets = attempt.depth ? [job.guidedExercise.repairStack.at(-1)] : coreQuestions(job.guidedPlan)
-        .filter(question => question.id === attempt.targetId || !questionVerified(question, job.guidedExercise.questions[question.id]))
-        .map(question => ({ ...question, understood: Boolean(job.guidedExercise.questions[question.id]?.understoodAttemptId),
-          englishPassed: Boolean(job.guidedExercise.questions[question.id]?.englishAttemptId) }));
-      const answer = readerAnswer(attempt, job.guidedExercise.attempts);
+        .filter(question => question.id === attempt.targetId || progress.statuses[question.id] !== 'verified')
+        .map(question => ({ ...question, understood: Boolean(progress.questions[question.id]?.understoodAttemptId),
+          englishPassed: Boolean(progress.questions[question.id]?.englishAttemptId) }));
+      const answer = guidedAnswerText(attempt, job.guidedExercise.attempts);
       const prompt = attemptPrompt(job, attempt, targets, source, answer);
+      const prose = readingProse({ language: job.generationLanguage });
       signal.throwIfAborted();
       const response = await models.generate({ ...connection, ...(connection.provider === 'codex' && { model: attempt.codexModel }),
         effort: attempt.effort }, prompt, { signal, maxTokens: 6500,
-        onDelta: observeRenderableMarkdown(draft => {
+        onDelta: prose.observe(draft => {
           const { jobNow, state, saved } = current();
           if (draft && draft !== saved.draft) replaceAttempt(jobNow, state, { ...saved, draft });
         }),
       });
-      const result = parseResult(response.text, attempt, targets, material, source, answer);
+      const result = parseResult(response.text, attempt, targets, material, source, answer, prose);
       const { jobNow, state, saved } = current();
-      const questions = { ...state.questions };
-      if (!attempt.depth) {
-        for (const assessment of result.assessments) {
-          const progress = { ...questions[assessment.targetId] };
-          if (assessment.understanding.status === 'passed') progress.understoodAttemptId ??= attempt.id;
-          if (assessment.english?.status === 'passed') progress.englishAttemptId ??= attempt.id;
-          if (questionVerified(targets.find(item => item.id === assessment.targetId), progress)) {
-            progress.verifiedAttemptId = attempt.id;
-            delete progress.deferredAt;
-          }
-          progress.latestAssessmentAttemptId = attempt.id;
-          questions[assessment.targetId] = progress;
-        }
-      }
       replaceAttempt(jobNow, state, { ...saved, status: 'completed', draft: undefined, result,
-        model: response.model, effort: response.effort, effectiveEffort: response.effectiveEffort }, { questions });
+        model: response.model, effort: response.effort, effectiveEffort: response.effectiveEffort });
     } catch (error) {
       if (signal.aborted) return;
       const { jobNow, state, saved } = current();
@@ -226,17 +200,22 @@ export function createGuidedExercise({ library, models, get, update }) {
   async function action(id, input) {
     const job = readyJob(id);
     const state = job.guidedExercise ?? empty();
-    const { attempts, questions, repairStack } = state;
+    const { attempts, repairStack } = state;
+    const progress = guidedProgress(job.guidedPlan, state);
+    const { questions } = progress;
+    const turn = guidedTurn(job);
     const command = input.action;
-    if (command === 'finish' || command === 'reopen') {
+    if (command === 'finish' || command === 'reopen' || command === 'resume') {
       if (active(attempts.at(-1))) conflict();
       if (command === 'finish') {
-        const progress = guidedProgress(job.guidedPlan, state);
-        return progress.masteredAll && job.guidedReport?.masteredAll ? job
-          : update(job, { guidedReport: createGuidedReport(job, progress) });
+        return update(job, { guidedReport: createGuidedReport(job, progress) });
+      }
+      if (command === 'resume') {
+        if (turn.position || !progress.nextPosition) conflict();
+        return update(job, { guidedPosition: progress.nextPosition, guidedExercise: { ...state, repairStack: [] } });
       }
       const question = coreQuestions(job.guidedPlan).find(item => item.id === input.questionId);
-      if (!question || !questions[question.id]?.deferredAt || questionVerified(question, questions[question.id])) conflict();
+      if (!question || progress.statuses[question.id] !== 'deferred') conflict();
       const reopened = { ...questions[question.id] };
       delete reopened.deferredAt;
       return update(job, {
@@ -244,12 +223,11 @@ export function createGuidedExercise({ library, models, get, update }) {
         guidedExercise: { ...state, repairStack: [], questions: { ...questions, [question.id]: reopened } },
       });
     }
-    const coreId = job.guidedPosition?.questionId;
-    const core = coreQuestions(job.guidedPlan).find(question => question.id === coreId);
-    const verified = core && questionVerified(core, questions[coreId]);
-    const targetId = repairStack.at(-1)?.id ?? coreId;
+    const coreId = turn.position?.questionId;
+    const verified = progress.statuses[coreId] === 'verified';
+    const { targetId } = turn;
     const latest = attempts.findLast(item => item.targetId === targetId);
-    if (!targetId || targetId !== input.targetId || (latest?.id ?? null) !== input.afterAttemptId) conflict();
+    if (!targetId || targetId !== input.targetId || turn.afterAttemptId !== input.afterAttemptId) conflict();
     if (command === 'stop') {
       if (!active(latest)) conflict();
       const saved = replaceAttempt(job, state, { ...latest, status: 'cancelled' });
@@ -260,13 +238,11 @@ export function createGuidedExercise({ library, models, get, update }) {
     if (command === 'submit' || command === 'retry') {
       if (verified && !repairStack.length) conflict();
       if (command === 'retry' && !retryable(latest)) conflict();
-      if (latest?.result?.example || latest?.result?.assessments.some(item => item.targetId === targetId && item.passed)) conflict();
+      if (repairStack.length && (latest?.result?.example || latest?.result?.assessments.some(item => item.targetId === targetId && item.passed))) conflict();
       const answer = command === 'retry' ? latest.answer : requiredText(input.answer, '回答', 6000);
       let supplementsAttemptId = command === 'retry' ? latest.supplementsAttemptId : undefined;
       if (command === 'submit' && input.supplement) {
-        const partial = latest?.result?.assessments.find(item => item.targetId === targetId)?.understanding.status === 'partial';
-        if (!partial || latest.id === questions[coreId]?.independentAfterAttemptId ||
-            (!repairStack.length && attempts.at(-1)?.depth > 0 && attempts.at(-1).questionId === coreId)) conflict();
+        if (!turn.canSupplement) conflict();
         supplementsAttemptId = latest.id;
       }
       const connectionId = input.connectionId ?? (command === 'retry' ? latest.connectionId : job.connectionId);
@@ -293,25 +269,23 @@ export function createGuidedExercise({ library, models, get, update }) {
     }
     if (command === 'repair') {
       const repair = latest?.result?.repair;
-      if (!repair || repairStack.length >= maxRepairDepth || attempts.some(item => item.targetId === repair.id)) conflict();
+      if (!turn.canRepair || (verified && !repairStack.length)) conflict();
       return update(job, { guidedExercise: { ...state, repairStack: [...repairStack, repair] } });
     }
     if (command === 'return') {
       if (!repairStack.length) conflict();
       const original = attempts.findLast(item => item.targetId === coreId);
-      return update(job, { guidedExercise: { ...state, repairStack: [], questions: {
-        ...questions, [coreId]: { ...questions[coreId], independentAfterAttemptId: original.id },
-      } } });
+      const returned = { ...questions };
+      if (original) returned[coreId] = { ...questions[coreId], independentAfterAttemptId: original.id };
+      return update(job, { guidedExercise: { ...state, repairStack: [], questions: returned } });
     }
     if (command === 'defer' || command === 'continue') {
       if (verified !== (command === 'continue') || (verified && repairStack.length)) conflict();
       const nextQuestions = verified ? questions : {
         ...questions, [coreId]: { ...questions[coreId], deferredAt: new Date().toISOString() },
       };
-      return update(job, {
-        guidedPosition: nextGuidedPosition(job.guidedPlan, nextQuestions),
-        guidedExercise: { ...state, questions: nextQuestions, repairStack: [] },
-      });
+      const guidedExercise = { ...state, questions: nextQuestions, repairStack: [] };
+      return update(job, { guidedExercise, guidedPosition: guidedProgress(job.guidedPlan, guidedExercise).nextPosition });
     }
     throw new AppError('请选择有效的练习操作。');
   }
@@ -320,6 +294,7 @@ export function createGuidedExercise({ library, models, get, update }) {
     const job = readyJob(id);
     const plan = job.guidedPlan;
     const state = job.guidedExercise ?? empty();
+    const progress = guidedProgress(plan, state);
     const latest = state.attempts.at(-1);
     const reason = input.reason;
     if (active(latest)) conflict();
@@ -338,7 +313,7 @@ export function createGuidedExercise({ library, models, get, update }) {
     if (input.operation === 'remove') {
       removed = plan.modules.find(module => module.id === input.moduleId);
       if (reason !== 'reader' || !removed || removed.questions.some(({ id }) =>
-        state.questions[id] || state.attempts.some(attempt => attempt.questionId === id))) {
+        progress.questions[id] || state.attempts.some(attempt => attempt.questionId === id))) {
         throw new AppError('只能根据明确请求移除尚未开始的模块。', 409, 'guided_route_conflict');
       }
     } else if (input.operation === 'add') {
@@ -371,7 +346,7 @@ export function createGuidedExercise({ library, models, get, update }) {
         previousTotal: total(plan.modules), total: total(modules),
       };
       const position = current.guidedPosition;
-      const next = position && position.moduleId !== removed?.id ? position : nextGuidedPosition(guidedPlan, state.questions);
+      const next = position && position.moduleId !== removed?.id ? position : guidedProgress(guidedPlan, state).nextPosition;
       return update(current, {
         guidedPlan, guidedRouteChanges: [...(current.guidedRouteChanges ?? []), change],
         guidedPosition: prerequisite ? questionPosition(added.id, added.questions[0].id) : next,

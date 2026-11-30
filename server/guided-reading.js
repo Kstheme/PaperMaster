@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { AppError } from './errors.js';
 import { modelObject, paperIdentity, validateEvidence } from './evidence.js';
-import { observeRenderableMarkdown, renderableStreamMarkdown } from './stream-markdown.js';
+import { readingProse } from './stream-markdown.js';
 
 const overviewTopics = {
   problem: ['研究问题', 'Research problem'],
@@ -82,36 +82,41 @@ function overviewMarkdown(values, language, complete = false) {
   }).join('\n\n');
 }
 
-export function observeGuidedOverview(language, onDraft) {
-  const values = {};
-  const observers = Object.keys(overviewTopics).map(key =>
-    observeRenderableMarkdown(value => { values[key] = value; }, key, { earlyProse: true }));
-  let previous;
-  return delta => {
-    for (const observe of observers) observe(delta);
-    const markdown = overviewMarkdown(values, language);
-    if (!markdown || markdown === previous) return;
-    previous = markdown;
-    onDraft(markdown);
-  };
-}
+export function guidedOverview(language) {
+  const prose = readingProse({ language, earlyProse: true });
 
-export function parseGuidedOverview(response, material, source, language, stage) {
-  const value = modelObject(response);
-  const topics = Object.keys(overviewTopics).map(topic => {
-    const raw = value.references?.[topic];
-    if (value[topic] !== null) {
-      const prose = renderableStreamMarkdown(text(value[topic], 1800), { complete: true });
-      if (!prose) invalid();
-      return { topic, prose, evidence: guidedReferences(raw, material, source) };
-    }
-    if (!Array.isArray(raw) || raw.length) invalid();
-    return { topic, prose: null, evidence: [] };
-  });
-  const evidence = topics.flatMap(item => item.evidence);
-  const unique = new Map(evidence.map(item => [JSON.stringify(item), item]));
-  return { ...stage, markdown: overviewMarkdown(Object.fromEntries(topics.map(item => [item.topic, item.prose])), language, true),
-    evidence: [...unique.values()] };
+  function observe(onDraft) {
+    const values = {};
+    const fields = Object.keys(overviewTopics).map(key =>
+      prose.observe(value => { values[key] = value; }, key));
+    let previous;
+    return delta => {
+      for (const field of fields) field(delta);
+      const markdown = overviewMarkdown(values, language);
+      if (!markdown || markdown === previous) return;
+      previous = markdown;
+      onDraft(markdown);
+    };
+  }
+
+  function parse(response, material, source, stage) {
+    const value = modelObject(response);
+    const topics = Object.keys(overviewTopics).map(topic => {
+      const raw = value.references?.[topic];
+      if (value[topic] !== null) {
+        const markdown = prose.finish(text(value[topic], 1800));
+        if (!markdown) invalid();
+        return { topic, markdown, evidence: guidedReferences(raw, material, source) };
+      }
+      if (!Array.isArray(raw) || raw.length) invalid();
+      return { topic, markdown: null, evidence: [] };
+    });
+    const evidence = topics.flatMap(item => item.evidence);
+    const unique = new Map(evidence.map(item => [JSON.stringify(item), item]));
+    return { ...stage, markdown: overviewMarkdown(Object.fromEntries(topics.map(item => [item.topic, item.markdown])), language, true),
+      evidence: [...unique.values()] };
+  }
+  return { observe, parse };
 }
 
 function parseModule(module, material, source, topics) {

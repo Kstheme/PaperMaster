@@ -10,10 +10,11 @@ import { generateRepositoryChapters, repositoryChapters, repositoryContext, repo
 import { readingRepositoryBlock } from './draw2think-reading.js';
 import { readLanguage } from './language.js';
 import { choosePrompt } from './prompt-language.js';
-import { observeRenderableMarkdown, renderableStreamMarkdown } from './stream-markdown.js';
-import { guidedMaterial, guidedPrompt, guidedStages, observeGuidedOverview, parseGuidedOverview, parseGuidedPlan } from './guided-reading.js';
+import { readingProse } from './stream-markdown.js';
+import { readingCompletionTime } from './reading-history.js';
+import { guidedMaterial, guidedOverview, guidedPrompt, guidedStages, parseGuidedPlan } from './guided-reading.js';
 import { createGuidedExercise } from './guided-exercise.js';
-import { createGuidedReport, guidedProgress, nextGuidedPosition } from './guided-progress.js';
+import { createGuidedReport, guidedProgress, guidedReportDifference, guidedTurn } from './guided-progress.js';
 
 const legacyDeep = [
   ['overview', '问题和方法全貌', '说明研究问题、约束和核心贡献，给出完整方法的输入、步骤和输出。'],
@@ -92,7 +93,7 @@ export function createReadingService(library, models, onDeepReadCompleted) {
   }
   const guidedExercise = createGuidedExercise({ library, models, get, update });
   for (const job of library.all('jobs')) {
-    if (!job.guidedPlan || !job.guidedExercise || job.guidedReport?.masteredAll) continue;
+    if (!job.guidedPlan || !job.guidedExercise || job.guidedReport) continue;
     const progress = guidedProgress(job.guidedPlan, job.guidedExercise);
     if (progress.masteredAll) update(job, { guidedReport: createGuidedReport(job, progress) });
   }
@@ -105,15 +106,12 @@ export function createReadingService(library, models, onDeepReadCompleted) {
 
   function update(job, fields) {
     const updated = date();
-    const completedAt = job.completedAt ?? (job.status === 'completed' ? job.updated :
-      fields.status === 'completed' ? updated : undefined);
+    const completedAt = readingCompletionTime(job) ?? (fields.status === 'completed' ? updated : undefined);
     const next = { ...job, ...fields, completedAt, updated };
     if (next.guidedPlan && (fields.guidedPlan || fields.guidedExercise?.attempts.at(-1)?.status === 'completed')) {
       const progress = guidedProgress(next.guidedPlan, next.guidedExercise);
-      if (progress.masteredAll && (!job.guidedReport?.masteredAll || fields.guidedPlan ||
-        !guidedProgress(job.guidedPlan, job.guidedExercise).masteredAll)) {
-        next.guidedReport = createGuidedReport(next, progress);
-      }
+      if (next.guidedExercise) next.guidedExercise = { ...next.guidedExercise, questions: progress.questions };
+      if (progress.masteredAll && !next.guidedReport) next.guidedReport = createGuidedReport(next, progress);
     }
     return library.put('jobs', next);
   }
@@ -125,9 +123,18 @@ export function createReadingService(library, models, onDeepReadCompleted) {
     const paper = job.integratedRepo && library.get('papers', job.references[0].id);
     const version = paper?.versions.find(item => item.id === job.references[0].versionId);
     const repo = paper?.repos.find(item => item.id === job.repoId);
+    let guided;
+    if (job.guidedPlan) {
+      const progress = guidedProgress(job.guidedPlan, job.guidedExercise);
+      const { questions, ...summary } = progress;
+      const turn = guidedTurn(job);
+      guided = { guidedProgress: summary, guidedTurn: turn, guidedPosition: turn.position,
+        guidedReportDifference: guidedReportDifference(job.guidedReport, progress),
+        ...(job.guidedExercise && { guidedExercise: { ...job.guidedExercise, questions } }) };
+    }
     return {
       ...visible,
-      ...(job.guidedPlan && { guidedProgress: guidedProgress(job.guidedPlan, job.guidedExercise) }),
+      ...guided,
       sections: job.sections.filter(item => item.key !== 'questions').map(section => {
         if (!section.repository) return section;
         return { ...section, repository: readingRepositoryBlock(section, paper, version, repo) };
@@ -351,24 +358,23 @@ export function createReadingService(library, models, onDeepReadCompleted) {
           job = update(job, { sections: [...job.sections, ...chapters] });
           continue;
         }
-        const streamed = job.mode === 'deep' || job.mode === 'skim';
+        const prose = (job.mode === 'deep' || job.mode === 'skim')
+          ? readingProse({ language: job.generationLanguage, earlyProse: job.mode === 'skim' }) : null;
         const saveDraft = markdown => {
           signal.throwIfAborted();
           if (!markdown || (job.draft?.key === key && job.draft.markdown === markdown)) return;
           job = update(job, { draft: { key, title, markdown } });
         };
-        const onDelta = streamed ? observeRenderableMarkdown(saveDraft, 'markdown', { earlyProse: job.mode === 'skim' }) : undefined;
         const result = await models.generate(connection, buildPrompt(job, texts, job.integratedRepo ? null : repo, key, title, goal), {
-          signal, onDelta,
+          signal, onDelta: prose?.observe(saveDraft),
           maxTokens: key === 'evidence' ? 4200 : 3400,
         });
         run.controller.signal.throwIfAborted();
         const section = parseSection(result.text, key, title);
-        if (streamed) {
-          const finalize = markdown => renderableStreamMarkdown(markdown, { complete: true });
-          section.markdown = finalize(section.markdown);
-          if (section.summary) section.summary = finalize(section.summary) || undefined;
-          if (section.takeaways) section.takeaways = section.takeaways.map(finalize).filter(Boolean);
+        if (prose) {
+          section.markdown = prose.finish(section.markdown);
+          if (section.summary) section.summary = prose.finish(section.summary) || undefined;
+          if (section.takeaways) section.takeaways = section.takeaways.map(prose.finish).filter(Boolean);
           const cards = figureKeys(job).filter(name => figureChapter(job.mode, name) === key);
           if (!readingFigureParts(section.markdown, cards, false).some(part => part.markdown)) {
             throw new AppError('模型未返回可用内容。可重试当前小节。', 502, 'invalid_model_output');
@@ -405,15 +411,16 @@ export function createReadingService(library, models, onDeepReadCompleted) {
     const prompt = stage => guidedPrompt(stage.key, { source, language, focus: job.focus });
     signal.throwIfAborted();
     if (!job.sections.some(section => section.key === overview.key)) {
+      const overviewText = guidedOverview(language);
       const result = await models.generate(connection, prompt(overview), {
         signal, maxTokens: 3400,
-        onDelta: observeGuidedOverview(language, markdown => {
+        onDelta: overviewText.observe(markdown => {
           signal.throwIfAborted();
           job = update(job, { draft: { ...overview, markdown } });
         }),
       });
       signal.throwIfAborted();
-      const section = parseGuidedOverview(result.text, material, source, language, overview);
+      const section = overviewText.parse(result.text, material, source, overview);
       job = update(job, { draft: undefined, sections: [{ ...section, model: result.model, connectionId: job.connectionId,
         effort: result.effort, effectiveEffort: result.effectiveEffort }] });
     }
@@ -421,7 +428,7 @@ export function createReadingService(library, models, onDeepReadCompleted) {
     signal.throwIfAborted();
     const guidedPlan = { ...parseGuidedPlan(result.text, material, source), model: result.model,
       connectionId: job.connectionId, effort: result.effort, effectiveEffort: result.effectiveEffort };
-    const guidedPosition = nextGuidedPosition(guidedPlan, {});
+    const guidedPosition = guidedProgress(guidedPlan).nextPosition;
     update(job, { status: 'completed', guidedPlan, guidedPosition });
   }
 

@@ -3,42 +3,123 @@ import { AppError } from './errors.js';
 import { evidenceMarkdown, markdownText } from './evidence.js';
 
 export const questionPosition = (moduleId, questionId) => ({ moduleId, questionId });
+export const maxRepairDepth = 2;
 
-export function questionVerified(question, record) {
-  return Boolean(record?.verifiedAttemptId || (record?.understoodAttemptId &&
-    (question.answerLanguage !== 'en' || record.englishAttemptId)));
+// A supplement is graded together with the earlier reader answers it extends.
+export function guidedAnswerText(attempt, attempts) {
+  if (!attempt.supplementsAttemptId) return attempt.answer;
+  const fragments = [attempt.answer];
+  let parentId = attempt.supplementsAttemptId;
+  const index = attempts.findIndex(item => item.id === attempt.id);
+  // Only earlier entries can be parents; a cycle or a missing link cannot
+  // contribute another answer's words when restoring a historical assessment.
+  for (let i = index - 1; parentId && i >= 0; i--) {
+    const parent = attempts[i];
+    if (parent.id !== parentId) continue;
+    if (parent.targetId !== attempt.targetId || parent.questionId !== attempt.questionId ||
+        parent.depth !== attempt.depth || parent.status !== 'completed' || !parent.answer) return attempt.answer;
+    fragments.push(parent.answer);
+    parentId = parent.supplementsAttemptId;
+  }
+  return parentId ? attempt.answer : fragments.reverse().join('\n\n');
 }
 
-export function nextGuidedPosition(plan, questions) {
-  for (const module of plan.modules) {
-    const next = module.questions.find(question => !questionVerified(question, questions[question.id]) && !questions[question.id]?.deferredAt);
-    if (next) return questionPosition(module.id, next.id);
-  }
-  return null;
+export function guidedTurn(job) {
+  const state = job.guidedExercise;
+  const position = job.guidedPosition;
+  const module = job.guidedPlan.modules.find(item => item.id === position?.moduleId);
+  const question = module?.questions.find(item => item.id === position.questionId);
+  const attempts = state?.attempts ?? [];
+  const repairs = question ? state?.repairStack ?? [] : [];
+  const targetId = repairs.at(-1)?.id ?? question?.id;
+  const latest = targetId && attempts.findLast(attempt => attempt.targetId === targetId);
+  const previous = attempts.at(-1);
+  const independent = !repairs.length && latest && (latest.id === state.questions?.[question.id]?.independentAfterAttemptId ||
+    (previous?.depth > 0 && previous.questionId === question.id));
+  const assessment = latest?.result?.assessments?.find(item => item.targetId === targetId);
+  const nextRepair = latest?.result?.repair;
+  return {
+    position: question ? position : null, targetId, afterAttemptId: latest?.id ?? null,
+    canSupplement: assessment?.understanding?.status === 'partial' && !independent,
+    canRepair: Boolean(nextRepair && repairs.length < maxRepairDepth && !attempts.some(item => item.targetId === nextRepair.id)),
+    canAddPrerequisite: repairs.length === maxRepairDepth && previous?.targetId === targetId && Boolean(previous.result?.example),
+  };
 }
 
 function assessmentFor(attempts, id, questionId) {
+  if (!id) return;
   const attempt = attempts.find(item => item.id === id && item.depth === 0 && item.status === 'completed');
-  return attempt?.result?.assessments.find(item => item.targetId === questionId);
+  return attempt?.result?.assessments?.find(item => item.targetId === questionId);
 }
 
 export function guidedProgress(plan, state) {
+  const questions = {};
+  const scope = new Map(plan.modules.flatMap(module => module.questions.map(question => [question.id, question])));
+  for (const id of scope.keys()) {
+    const record = state?.questions?.[id];
+    // These two fields record reader actions. Assessment indexes can always be
+    // reconstructed from the completed, validated attempts in the local library.
+    if (record?.deferredAt) questions[id] = { deferredAt: record.deferredAt };
+    if (record?.independentAfterAttemptId) (questions[id] ??= {}).independentAfterAttemptId = record.independentAfterAttemptId;
+  }
   const attempts = state?.attempts ?? [];
-  const questions = state?.questions ?? {};
-  const statuses = Object.fromEntries(plan.modules.flatMap(module => module.questions.map(({ id, answerLanguage }) => {
-    const progress = questions[id];
-    const verified = assessmentFor(attempts, progress?.verifiedAttemptId, id)?.passed === true ||
-      (assessmentFor(attempts, progress?.understoodAttemptId, id)?.understanding.status === 'passed' &&
-        (answerLanguage !== 'en' || assessmentFor(attempts, progress?.englishAttemptId, id)?.english?.status === 'passed'));
-    return [id, verified ? 'verified' : progress?.deferredAt ? 'deferred' : 'unverified'];
-  })));
+  for (const attempt of attempts) {
+    if (attempt.depth !== 0 || attempt.status !== 'completed' || !attempt.answer) continue;
+    const answer = guidedAnswerText(attempt, attempts);
+    for (const assessment of attempt.result?.assessments ?? []) {
+      const question = scope.get(assessment.targetId);
+      if (!question || !assessment.evidence?.length) continue;
+      const record = questions[question.id] ??= {};
+      record.latestAssessmentAttemptId = attempt.id;
+      const { status, excerpts } = assessment.understanding ?? {};
+      if (status === 'passed' && excerpts?.length && excerpts.every(text => text && answer.includes(text))) {
+        record.understoodAttemptId ??= attempt.id;
+      }
+      const english = assessment.english;
+      if (english?.status === 'passed' && english.excerpt && answer.includes(english.excerpt)) record.englishAttemptId ??= attempt.id;
+      if (record.understoodAttemptId && (question.answerLanguage !== 'en' || record.englishAttemptId)) {
+        record.verifiedAttemptId ??= attempt.id;
+        delete record.deferredAt;
+      }
+    }
+  }
+  const statuses = {};
+  const englishPending = [];
+  let nextPosition = null;
+  for (const module of plan.modules) {
+    for (const question of module.questions) {
+      const record = questions[question.id];
+      statuses[question.id] = record?.verifiedAttemptId ? 'verified' : record?.deferredAt ? 'deferred' : 'unverified';
+      if (statuses[question.id] === 'unverified') nextPosition ??= questionPosition(module.id, question.id);
+      if (question.answerLanguage === 'en' && record?.understoodAttemptId && !record.englishAttemptId) englishPending.push(question.id);
+    }
+  }
   const mastered = plan.modules.filter(module => module.questions.every(({ id }) => statuses[id] === 'verified'));
   const values = Object.values(statuses);
   return {
-    statuses, masteredModuleIds: mastered.map(({ id }) => id), totalModules: plan.modules.length,
+    questions, statuses, englishPending, nextPosition, masteredModuleIds: mastered.map(({ id }) => id), totalModules: plan.modules.length,
     verified: values.filter(status => status === 'verified').length, total: values.length,
     deferred: values.filter(status => status === 'deferred').length,
     masteredAll: mastered.length > 0 && mastered.length === plan.modules.length,
+  };
+}
+
+export function guidedReportDifference(report, progress) {
+  if (!report) return null;
+  const saved = new Map(report.groups.flatMap(group => group.passages.map(passage => [passage.id, { status: group.id, passage }])));
+  const ids = new Set([...saved.keys(), ...Object.keys(progress.statuses)]);
+  const changedQuestionIds = [...ids].filter(id => {
+    const prior = saved.get(id);
+    if (!prior || prior.status !== progress.statuses[id]) return true;
+    if (prior.status === 'verified') return false;
+    const current = progress.questions[id];
+    return Boolean(prior.passage.understoodAttemptId) !== Boolean(current?.understoodAttemptId) ||
+      Boolean(prior.passage.englishAttemptId) !== Boolean(current?.englishAttemptId);
+  });
+  if (!changedQuestionIds.length) return null;
+  return {
+    savedVerified: report.groups.find(group => group.id === 'verified')?.passages.length ?? 0,
+    changedQuestionIds,
   };
 }
 
@@ -76,12 +157,12 @@ export function createGuidedReport(job, progress) {
   const groups = ['verified', 'deferred', 'unverified'].map(status => ({
     id: status, title: labels[status], passages: plan.modules.flatMap(module => module.questions.flatMap(question => {
       if (statuses[question.id] !== status) return [];
-      const record = state?.questions[question.id];
+      const record = progress.questions[question.id];
       const lookup = id => assessmentFor(state?.attempts ?? [], id, question.id);
       const latest = lookup(record?.latestAssessmentAttemptId ?? record?.verifiedAttemptId);
-      const contentAssessment = lookup(record?.understoodAttemptId) ?? latest;
+      const contentAssessment = lookup(record?.understoodAttemptId) ?? (latest?.understanding?.status === 'passed' ? undefined : latest);
       const understanding = contentAssessment?.understanding;
-      const languageAssessment = lookup(record?.englishAttemptId) ?? latest;
+      const languageAssessment = lookup(record?.englishAttemptId) ?? (latest?.english?.status === 'passed' ? undefined : latest);
       const english = languageAssessment?.english;
       const sources = [...(contentAssessment?.evidence ?? module.evidence), ...(english ? languageAssessment.evidence : [])];
       const evidence = [...new Map(sources.map(source => [JSON.stringify(source), source])).values()];
@@ -97,7 +178,7 @@ export function createGuidedReport(job, progress) {
         ...(understanding?.missing.length ? [
           '**' + labels.gaps + '**\n\n' + understanding.missing.map(gap => '- ' + inline(gap)).join('\n'),
         ] : []),
-        ...(english?.status === 'pending' ? [labels.english] : []),
+        ...(english?.status === 'pending' || progress.englishPending.includes(question.id) ? [labels.english] : []),
         ...(english?.status === 'passed' ? ['**' + labels.englishEvidence + '**\n\n> ' + inline(english.excerpt)] : []),
         evidence.map(item => '- ' + evidenceMarkdown(item) + ' · “' + inline(item.quote) + '”').join('\n'),
       ].join('\n\n');

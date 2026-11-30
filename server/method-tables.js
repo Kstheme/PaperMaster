@@ -8,6 +8,7 @@ import { normalizeKey } from './normalize-key.js';
 import { choosePrompt } from './prompt-language.js';
 import { unverifiedEffect } from './unverified-effect.js';
 import { methodClaim } from './method-claims.js';
+import { readVersionChoices } from './reading-history.js';
 
 export { unverifiedEffect };
 export const methodFields = { name: '方法名', problem: '解决的问题', pipeline: '方法流程', conditions: '适用条件' };
@@ -54,24 +55,7 @@ export function methodTables(library, models, readNote) {
     return library.put('methodTables', { id: randomUUID(), title: requiredText(input.title, '研究主题', 160), rows: [], revision: 0, updated: date() });
   }
 
-  function allReadSelection() {
-    const completed = library.all('jobs')
-      .filter(job => (job.completedAt || job.status === 'completed') && job.mode !== 'feedback' && job.references.length === 1)
-      .sort((a, b) => (b.completedAt ?? b.updated ?? '').localeCompare(a.completedAt ?? a.updated ?? ''));
-    const versionsByPaper = new Map();
-    for (const { references: [ref] } of completed) {
-      if (!versionsByPaper.has(ref.id)) versionsByPaper.set(ref.id, new Set());
-      versionsByPaper.get(ref.id).add(ref.versionId);
-    }
-    return library.all('papers').flatMap(paper => {
-      const readVersions = versionsByPaper.get(paper.id);
-      const versionId = readVersions && [...readVersions].find(id => paper.versions.some(version => version.id === id));
-      if (!versionId) return [];
-      return [{ id: paper.id, title: paper.title, versionId, versions: paper.versions.map(version => ({
-        id: version.id, label: version.arxivVersion || version.name,
-      })) }];
-    });
-  }
+  const allReadSelection = () => readVersionChoices(library);
 
   async function generateDraft(id, input, signal, generate) {
     if (generating.has(id)) throw new AppError('此方法表正在生成候选，请等待本次生成完成。', 409, 'method_busy');

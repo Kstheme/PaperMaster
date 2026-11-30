@@ -5,6 +5,7 @@ import { AppError } from './errors.js';
 import { modelObject, paperIdentity, relevantPages, uuid, validateEvidence } from './evidence.js';
 import { loadPaper } from './import.js';
 import { readLanguage } from './language.js';
+import { completedDeepReads, isCompletedPaperReading } from './reading-history.js';
 
 const relationKinds = new Set(['shared_mechanism', 'same_problem_different_methods']);
 const batchSize = 3;
@@ -12,27 +13,6 @@ const compact = text => text.trim().replace(/\s+/g, ' ');
 const snapshotId = ({ paperId, versionId }) => paperId + ':' + versionId;
 const pairId = (left, right) => [snapshotId(left), snapshotId(right)].sort().join('/');
 const settingsId = 'relationshipAutoUpdate';
-
-function eligible(job) {
-  return job.mode === 'deep' && job.references.length === 1 && (job.status === 'completed' || Boolean(job.completedAt));
-}
-
-function deepReads(library) {
-  const versions = new Map();
-  const papers = new Map(library.all('papers').map(paper => [paper.id, paper]));
-  const completedAt = job => job.completedAt ?? job.updated;
-  const jobs = library.all('jobs').filter(eligible).sort((a, b) => completedAt(b).localeCompare(completedAt(a)));
-  for (const job of jobs) {
-    const { id, versionId } = job.references[0];
-    const paper = papers.get(id);
-    const version = paper?.versions.find(item => item.id === versionId);
-    if (!version) continue;
-    const reads = versions.get(id) ?? new Map();
-    if (!reads.has(versionId)) reads.set(versionId, { paper: paperIdentity({ paper, version }), sections: job.sections });
-    versions.set(id, reads);
-  }
-  return versions;
-}
 
 async function pdfHash(path) {
   const hash = createHash('sha256');
@@ -218,7 +198,7 @@ export function paperRelationships(library, models, signal) {
   }
 
   async function get(paperId, query = new URLSearchParams()) {
-    const reads = deepReads(library);
+    const reads = completedDeepReads(library);
     const versions = reads.get(paperId);
     const read = query.has('version') ? versions?.get(query.get('version')) : latest(versions);
     if (query.has('version') && !read) throw new AppError('找不到此精读版本。', 404, 'reading_version_changed');
@@ -309,7 +289,7 @@ export function paperRelationships(library, models, signal) {
   }
 
   async function generate(paperId, input) {
-    const reads = deepReads(library);
+    const reads = completedDeepReads(library);
     const versions = reads.get(paperId);
     if (!versions) throw new AppError('请先完成当前论文的精读。', 409, 'deep_read_required');
     const center = versions.get(input.versionId);
@@ -352,7 +332,7 @@ export function paperRelationships(library, models, signal) {
       if (signal.aborted) return;
       running = id;
       try {
-        const reads = deepReads(library);
+        const reads = completedDeepReads(library);
         const center = find(reads, entry.center);
         if (!center) throw new Error('Deep read unavailable');
         const pairs = checked(records());
@@ -394,9 +374,9 @@ export function paperRelationships(library, models, signal) {
 
   function readingCompleted(job) {
     const preferences = settings();
-    if (!preferences.enabled || !eligible(job)) return;
+    if (!preferences.enabled || !isCompletedPaperReading(job, 'deep')) return;
     const { id, versionId } = job.references[0];
-    const reads = deepReads(library);
+    const reads = completedDeepReads(library);
     const center = reads.get(id)?.get(versionId)?.paper;
     if (!center) return;
     const previous = library.get('paperRelationships', updateId(center));
@@ -420,7 +400,7 @@ export function paperRelationships(library, models, signal) {
   }
 
   function retry(paperId, input) {
-    const reads = deepReads(library);
+    const reads = completedDeepReads(library);
     const center = reads.get(paperId)?.get(input.versionId)?.paper;
     if (!center) throw new AppError('找不到此精读版本。', 404, 'reading_version_changed');
     const id = updateId(center);
