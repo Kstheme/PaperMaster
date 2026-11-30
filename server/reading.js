@@ -14,6 +14,7 @@ import { observeJsonText } from './json-text-draft.js';
 import { observeRenderableMarkdown, renderableStreamMarkdown } from './stream-markdown.js';
 import { guidedMaterial, guidedPrompt, guidedStages, observeGuidedOverview, parseGuidedOverview, parseGuidedPlan } from './guided-reading.js';
 import { createGuidedExercise } from './guided-exercise.js';
+import { createGuidedReport, guidedProgress, nextGuidedPosition } from './guided-progress.js';
 
 const legacyDeep = [
   ['overview', '问题和方法全貌', '说明研究问题、约束和核心贡献，给出完整方法的输入、步骤和输出。'],
@@ -91,6 +92,11 @@ export function createReadingService(library, models, onDeepReadCompleted) {
     if (job.status === 'running' || job.status === 'queued') library.put('jobs', { ...job, status: 'interrupted', updated: date() });
   }
   const guidedExercise = createGuidedExercise({ library, models, get, update });
+  for (const job of library.all('jobs')) {
+    if (!job.guidedPlan || !job.guidedExercise || job.guidedReport?.masteredAll) continue;
+    const progress = guidedProgress(job.guidedPlan, job.guidedExercise);
+    if (progress.masteredAll) update(job, { guidedReport: createGuidedReport(job, progress) });
+  }
 
   function get(id) {
     const job = library.get('jobs', id);
@@ -102,7 +108,15 @@ export function createReadingService(library, models, onDeepReadCompleted) {
     const updated = date();
     const completedAt = job.completedAt ?? (job.status === 'completed' ? job.updated :
       fields.status === 'completed' ? updated : undefined);
-    return library.put('jobs', { ...job, ...fields, completedAt, updated });
+    const next = { ...job, ...fields, completedAt, updated };
+    if (next.guidedPlan && (fields.guidedPlan || fields.guidedExercise?.attempts.at(-1)?.status === 'completed')) {
+      const progress = guidedProgress(next.guidedPlan, next.guidedExercise);
+      if (progress.masteredAll && (!job.guidedReport?.masteredAll || fields.guidedPlan ||
+        !guidedProgress(job.guidedPlan, job.guidedExercise).masteredAll)) {
+        next.guidedReport = createGuidedReport(next, progress);
+      }
+    }
+    return library.put('jobs', next);
   }
 
   function present(job) {
@@ -112,12 +126,16 @@ export function createReadingService(library, models, onDeepReadCompleted) {
     const paper = job.integratedRepo && library.get('papers', job.references[0].id);
     const version = paper?.versions.find(item => item.id === job.references[0].versionId);
     const repo = paper?.repos.find(item => item.id === job.repoId);
-    return { ...visible, sections: job.sections.filter(item => item.key !== 'questions').map(section => {
-      if (!section.repository) return section;
-      return { ...section, repository: readingRepositoryBlock(section, paper, version, repo) };
-    }),
+    return {
+      ...visible,
+      ...(job.guidedPlan && { guidedProgress: guidedProgress(job.guidedPlan, job.guidedExercise) }),
+      sections: job.sections.filter(item => item.key !== 'questions').map(section => {
+        if (!section.repository) return section;
+        return { ...section, repository: readingRepositoryBlock(section, paper, version, repo) };
+      }),
       completedSteps: attempted + job.sections.length + Number(Boolean(job.guidedPlan)),
-      planned: plan.map(({ key, title }) => ({ key, title })) };
+      planned: plan.map(({ key, title }) => ({ key, title })),
+    };
   }
 
   async function start(input) {
@@ -404,8 +422,7 @@ export function createReadingService(library, models, onDeepReadCompleted) {
     const result = await models.generate(connection, prompt(plan), { signal, maxTokens: 6500 });
     signal.throwIfAborted();
     const guidedPlan = parseGuidedPlan(result.text, material, source);
-    const first = guidedPlan.modules[0];
-    const guidedPosition = first ? { moduleId: first.id, questionId: first.questions[0].id } : null;
+    const guidedPosition = nextGuidedPosition(guidedPlan, {});
     update(job, { status: 'completed', guidedPlan, guidedPosition });
   }
 
@@ -444,7 +461,8 @@ export function createReadingService(library, models, onDeepReadCompleted) {
   }
 
   return { start, upgrade, get, present, stop, retry, retryComponent, nextExercise: id => nextExercise(lesson(id)), answer, skip,
-    guidedExercise: async (id, input) => present(await guidedExercise.action(id, input)), close };
+    guidedExercise: async (id, input) => present(await guidedExercise.action(id, input)),
+    reviseGuidedRoute: async (...args) => present(await guidedExercise.reviseRoute(...args)), close };
 }
 
 function selectText(pages, focus, key, budget) {

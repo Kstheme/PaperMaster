@@ -2238,7 +2238,7 @@ test('deep reading streams a mixed chapter and retries just its invalid card', a
   assert.equal(note.markdown.split('Score multiplier 2').length, 2);
 });
 
-test('guided reading streams a pinned overview and validates route, attempts, coverage, and repair through HTTP', async t => {
+test('guided reading streams a pinned overview and preserves exercises, progress, route changes, and reports through HTTP', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'papermaster-guided-'));
   const quote = 'The bounded scoring algorithm ranks candidates before selection';
   const alternate = 'The replacement version discusses a different selection process';
@@ -2274,6 +2274,7 @@ test('guided reading streams a pinned overview and validates route, attempts, co
   let planCalls = 0;
   let finishOverview;
   let feedbackFor;
+  let additionFor;
   let paper;
   const remoteFetch = async (url, { body, signal }) => {
     const prompt = JSON.parse(body).input;
@@ -2291,6 +2292,7 @@ test('guided reading streams a pinned overview and validates route, attempts, co
     assert.doesNotMatch(prompt, new RegExp(alternate));
     assert.equal(source.repository, undefined);
     if (prompt.startsWith('Task: PaperMaster guided exercise feedback')) return feedbackFor(source, url, signal);
+    if (prompt.startsWith('Task: PaperMaster guided route addition')) return fixtureStream(url, await additionFor(source));
     if (prompt.startsWith('Task: PaperMaster guided paper overview')) {
       if (++overviewCalls === 1) return fixtureStream(url, {
         ...overviewData, references: { ...overviewData.references, problem: [{ ...ref, quote: alternate }] },
@@ -2352,6 +2354,8 @@ test('guided reading streams a pinned overview and validates route, attempts, co
     repoId: repo.id, interactive: true, sendImages: true,
   } });
   const path = 'jobs/' + started.id;
+  const revise = (json, expected = 200) => call(path + '/guided-route', { json, expected });
+  const reportPath = path + '/guided-report';
   const resume = () => call(path + '/resume', { json: {}, expected: 202 });
   const snapshot = async matches => {
     for (let i = 0; i < 100; i++) {
@@ -2404,6 +2408,7 @@ test('guided reading streams a pinned overview and validates route, attempts, co
   assert.equal(overviewCalls, 2);
   assert.equal(planCalls, 3);
   assert.equal((await call(path + '/exercise', { expected: 409 })).code, 'guided_version');
+  assert.equal((await call(reportPath, { expected: 404 })).code, 'guided_report_missing');
 
   const threadId = randomUUID();
   const turnId = randomUUID();
@@ -2484,6 +2489,7 @@ test('guided reading streams a pinned overview and validates route, attempts, co
   const attemptId = latest(draftJob).id;
   assert.equal(latest(draftJob).draft, 'Compare how the scores determine ordering.');
   assert.deepEqual(state(draftJob).questions, {});
+  assert.equal(draftJob.guidedProgress.verified, 0);
   assert.equal(position(draftJob), firstId);
   await action(completed, 'submit', { answer: partialAnswer }, 409);
   await action(draftJob, 'defer', {}, 409);
@@ -2539,6 +2545,9 @@ test('guided reading streams a pinned overview and validates route, attempts, co
   assert.equal(latest(covered).result.assessments[1].understanding.excerpts[0], '排名第一的候选项被选中');
   assert.equal(state(covered).questions[englishId].understoodAttemptId, evidenceAttempt);
   assert.equal(state(covered).questions[englishId].verifiedAttemptId, undefined);
+  assert.deepEqual(covered.guidedProgress.masteredModuleIds, [first.id, rest[0].id]);
+  assert.equal(covered.guidedProgress.verified, 2);
+  assert.equal(covered.guidedProgress.total, 5);
   const next = await action(covered, 'continue');
   assert.equal(position(next), deferredId);
   const deferred = await action(next, 'defer');
@@ -2553,6 +2562,8 @@ test('guided reading streams a pinned overview and validates route, attempts, co
   assert.equal(latest(pendingEnglish).result.assessments[0].understanding.status, 'passed');
   assert.equal(latest(pendingEnglish).result.assessments[0].english.status, 'pending');
   assert.equal(state(pendingEnglish).questions[englishId].verifiedAttemptId, undefined);
+  assert.equal(pendingEnglish.guidedProgress.statuses[englishId], 'unverified');
+  assert.equal(pendingEnglish.guidedProgress.statuses[deferredId], 'deferred');
   fixture(({ targetId, answer }) => result([
     assessment(targetId, answer, { english: { status: 'passed', feedback: 'Clear terminology and logic.', excerpt: answer } }),
   ]));
@@ -2593,15 +2604,129 @@ test('guided reading streams a pinned overview and validates route, attempts, co
   app = await createApp(options);
   headers = await sessionHeaders(app);
   assert.deepEqual(await call(path), levelTwo);
+  const finishedEarly = await action(levelTwo, 'finish');
+  assert.deepEqual(finishedEarly.guidedPosition, levelTwo.guidedPosition);
+  assert.deepEqual(state(finishedEarly), state(levelTwo));
+  assert.deepEqual(finishedEarly.guidedProgress.masteredModuleIds, [first.id, rest[0].id]);
+  const earlyReport = await call(reportPath);
+  assert.equal(earlyReport.masteredAll, false);
+  assert.deepEqual(earlyReport.groups.map(group => group.passages.map(item => item.id)),
+    [[firstId, coveredId, englishId], [deferredId], [lastId]]);
+  assert.match(earlyReport.markdown, /排名第一的候选项被选中/);
+  assert.match(earlyReport.markdown, new RegExp(quote));
+  const downloaded = await fetch(app.url + '/api/' + reportPath + '?format=markdown', { headers });
+  assert.equal(downloaded.status, 200);
+  assert.match(downloaded.headers.get('content-type'), /^text\/markdown/);
+  assert.match(downloaded.headers.get('content-disposition'), /attachment/);
+  assert.equal(await downloaded.text(), earlyReport.markdown);
+  const selectedPassage = { reportId: earlyReport.id, passageIds: [coveredId] };
+  await call(reportPath + '/note', { json: { ...selectedPassage, passageIds: [randomUUID()] }, expected: 400 });
+  const reportNote = await call(reportPath + '/note', { json: selectedPassage });
+  assert.match(reportNote.markdown, /Core idea/);
+  assert.doesNotMatch(reportNote.markdown, /Research implications|Data flow/);
+  assert.match(reportNote.markdown, new RegExp(quote));
+  assert.ok(reportNote.markdown.includes('&job=' + started.id + '#guided-report'));
+  assert.deepEqual(await call(reportPath + '/note', { json: selectedPassage }), reportNote);
+  await app.close();
+  app = await createApp(options);
+  headers = await sessionHeaders(app);
+  assert.deepEqual(await call(path), finishedEarly);
   await submit(levelTwo, 'I am still unsure.');
   const withExample = await evaluated();
   assert.equal(latest(withExample).result.example, example);
   await action(withExample, 'repair', {}, 409);
-  const end = await action(withExample, 'defer');
+  const addedModule = {
+    ...makeModule('Candidate inputs', [], [{ ...question, prompt: { zh: '候选配置如何作为输入？', en: 'How are candidate configurations used as inputs?' } }]),
+    topic: null,
+  };
+  additionFor = source => {
+    assert.deepEqual(source.prerequisite.question, question.prompt);
+    assert.equal(source.prerequisite.example, example);
+    return { module: addedModule };
+  };
+  const addedPrerequisite = await revise({ operation: 'add', reason: 'prerequisite', detail: 'Clarify the input before selecting a result.' });
+  const prerequisiteModule = addedPrerequisite.guidedPlan.modules.at(-1);
+  assert.equal(position(addedPrerequisite), prerequisiteModule.questions[0].id);
+  assert.deepEqual(state(addedPrerequisite).repairStack, []);
+  assert.deepEqual(addedPrerequisite.guidedProgress.masteredModuleIds, [first.id, rest[0].id]);
+  assert.deepEqual(addedPrerequisite.guidedPlan.modules.slice(0, -1), completed.guidedPlan.modules);
+  assert.equal(addedPrerequisite.guidedRouteChanges[0].total, 6);
+  await revise({ operation: 'remove', reason: 'reader', moduleId: first.id, detail: 'Try to remove a mastered module.' }, 409);
+  const removedPrerequisite = await revise({ operation: 'remove', reason: 'reader', moduleId: prerequisiteModule.id, detail: 'Keep the original study scope.' });
+  assert.equal(position(removedPrerequisite), lastId);
+  assert.equal(removedPrerequisite.guidedRouteChanges.at(-1).removed[0].id, prerequisiteModule.id);
+  const end = await action(removedPrerequisite, 'defer');
   assert.equal(end.guidedPosition, null);
   assert.deepEqual(state(end).repairStack, []);
   assert.equal(Object.values(state(end).questions).filter(item => item.verifiedAttemptId).length, 3);
   assert.equal(Object.values(state(end).questions).filter(item => item.deferredAt).length, 2);
+  assert.equal(end.guidedProgress.deferred, 2);
+  assert.equal(end.guidedProgress.masteredAll, false);
+  assert.equal(end.guidedReport.id, earlyReport.id);
+  await revise({ operation: 'add', reason: 'prerequisite', detail: 'Outside a repair chain.' }, 409);
+  await revise({ operation: 'add', reason: 'periodic', detail: 'Unapproved reason.' }, 400);
+  additionFor = () => ({ module: null });
+  await revise({ operation: 'add', reason: 'omission', detail: 'An unsupported omission.' }, 422);
+  additionFor = () => ({ module: { ...addedModule, evidence: [{ ...ref, quote: alternate }] } });
+  await revise({ operation: 'add', reason: 'omission', detail: 'An omission grounded in the wrong version.' }, 502);
+  assert.deepEqual(await call(path), end);
+
+  const revising = Promise.withResolvers();
+  const proposed = Promise.withResolvers();
+  additionFor = async () => {
+    revising.resolve();
+    await proposed.promise;
+    return { module: addedModule };
+  };
+  const staleRevision = revise({ operation: 'add', reason: 'reader', detail: 'Add a module on candidate inputs.' }, 409);
+  let reopened;
+  try {
+    await revising.promise;
+    reopened = await action(end, 'reopen', { questionId: deferredId });
+  } finally {
+    proposed.resolve();
+  }
+  assert.equal((await staleRevision).code, 'guided_exercise_conflict');
+  assert.deepEqual(await call(path), reopened);
+  assert.equal(position(reopened), deferredId);
+  assert.equal(reopened.guidedProgress.deferred, 1);
+  await action(reopened, 'reopen', { questionId: deferredId }, 409);
+  fixture(({ targetId, answer }) => result([assessment(targetId, answer)]));
+  await submit(reopened, 'The score defines the experimental ordering.');
+  const beforeLast = await evaluated();
+  assert.equal(beforeLast.guidedProgress.masteredAll, false);
+  assert.equal(beforeLast.guidedReport.id, earlyReport.id);
+  const reopenedLast = await action(beforeLast, 'reopen', { questionId: lastId });
+  await submit(reopenedLast, 'Selection ranks input candidates by their bounded scores and returns the top result.');
+  const mastered = await evaluated();
+  assert.equal(mastered.guidedProgress.masteredAll, true);
+  assert.equal(mastered.guidedProgress.verified, 5);
+  assert.equal(mastered.guidedProgress.deferred, 0);
+  assert.equal(mastered.guidedProgress.masteredModuleIds.length, 4);
+  assert.equal(mastered.guidedReport.masteredAll, true);
+  assert.notEqual(mastered.guidedReport.id, earlyReport.id);
+  assert.match(mastered.guidedReport.markdown, /已掌握本次学习范围/);
+  await call(reportPath + '/note', { json: selectedPassage, expected: 409 });
+
+  additionFor = ({ reason, missing }) => {
+    assert.equal(reason, 'omission');
+    assert.ok(missing.some(item => item.topic === 'limitations'));
+    return { module: { ...addedModule, title: 'Score constraints', topic: 'limitations' } };
+  };
+  const expanded = await revise({ operation: 'add', reason: 'omission', detail: 'The score bound constrains the applicable inputs.' });
+  const expandedModule = expanded.guidedPlan.modules.at(-1);
+  assert.deepEqual(expanded.guidedPlan.modules.slice(0, -1), completed.guidedPlan.modules);
+  assert.deepEqual(expanded.guidedProgress.masteredModuleIds, mastered.guidedProgress.masteredModuleIds);
+  assert.equal(expanded.guidedProgress.verified, 5);
+  assert.equal(expanded.guidedProgress.masteredAll, false);
+  assert.equal(expanded.guidedPlan.missing.some(item => item.topic === 'limitations'), false);
+  const additionPosition = await action(expanded, 'continue');
+  assert.equal(position(additionPosition), expandedModule.questions[0].id);
+  await submit(additionPosition, 'The bounds restrict the scores before ranking and selection.');
+  const remastered = await evaluated();
+  assert.equal(remastered.guidedProgress.masteredAll, true);
+  assert.equal(remastered.guidedProgress.verified, 6);
+  assert.notEqual(remastered.guidedReport.id, mastered.guidedReport.id);
 });
 
 test('related papers update only eligible version pairs and preserve valid historical evidence through a local retry', async t => {
