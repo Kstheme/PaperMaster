@@ -13,6 +13,7 @@ import { ConnectionPicker, EffortField, paperMatches, useAction, useCodexCatalog
 import { MotionTabsList, positionHighlight } from './interface-motion.jsx';
 import { FirstReading, firstReadingSkipped, rememberFirstReading } from './first-reading.jsx';
 import { ZoteroImport } from './zotero-import.jsx';
+import { GuidedOverviewSources, GuidedReading } from './guided-reading.jsx';
 import { figureChapter, figureKeys } from '../server/reading-figures.js';
 import { LocaleProvider, translate, useLocale } from './locale.jsx';
 import './style.css';
@@ -22,7 +23,7 @@ import './motion.css';
 const empty = { papers: [], jobs: [], connections: [], providers: {}, modes: {} };
 const active = status => ['queued', 'running'].includes(status);
 const stateLabels = { queued: '等待运行', running: '正在生成', completed: '已完成', failed: '生成失败', cancelled: '已停止', interrupted: '上次中断' };
-const upcomingModes = new Set(['guided', 'compare', 'question']);
+const upcomingModes = new Set(['compare', 'question']);
 const incoming = new URLSearchParams(location.search);
 
 function useLibrary() {
@@ -228,7 +229,7 @@ function StartReading({ paper, initialVersionId, library, connection, setConnect
   const { t } = useLocale();
   const connectionLabels = { label: t('connection'), placeholder: t('chooseConnection'), localModel: t('localModel') };
   const selectedVersion = paper.versions.some(item => item.id === version) ? version : paper.versionId;
-  const canUseInteractive = ['skim', 'deep', 'guided', 'repo'].includes(mode);
+  const canUseInteractive = ['skim', 'deep', 'repo'].includes(mode);
   const selectedRepo = repo ?? paper.repos.at(-1)?.id ?? '';
   const addRepo = mode === 'repo' && (!selectedRepo || selectedRepo === 'new');
   const usedRepo = selectedRepo === 'new' ? '' : selectedRepo;
@@ -258,8 +259,10 @@ function StartReading({ paper, initialVersionId, library, connection, setConnect
             setRepo(repoId);
             await onChanged();
           }
-          onJob(await api('jobs', { method: 'POST', json: { mode, papers, focus, repoId, connectionId: connection, effort,
-            interactive: canUseInteractive && interactive, sendImages: canUseInteractive && interactive && sendImages } }));
+          const readingOptions = mode === 'guided' ? { guidedVersion: 1 } : {
+            repoId, interactive: canUseInteractive && interactive, sendImages: canUseInteractive && interactive && sendImages,
+          };
+          onJob(await api('jobs', { method: 'POST', json: { mode, papers, focus, connectionId: connection, effort, ...readingOptions } }));
         });
       }}>
         <div className="input-row">
@@ -300,7 +303,7 @@ function StartReading({ paper, initialVersionId, library, connection, setConnect
           <Sparkles size={15}/>{busy && mode === 'repo' ? t('preparingReading') : t('startMode', { mode: t('mode.' + mode) })}</button></div>
       </form>}
     </section>
-    {mode !== 'repo' && <details className="panel"><summary>{t('linkPublicRepo')}{paper.repos.length ? t('snapshotCount', { count: paper.repos.length }) : ''}</summary>
+    {mode !== 'repo' && mode !== 'guided' && <details className="panel"><summary>{t('linkPublicRepo')}{paper.repos.length ? t('snapshotCount', { count: paper.repos.length }) : ''}</summary>
       <form className="settings-form" onSubmit={event => {
         event.preventDefault();
         const form = event.currentTarget;
@@ -439,11 +442,12 @@ function JobView({ job, paper, library, onJob, onError, onNote }) {
   const [run, busy] = useAction(onError);
   const canResume = ['failed', 'cancelled', 'interrupted'].includes(job.status);
   const path = `jobs/${job.id}`;
-  const isLesson = job.mode === 'guided' && job.status === 'completed';
+  const guided = job.guidedVersion === 1;
+  const isLesson = job.mode === 'guided' && !guided && job.status === 'completed';
   const visible = showSections(job);
   const readable = sectionsWithDraft(visible, job.draft, active(job.status));
   const figures = job.interaction ? Object.groupBy(figureKeys(job), key => figureChapter(job.mode, key)) : undefined;
-  const canUpgrade = !active(job.status) && (job.mode === 'repo' ? (!job.repoWalkthroughVersion || !job.interaction)
+  const canUpgrade = !guided && !active(job.status) && (job.mode === 'repo' ? (!job.repoWalkthroughVersion || !job.interaction)
     : ['skim', 'deep', 'guided'].includes(job.mode) && !(job.formatVersion >= 4));
   const repo = paper.repos.find(item => item.id === job.repoId);
   const resumeModel = library.connections.find(item => item.id === resumeConnection);
@@ -452,7 +456,7 @@ function JobView({ job, paper, library, onJob, onError, onNote }) {
   const connectionLabels = { label: t('connection'), placeholder: t('chooseConnection'), localModel: t('localModel') };
   const overviewId = 'repo-overview-' + job.id;
   const defaultRepo = repo || paper.repos.at(-1);
-  const repositoryPanel = defaultRepo && job.mode !== 'compare' &&
+  const repositoryPanel = !guided && defaultRepo && job.mode !== 'compare' &&
     <RepositoryPanel paperId={paper.id} repoId={defaultRepo.id} onError={onError}
       panelId={overviewId} onAsk={openFollowup} section={visible[0]}/>;
 
@@ -513,6 +517,8 @@ function JobView({ job, paper, library, onJob, onError, onNote }) {
         onRetry={key => run(async () => onJob(await api(path + '/component/' + key, { method: 'POST' })))}/>}
       onNote={onNote} canAppendNote={job.status === 'completed' && job.mode !== 'compare'}
       onAppend={job.status === 'completed' && job.mode !== 'compare' ? append : null}/>}
+    {guided && <GuidedOverviewSources evidence={visible[0]?.evidence}/>}
+    {guided && job.guidedPlan && <GuidedReading plan={job.guidedPlan} position={job.guidedPosition}/>}
     {job.integratedRepo && repositoryPanel}
     {followupsOpen && <Followups job={job} library={library} intent={intent}
       initialThread={incoming.get('job') === job.id ? incoming.get('thread') : undefined} onNote={onNote} onError={onError}/>}
@@ -625,6 +631,7 @@ function App() {
   const jobId = current?.id;
   const onJob = useCallback(job => {
     setCurrent(job);
+    if (job.guidedVersion === 1) localStorage.setItem('papermaster.paper', job.references[0].id);
     localStorage.setItem('papermaster.job', job.id);
     setTab('result');
     reload().catch(error => setError(error.message));

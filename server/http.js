@@ -544,7 +544,7 @@ function exportJob(library, job, key, title = true) {
     if (section.evidence?.length) parts.push('本章证据\n\n' + section.evidence.map(source => '- ' + evidenceMarkdown(source)).join('\n'));
     if (section.searched) parts.push('已查阅文件：' + section.searched.map(markdownText).join('、'));
   }
-  if (!key && job.mode === 'guided') {
+  if (!key && job.mode === 'guided' && job.guidedVersion !== 1) {
     const items = job.sections.find(item => item.key === 'questions')?.questions || [];
     const completed = new Set(library.all('jobs').filter(attempt => attempt.parentId === job.id &&
       attempt.status === 'completed' && attempt.sections[0]?.passed).map(attempt => attempt.question.id));
