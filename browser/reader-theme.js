@@ -61,6 +61,14 @@ test('Windows reader preserves theme, submitted demos, retries and supplements t
     const guided = { ...reading, id: randomUUID(), mode: 'guided', updated: '2025-06-15T12:00:00Z', interaction: undefined, generationLanguage: 'en', guidedVersion: 1,
       guidedPlan: { paper: { paperId: id, versionId, title: 'Scores', version: 'v1' }, modules: [module], missing: [] },
       guidedPosition: { moduleId: module.id, questionId: question.id }, guidedExercise: { questions: {}, attempts: [], repairStack: [] } };
+    const temperature = { ...question, simulation: {
+      title: 'Temperature scaling', objective: 'Compare a fixed logit at different temperatures.',
+      prediction: 'How does increasing temperature affect the scaled logit?', explanation: 'Divide the logit by temperature.',
+      latex: 's=6/T', inputs: [{ id: 'T', label: 'Temperature', min: 1, max: 4, step: 1, value: 1 }],
+      steps: [{ id: 'scaled', label: 'Scaled logit', expr: ['div', 6, 'T'] }], outputs: ['scaled'], bars: ['scaled'],
+    }, prompt: { en: 'How does temperature affect the scaled logit?', zh: '温度如何影响缩放结果？' } };
+    const temperatureJob = { ...guided, updated: '2024-06-15T12:00:00Z', id: randomUUID(), guidedPlan: { ...guided.guidedPlan,
+      modules: [{ ...module, questions: [temperature] }] } };
     const library = await openLibrary(directory);
     const legacyAttempt = { id: randomUUID(), targetId: question.id, questionId: question.id, depth: 0,
       answer: quote, connectionId, status: 'running', created: '2026-11-29T12:00:00Z' };
@@ -69,6 +77,7 @@ test('Windows reader preserves theme, submitted demos, retries and supplements t
       library.put('papers', { id, title: 'Scores', versionId, versions: [{ id: versionId, name: 'Scores.pdf', pages: 1 }], repos: [repo] });
       library.put('connections', { id: connectionId, provider: 'openai', credential: 'vault', label: 'Test model', model: 'fixture' });
       for (const job of [skim, reading, repoJob, oldLesson, failedCard, oldCard, mapping]) library.put('jobs', job);
+      library.put('jobs', temperatureJob);
       library.put('jobs', guided);
       library.put('jobs', legacy);
       await mkdir(library.path(id, ''));
@@ -85,7 +94,7 @@ test('Windows reader preserves theme, submitted demos, retries and supplements t
       const partial = calls === 2;
       const beginning = '{"markdown":"Checking the angles.';
       const result = JSON.stringify({ markdown: 'Checking the angles.\n\nThe conversion is correct.', assessments: [{
-        targetId: question.id, understanding: { status: partial ? 'partial' : 'passed', met: ['Angle conversion'], missing: partial ? ['Reason'] : [], excerpts: [quote] },
+        targetId: question.id, understanding: { status: partial ? 'partial' : 'passed', met: ['Angle conversion'], missing: partial ? ['Reason'] : [], excerpts: [prompts.at(-1).answer.includes(quote) ? quote : prompts.at(-1).answer] },
         evidence, english: null,
       }], repair: partial ? { markdown: 'Explain the subtraction.', prompt: question.prompt, rubric: question.rubric, answerLanguage: 'any' } : null, example: null });
       return new Response(new ReadableStream({ start(controller) {
@@ -288,11 +297,18 @@ test('Windows reader preserves theme, submitted demos, retries and supplements t
       assert.equal(response.status, 422);
       assert.equal((await response.json()).code, 'invalid_demo_state');
     }
+    for (const observations of [null, {}, [valid, { ...valid, readings: {} }], [{ ...valid, targetId: module.id }]]) {
+      const response = await fetch(api + '/guided-exercise', { method: 'POST', headers, body: JSON.stringify({
+        action: 'submit', answer: quote, targetId: question.id, afterAttemptId: null, demoState: valid, observations,
+      }) });
+      assert.equal(response.status, 422);
+    }
     const liveVector = await reopened.locator('.lab-substitutions dd').filter({ hasText: /^arm =/ }).locator('output').textContent();
     const before = await (await fetch(api, { headers })).json();
     assert.equal(before.guidedProgress.verified, 0);
     assert.deepEqual(before.guidedExercise.attempts, []);
     assert.equal(calls, 0);
+    await button('Record this observation').click();
     const submission = reopened.waitForRequest(req => req.url().endsWith('/guided-exercise') && req.method() === 'POST');
     await reopened.getByRole('button', { name: 'Submit answer' }).click();
     const { demoState } = (await submission).postDataJSON();
@@ -309,6 +325,7 @@ test('Windows reader preserves theme, submitted demos, retries and supplements t
     await button('Retry feedback').click();
     await button('Submit expanded answer').waitFor();
     assert.deepEqual(prompts[0].demoState, demoState);
+    assert.deepEqual(prompts[0].observations, [demoState]);
     assert.deepEqual(prompts[1], prompts[0]);
     await answer.fill('Subtract 220 from a full turn to obtain 140.');
     await button('Submit expanded answer').click();
@@ -419,6 +436,38 @@ test('Windows reader preserves theme, submitted demos, retries and supplements t
         await displayPreference(reopened, 'theme', preference);
         await assertReadable(reopened.getByRole('main').getByRole('heading').first());
       }
+    }
+    await reopened.goto(app.url);
+    await button('Scores').click();
+    await reopened.getByRole('tab', { name: 'Reading history' }).click();
+    await reopened.getByRole('button', { name: /Guided deep read.*2024/ }).click();
+    const control = reopened.getByRole('spinbutton', { name: 'Temperature' });
+    const record = button('Record this observation');
+    for (const value of ['4', '1', '2']) {
+      await control.fill(value);
+      await record.click();
+    }
+    await button('Remove Observation 1').click();
+    await control.fill('3');
+    const comparison = 'Doubling temperature from 1 to 2 halves the scaled logit from 6 to 3.';
+    await answer.fill(comparison);
+    await button('Submit answer').click();
+    await button('View learning report').waitFor();
+    const submitted = prompts.at(-1);
+    assert.equal(submitted.answer, comparison);
+    assert.deepEqual(submitted.observations.map(state => [state.values.T, state.readings.scaled]), [[1, 6], [2, 3]]);
+    assert.deepEqual([submitted.demoState.values.T, submitted.demoState.readings.scaled], [3, 2]);
+    await app.close();
+    app = await createApp({ ...options, port });
+    await reopened.setViewportSize({ width: 580, height: 900 });
+    await reopened.goto(link(temperatureJob));
+    await button('Dialogue').click();
+    for (const [name, value, reading] of [['Observation 1', 1, 6], ['Observation 2', 2, 3], ['Demo at submission', 3, 2]]) {
+      const summary = reopened.getByText(name, { exact: true });
+      await summary.click();
+      const details = summary.locator('..');
+      assert.ok(await details.getByText(String(value), { exact: true }).first().isVisible());
+      assert.ok(await details.getByText(String(reading), { exact: true }).first().isVisible());
     }
     assert.deepEqual(errors, []);
   } finally {
