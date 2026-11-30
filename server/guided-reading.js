@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { AppError } from './errors.js';
 import { modelObject, paperIdentity, validateEvidence } from './evidence.js';
 import { formulaPrompt } from './interaction.js';
-import { parseDemo } from './interaction-schema.js';
+import { optionalSimulation } from './interaction-schema.js';
 import { readingProse } from './stream-markdown.js';
 
 const overviewTopics = {
@@ -169,15 +169,6 @@ export function guidedOverview(language) {
   return { observe, parse };
 }
 
-function questionSimulation(question) {
-  if (!question.simulation) return {};
-  try { return { simulation: parseDemo(question.simulation) }; }
-  catch (error) {
-    if (error.code !== 'interactive_content') throw error;
-    return {}; // A malformed optional illustration must not discard a usable question.
-  }
-}
-
 function parseModule(module, material, source, topics) {
   if (!Array.isArray(module?.questions) || module.questions.length < 1 || module.questions.length > 3) invalid();
   return {
@@ -188,7 +179,7 @@ function parseModule(module, material, source, topics) {
       if (!['any', 'en'].includes(question?.answerLanguage)) invalid();
       return {
         id: randomUUID(), prompt: { zh: text(question.prompt?.zh, 1600), en: text(question.prompt?.en, 1600) },
-        ...questionSimulation(question),
+        ...optionalSimulation(question.simulation),
         rubric: text(question.rubric, 1600), answerLanguage: question.answerLanguage,
       };
     }),

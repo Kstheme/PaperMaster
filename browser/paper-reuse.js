@@ -7,6 +7,8 @@ import { test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { createApp } from '../server/http.js';
 import { extractPdf, importPaperVersion } from '../server/import.js';
+import { createReadingService } from '../server/reading.js';
+import { setTimeout as delay } from 'node:timers/promises';
 import { openLibrary } from '../server/library.js';
 import simulation from '../test/fixtures/adam-first-step.json' with { type: 'json' };
 
@@ -24,16 +26,32 @@ test('a saved third-paper formula and its original PDF through reading history',
   const directory = await mkdtemp(join(tmpdir(), 'papermaster-reuse-'));
   t.after(() => rm(directory, { recursive: true, force: true, maxRetries: 3 }));
   const library = await openLibrary(directory);
-  let paperId, versionId;
+  let paperId, versionId, jobId;
   try {
     const imported = await importPaperVersion(library, { bytes, title, sourceName: version + '.pdf' });
     paperId = imported.paper.id;
     versionId = imported.versionId;
-    library.put('jobs', { id: randomUUID(), references: [{ id: paperId, versionId }], mode: 'deep',
-      status: 'completed', updated: new Date().toISOString(), sections: [{
-        key: 'mechanism', title: 'Algorithm 1 at the first timestep', markdown: '[[PAPERMASTER_DEMO]]', simulation,
-        evidence: [{ kind: 'paper', paperId, versionId, title, version, page: 2, label: 'Algorithm 1', quote }],
-      }] });
+    const connectionId = randomUUID();
+    library.put('connections', { id: connectionId, provider: 'codex', model: 'fixture' });
+    const reader = createReadingService(library, {
+      resolveEffort: async () => undefined,
+      generate: async (_, prompt) => {
+        const mechanism = prompt.includes('当前小节：方法与关键公式');
+        if (mechanism) {
+          assert.ok(prompt.includes('[PDF page 2]'));
+          assert.ok(prompt.includes(quote));
+        }
+        return { model: 'fixture', text: JSON.stringify({ markdown: mechanism
+          ? 'Algorithm 1 at the first timestep.\n\n[[PAPERMASTER_DEMO]]' : 'Algorithm overview.',
+          ...(mechanism && { simulation, evidence: [{ kind: 'paper', page: 2, quote, label: 'Algorithm 1' }] }) }) };
+      },
+    });
+    try {
+      const job = await reader.start({ mode: 'deep', papers: [{ id: paperId, versionId }], connectionId });
+      jobId = job.id;
+      for (let i = 0; i < 100 && ['queued', 'running'].includes(reader.get(job.id).status); i++) await delay(20);
+      assert.equal(reader.get(job.id).status, 'completed');
+    } finally { await reader.close(); }
   } finally { library.close(); }
 
   const app = await createApp({ directory, port: 0 });
@@ -55,6 +73,7 @@ test('a saved third-paper formula and its original PDF through reading history',
     await button(title).click();
     await page.getByRole('tab', { name: 'Reading history' }).click();
     await page.getByRole('button', { name: /Deep read/ }).click();
+    await page.getByRole('tab', { name: '方法与关键公式' }).click();
     const decay = page.getByRole('slider', { name: 'Adjust Decay rate' });
     const step = button('Corrected first moment');
     async function check(decayValue, expected) {
@@ -87,6 +106,12 @@ test('a saved third-paper formula and its original PDF through reading history',
     const response = page.context().waitForEvent('response', res =>
       new URL(res.url()).pathname.endsWith('/papers/' + paperId + '/pdf/' + versionId) && res.status() === 200);
     const [source, pdfResponse] = await Promise.all([page.waitForEvent('popup'), response, link.click()]);
+    const { token } = await (await fetch(app.url + '/api/session')).json();
+    const note = await fetch(app.url + '/api/jobs/' + jobId + '/note', { headers: { 'x-papermaster-session': token } });
+    assert.equal(note.status, 200);
+    const { markdown } = await note.json();
+    assert.ok(markdown.includes('https://arxiv.org/pdf/' + version + '#page=2'), markdown);
+    assert.ok(markdown.includes(quote));
     const original = source.getByRole('link', { name: /Open this version.+PDF/ });
     await original.waitFor();
     const href = await original.getAttribute('href');

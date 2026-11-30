@@ -40,6 +40,18 @@ test('Windows reader preserves theme, submitted demos, retries and supplements t
       sections: [section], formatVersion: 4, interaction: { sources: [source], components: {} } };
     const { graph, context: { repo } } = geometryFixture('angle');
     question.simulation = graph.geometry;
+    const oldLesson = { ...reading, id: randomUUID(), mode: 'guided', interaction: undefined,
+      sections: [{ ...section, simulation: graph.geometry }, { key: 'questions', questions: [
+        { id: 'old-question', prompt: 'Explain the observed angle.', rubric: 'Use the complement.', objective: 'Connect the two readings.' },
+      ] }] };
+    const failedCard = { ...reading, id: randomUUID(), sections: [{ key: 'mechanism', title: 'Mechanism', markdown: 'Retained prose.' }],
+      interaction: { components: { formula: { status: 'failed', error: 'Original formula error' } } } };
+    const mapping = { ...failedCard, id: randomUUID(), repoId: repo.id, interaction: { components: {
+      graph: { status: 'ready', data: { ...graph, focus: graph.nodes[0].id } },
+      formula: { status: 'ready', data: { ...graph.geometry, module: 'unknown' } },
+      formula2: { status: 'ready', data: { ...graph.geometry, module: graph.nodes[0].id } },
+    } } };
+    const oldCard = { ...failedCard, id: randomUUID(), formatVersion: 3 };
     const repository = { key: 'angle', title: 'Angle study', searched: [], evidence: [], markdown: 'Inspect the angle.', walkthrough: graph };
     const repoJob = { ...reading, id: randomUUID(), mode: 'repo', repoId: repo.id, interaction: undefined,
       sections: [{ ...section, simulation: undefined, repository }] };
@@ -54,7 +66,7 @@ test('Windows reader preserves theme, submitted demos, retries and supplements t
     try {
       library.put('papers', { id, title: 'Scores', versionId, versions: [{ id: versionId, name: 'Scores.pdf', pages: 1 }], repos: [repo] });
       library.put('connections', { id: connectionId, provider: 'openai', credential: 'vault', label: 'Test model', model: 'fixture' });
-      for (const job of [skim, reading, repoJob]) library.put('jobs', job);
+      for (const job of [skim, reading, repoJob, oldLesson, failedCard, oldCard, mapping]) library.put('jobs', job);
       library.put('jobs', guided);
       library.put('jobs', legacy);
       await mkdir(library.path(id, ''));
@@ -263,6 +275,7 @@ test('Windows reader preserves theme, submitted demos, retries and supplements t
       assert.equal(response.status, 422);
       assert.equal((await response.json()).code, 'invalid_demo_state');
     }
+    const liveVector = await reopened.locator('.lab-substitutions dd').filter({ hasText: /^arm =/ }).locator('output').textContent();
     const before = await (await fetch(api, { headers })).json();
     assert.equal(before.guidedProgress.verified, 0);
     assert.deepEqual(before.guidedExercise.attempts, []);
@@ -299,6 +312,7 @@ test('Windows reader preserves theme, submitted demos, retries and supplements t
       const summary = disclosures.nth(index);
       await summary.click();
       const details = summary.locator('..');
+      if (index === 0) assert.ok(await details.getByText(liveVector, { exact: true }).isVisible());
       assert.ok(await details.getByText(String(raw), { exact: true }).first().isVisible());
       assert.ok(await details.getByText(String(inner), { exact: true }).isVisible());
     }
@@ -320,6 +334,45 @@ test('Windows reader preserves theme, submitted demos, retries and supplements t
     await reopened.reload();
     await button('View learning report').waitFor();
     assert.equal(prompts[3].demoState, undefined);
+
+    await reopened.goto(link(mapping));
+    for (const name of ['formula', 'formula2']) {
+      const card = reopened.locator('[data-reading-figure="' + name + '"]');
+      await card.getByRole('button', { name: 'Expand focus workspace' }).click();
+      if (name === 'formula') {
+        await card.getByText('Implementation not located in this revision').waitFor();
+        assert.equal(await card.locator('a.module-source').count(), 0);
+      } else {
+        assert.equal(await card.locator('a.module-source').getAttribute('href'), graph.nodes[0].evidence.find(item => item.kind === 'code').url);
+      }
+    }
+    for (const job of [failedCard, oldCard]) {
+      await reopened.goto(link(job));
+      const card = reopened.locator('[data-reading-figure="formula"]');
+      await card.getByText('Original formula error', { exact: true }).waitFor();
+      assert.ok(await card.getByRole('button', { name: /Retry/ }).isEnabled());
+      assert.equal(await card.getByRole('button', { name: /Complete this demo/ }).count(), Number(job === oldCard));
+    }
+    await reopened.setViewportSize({ width: 1600, height: 1000 });
+    await reopened.goto(link(oldLesson));
+    const legacyAnswer = reopened.getByRole('textbox', { name: 'Your answer' });
+    await legacyAnswer.fill('My draft about the two angles.');
+    await field.fill('259');
+    assert.ok(await reopened.getByText('Connect the two readings.').isVisible());
+    await reopened.setViewportSize({ width: 580, height: 900 });
+    await button('Dialogue').click();
+    assert.equal(await field.isVisible(), false);
+    assert.ok(await visibleInViewport(legacyAnswer));
+    assert.ok(await visibleInViewport(reopened.getByText('Explain the observed angle.')));
+    await selector.selectOption('light');
+    await button('Demo').click();
+    assert.equal(await field.inputValue(), '259');
+    assert.equal(await legacyAnswer.inputValue(), 'My draft about the two angles.');
+    const skip = reopened.waitForResponse(response => response.url().endsWith('/' + oldLesson.id + '/skip'));
+    await button('Defer the original question').click();
+    assert.equal((await (await skip).json()).skipped, 1);
+    await reopened.getByText('This round is complete.').waitFor();
+    assert.equal(calls, 4);
 
     await reopened.goto(app.url + '/?paper=' + id + '&pdf=' + versionId);
     const evidencePage = await context.newPage();

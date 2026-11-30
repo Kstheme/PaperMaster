@@ -8,6 +8,8 @@ export const required = (value, name, max) => {
   if (!result) throw bad('模型未提供' + name + '。');
   return result;
 };
+export const markGuidance = 'marks: [{type:"point|vector|segment|rectangle",value,to,label}]. Points, vectors and segment endpoints require two coordinates, rectangles require [left,bottom,right,top]. For Cartesian dragging use drag:["xInput","yInput"]. To rotate a vector computed with ["polar",positiveConstantRadius,angleId], use angleInput:angleId instead of drag.';
+
 const idPattern = /^[a-z][a-z0-9_]{0,31}$/i;
 export const array = (value, min, max, label) => {
   if (!Array.isArray(value) || value.length < min || value.length > max) throw bad(label + '的数量或格式无效。');
@@ -54,7 +56,7 @@ export function parseDemo(value, graph) {
     ? { input: value.curve.input, output: value.curve.output } : undefined;
   const demo = { title: required(value.title, '演算标题', 120), latex: required(value.latex, '原理公式', 1000),
     objective: required(value.objective, '演算目标', 550), prediction: required(value.prediction, '预测提示', 350),
-    explanation: required(value.explanation, '结论解释', 750), module: graph?.nodes.some(node => node.id === value.module) ? value.module : graph?.focus,
+    explanation: required(value.explanation, '结论解释', 750), ...(graph?.nodes.some(node => node.id === value.module) && { module: value.module }),
     inputs, steps, outputs, marks, bars, curve,
     domain: Number.isFinite(value.domain) ? Math.min(10000, Math.max(.5, Math.abs(value.domain))) : 5 };
   let initial;
@@ -83,4 +85,13 @@ export function parseDemo(value, graph) {
     return [{ label: text(item.label, 50), observe: text(item.observe, 220), values }];
   });
   return { ...demo, scenarios };
+}
+
+export function optionalSimulation(value) {
+  if (!value) return {};
+  try { return { simulation: parseDemo(value) }; }
+  catch (error) {
+    if (error.code !== 'interactive_content') throw error;
+    return {}; // A malformed optional illustration must not discard the surrounding prose.
+  }
 }

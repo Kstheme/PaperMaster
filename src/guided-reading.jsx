@@ -24,6 +24,43 @@ function initialView(job) {
   return !job.guidedPosition && job.guidedReport ? 'report' : 'conversation';
 }
 
+export function useGuidedViewport(session, panel, path, ready) {
+  // A small screen can open below the library and paper headers. Bring the session
+  // into view once, then leave scrolling and keyboard focus under reader control.
+  useLayoutEffect(() => {
+    const el = session.current;
+    if (el && el.getBoundingClientRect().top > window.innerHeight * .45) el.scrollIntoView({ block: 'start' });
+  }, [path, ready]);
+
+  useLayoutEffect(() => {
+    if (!ready) return;
+    const el = panel.current;
+    const viewport = window.visualViewport;
+    function fit() {
+      const bottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
+      const height = Math.floor(bottom - Math.max(0, el.getBoundingClientRect().top) - 10);
+      el.style.setProperty('--guided-chat-height', Math.max(250, height) + 'px');
+    }
+    fit();
+    const resize = new ResizeObserver(fit);
+    const nav = session.current.querySelector(':scope > nav');
+    if (nav) resize.observe(nav);
+    const header = session.current.closest('main')?.querySelector('.guided-paper-details');
+    if (header) resize.observe(header);
+    window.addEventListener('resize', fit);
+    window.addEventListener('scroll', fit, { passive: true });
+    viewport?.addEventListener('resize', fit);
+    viewport?.addEventListener('scroll', fit);
+    return () => {
+      resize.disconnect();
+      window.removeEventListener('resize', fit);
+      window.removeEventListener('scroll', fit);
+      viewport?.removeEventListener('resize', fit);
+      viewport?.removeEventListener('scroll', fit);
+    };
+  }, [ready]);
+}
+
 export function GuidedReading({ job, library, onError, onNote, overview }) {
   const { t } = useLocale();
   const [snapshot, setSnapshot] = useState(job);
@@ -58,39 +95,7 @@ export function GuidedReading({ job, library, onError, onNote, overview }) {
     return () => { controller.abort(); clearTimeout(timer); };
   }, [path, busy, onError]);
 
-  // A small screen can open below the library and paper headers. Bring the session
-  // into view once, then leave scrolling and keyboard focus under reader control.
-  useLayoutEffect(() => {
-    const el = session.current;
-    if (el && el.getBoundingClientRect().top > window.innerHeight * .45) el.scrollIntoView({ block: 'start' });
-  }, [path]);
-
-  useLayoutEffect(() => {
-    if (view !== 'conversation') return;
-    const el = panel.current;
-    const viewport = window.visualViewport;
-    function fit() {
-      const bottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
-      const height = Math.floor(bottom - Math.max(0, el.getBoundingClientRect().top) - 10);
-      el.style.setProperty('--guided-chat-height', Math.max(250, height) + 'px');
-    }
-    fit();
-    const resize = new ResizeObserver(fit);
-    resize.observe(session.current.querySelector('nav'));
-    const header = session.current.closest('main')?.querySelector('.guided-paper-details');
-    if (header) resize.observe(header);
-    window.addEventListener('resize', fit);
-    window.addEventListener('scroll', fit, { passive: true });
-    viewport?.addEventListener('resize', fit);
-    viewport?.addEventListener('scroll', fit);
-    return () => {
-      resize.disconnect();
-      window.removeEventListener('resize', fit);
-      window.removeEventListener('scroll', fit);
-      viewport?.removeEventListener('resize', fit);
-      viewport?.removeEventListener('scroll', fit);
-    };
-  }, [view]);
+  useGuidedViewport(session, panel, path, view === 'conversation');
 
   function openView(next, focusId) {
     if (window.location.hash === '#guided-report' || window.location.hash.startsWith('#guided-route-question-')) {

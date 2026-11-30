@@ -17,7 +17,7 @@ import { components, figureChapter, figureKeys } from './reading-figures.js';
 import { solveDemo } from './interaction-math.js';
 import { prepareSource } from './interaction-source.js';
 import { modelServices, providers } from './providers.js';
-import { readerEvidenceMarkdown, graphCodeEvidence, paperIdentity, paperLocation, evidenceMarkdown, markdownText, uuid as idPattern } from './evidence.js';
+import { readerEvidenceMarkdown, matchesSnapshot, graphCodeEvidence, paperIdentity, paperLocation, evidenceMarkdown, markdownText, uuid as idPattern } from './evidence.js';
 import { followupService } from './followups.js';
 import { highlightService } from './highlights.js';
 import { deliveryMarkdown, methodTables } from './method-tables.js';
@@ -558,15 +558,24 @@ function exportJob(library, job, key, title = true) {
     ...identity,
     ...(repo ? [`仓库：${repo.url}/tree/${repo.commit}`] : []),
   ];
-  const citation = item => readerEvidenceMarkdown(item, job.generationLanguage);
+  const supplements = library.get('demoSupplements', job.id)?.items ?? {};
+  const citation = item => {
+    if (!matchesSnapshot(item, repo)) return '';
+    const link = readerEvidenceMarkdown(item, job.generationLanguage);
+    return link && item.quote ? link + ' · ' + markdownText(item.quote) : link;
+  };
   function describeFigure(name) {
     const record = job.interaction.components[name];
     const data = record?.data;
     if (!data) return ['#### ' + components[name] + ' · 待补齐', record?.error || '尚未生成'];
     if (name.startsWith('graph')) {
-      return ['#### ' + (data.title || components[name]), data.intro, ...data.nodes.map(node =>
-        `- **${node.title}**：${node.why} 输入 ${node.input}，输出 ${node.output}。` +
-        (node.code ? ` 实现：\`${node.code.file}\`${node.code.symbol ? ' · ' + node.code.symbol : ''}。` : '') + ' ' + graphCodeEvidence(node, repo).map(citation).filter(Boolean).join('、'))];
+      return ['#### ' + (data.title || components[name]), data.intro, ...data.nodes.map(node => {
+        const evidence = graphCodeEvidence(node, repo).filter(item => matchesSnapshot(item, repo));
+        const located = evidence.some(item => item.kind === 'code' && item.file === node.code?.file);
+        return `- **${node.title}**：${node.why} 输入 ${node.input}，输出 ${node.output}。` +
+          (located ? ` 实现：\`${node.code.file}\`${node.code.symbol ? ' · ' + node.code.symbol : ''}。` : '') +
+          ' ' + evidence.map(citation).filter(Boolean).join('、');
+      })];
     }
     if (name.startsWith('formula')) return ['#### ' + data.title + ' · 教学演示', '$$\n' + data.latex + '\n$$', data.objective, data.explanation];
     const cell = value => String(value ?? '未确认').replaceAll('|', '\\|').replace(/\s*\n\s*/g, ' ');
@@ -595,7 +604,12 @@ function exportJob(library, job, key, title = true) {
       });
     parts.push(`### ${section.title}`, ...[section.summary, takeaways, ...body]
       .filter(Boolean), ...(section.model ? [`模型：${section.model}`] : []));
-    const citations = section.evidence?.map(citation).filter(Boolean);
+    const supplementEvidence = ['chapter', 'repository', ...keys.filter(name => name.startsWith('formula'))]
+      .flatMap(kind => supplements[section.key + '/' + kind]?.graph?.nodes ?? [])
+      .flatMap(node => node.evidence ?? []);
+    const standalone = section.walkthrough ?? section.graph;
+    const citations = [...new Set([...(section.evidence ?? []), ...(standalone?.nodes ?? []).flatMap(node => node.evidence ?? []),
+      ...supplementEvidence].map(citation).filter(Boolean))];
     if (citations?.length) parts.push('本章证据\n\n' + citations.map(link => '- ' + link).join('\n'));
     if (section.searched) parts.push('已查阅文件：' + section.searched.map(markdownText).join('、'));
   }

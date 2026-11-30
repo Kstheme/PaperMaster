@@ -846,7 +846,7 @@ test('local library, four API protocols, reading, retries, exercise recovery and
       return fixtureStream(url, {
         title: second ? '平方映射' : '二维拉伸', latex: second ? 'y=x^2' : 'y=2x',
         objective: '观察输入输出关系', explanation: '通过运算得到输出', prediction: '把横坐标加倍会发生什么？',
-        module: 'in', inputs: [{ id: 'x', min: -2, max: 2, value: 1, step: .1, label: '横坐标' }],
+        ...(second && { module: 'invented' }), inputs: [{ id: 'x', min: -2, max: 2, value: 1, step: .1, label: '横坐标' }],
         steps: [{ id: 'y', expr: second ? ['mul', 'x', 'x'] : ['mul', 'x', 2], label: '输出' }],
         outputs: ['y'], curve: { input: 'x', output: 'y' },
         scenarios: [{ label: '移到坐标原点', observe: '输出回到零。', values: { x: 0 } },
@@ -872,10 +872,18 @@ test('local library, four API protocols, reading, retries, exercise recovery and
         figures.map(item => item.marker + '\n\n图后说明').join('\n\n') });
     }
     const sample = [{ title: '取值', input: '2', operation: '加 1', output: '3' }, { title: '汇总', input: '3', operation: '取值', output: '3' }];
+    if (prompt.includes('当前小节：论文全貌')) {
+      assert.match(prompt, /\[PDF page 1\]/);
+      assert.match(prompt, /kind:"paper",page,quote/);
+      return fixtureStream(url, { markdown: 'Readable skim', simulation: { unsupported: true }, sample,
+        evidence: [null, { kind: 'paper', page: 2, quote: 'an attention mechanism' },
+          { kind: 'paper', page: 1, quote: 'fabricated quote' }, { kind: 'paper', page: 1, quote: 'an attention mechanism' }] });
+    }
     return fixtureStream(url, {
       summary: '核心结论', takeaways: ['核对关键对照', '明确适用边界'],
       ...(prompt.includes('当前小节：方法与关键公式')
-        ? { markdown: '###关键运算\n\n上文\n\n[[PAPERMASTER_DEMO]]\n\n下文', sample, simulation: legacySoftmaxDemo(key => key) }
+        ? { markdown: '###关键运算\n\n上文\n\n[[PAPERMASTER_DEMO]]\n\n下文', sample,
+          evidence: [{ kind: 'paper', page: 1, quote: 'an attention mechanism' }], simulation: legacySoftmaxDemo(key => key) }
         : { markdown: '阅读结果' }),
     });
   };
@@ -963,6 +971,10 @@ test('local library, four API protocols, reading, retries, exercise recovery and
   app = undefined;
   await start();
   assert.equal((await call('library')).connections.find(item => item.id === codex.id).model, 'fixture-codex');
+  const [citation] = (await call('jobs/' + deep.id)).sections[1].evidence;
+  assert.equal(citation.versionId, primary.versionId);
+  assert.equal(citation.quote, 'an attention mechanism');
+  assert.ok(exported.includes('&pdf=' + primary.versionId + '&page=1'));
   const after = await call(route + '/exercise');
   assert.equal(after.question.id, initial.question.id);
   assert.match(after.attempts[0].feedback, /分母/);
@@ -972,7 +984,15 @@ test('local library, four API protocols, reading, retries, exercise recovery and
   for (const mode of ['skim', 'compare', 'question']) {
     const job = await request(mode, mode === 'compare' ? { papers: [{ id: primary.id }, { id: secondary.id }] }
       : mode === 'question' ? { focus: 'softmax' } : {});
-    assert.equal((await wait(job.id)).status, 'completed');
+    const result = await wait(job.id);
+    assert.equal(result.status, 'completed');
+    if (mode === 'skim') {
+      const [section] = result.sections;
+      assert.equal(section.simulation, undefined);
+      assert.equal(section.sample.length, 2);
+      assert.equal(section.markdown, 'Readable skim');
+      assert.deepEqual(section.evidence, [citation]);
+    }
   }
   const longRun = await request('skim', { focus: '取消测试' });
   for (let i = 0; i < 60 && !received.some(item => item.prompt.includes('"focus":"取消测试"')); i++) await delay(30);
@@ -1014,6 +1034,9 @@ test('local library, four API protocols, reading, retries, exercise recovery and
   assert.equal(ready.interaction.components.formula2.status, 'ready');
   assert.equal(ready.interaction.components.graphDetail.status, 'ready');
   assert.equal(ready.interaction.components.graphDetail.data.nodes[0].code?.file, 'src/model.js');
+  for (const key of ['formula', 'formula2']) {
+    assert.equal(Object.hasOwn(ready.interaction.components[key].data, 'module'), false);
+  }
   assert.equal(ready.interaction.components.formula2.data.scenarios.length, 1);
   assert.equal(ready.interaction.components.main.status, 'ready');
   assert.deepEqual(ready.interaction.components.main.data.rows[0].values, [21, null]);
@@ -3002,8 +3025,12 @@ test('deep-read generation language follows the interface unless overridden', as
   const directory = await mkdtemp(join(tmpdir(), 'papermaster-language-'));
   const prompts = [];
   const remoteFetch = async (url, options) => {
-    prompts.push(JSON.parse(options.body).input);
-    return fixtureStream(url, { summary: 'kept', takeaways: ['one'], markdown: 'stored reading body' });
+    const prompt = JSON.parse(options.body).input;
+    prompts.push(prompt);
+    if (prompt.includes('Component: ')) return fixtureStream(url, { unavailable: 'Missing source for ' + /Component: (\w+)/.exec(prompt)[1] });
+    const sample = ['Input', 'Output'].map(title => ({ title, input: 'x', operation: 'copy', output: 'x' }));
+    return fixtureStream(url, { summary: 'kept', takeaways: ['one'], markdown: 'stored reading body',
+      sample, simulation: { inputs: [] }, evidence: { page: 'invalid' } });
   };
   const vault = { async set() {}, async get() { return 'fixture-key'; } };
   const app = await createApp({ directory, remoteFetch, vault });
@@ -3036,7 +3063,7 @@ test('deep-read generation language follows the interface unless overridden', as
   assert.deepEqual((await call('library')).language, { interface: 'zh', generation: null, effective: 'zh' });
   const uploaded = await fetch(app.url + '/api/papers?name=language.pdf', {
     method: 'POST', headers: { 'x-papermaster-session': token, 'content-type': 'application/pdf' },
-    body: pdf('Language paper', 'This article describes algorithms experiments and an attention mechanism using evaluated methods and assumptions.'),
+    body: pdf('Language paper', 'This article describes algorithms experiments and an attention mechanism using evaluated methods and assumptions.\nTable 1: Main results\nTable 2: Ablation results'),
   });
   assert.equal(uploaded.status, 201);
   const paper = await uploaded.json();
@@ -3050,6 +3077,9 @@ test('deep-read generation language follows the interface unless overridden', as
   assert.equal(chinese.generationLanguage, 'zh');
   assert.equal(chinese.sections[0].title, '论文速览');
   assert.equal(chinese.sections[0].markdown, 'stored reading body');
+  assert.equal(chinese.sections[1].sample.length, 2);
+  assert.equal(chinese.sections[1].simulation, undefined);
+  assert.equal(chinese.sections[1].evidence, undefined);
   const defaultPrompts = takePrompts();
   assert.ok(defaultPrompts.every(prompt => prompt.includes('使用中文，保留关键英文术语。') && !prompt.includes('Write in English.')));
   assert.match(defaultPrompts[0], /当前小节：论文速览。/);
@@ -3070,8 +3100,23 @@ test('deep-read generation language follows the interface unless overridden', as
   assert.ok(englishPrompts.every(prompt => prompt.includes('Write in English.') && !prompt.includes('使用中文')));
   assert.match(englishPrompts[0], /Section: Paper overview\./);
 
+  const illustrated = await finish((await call('jobs', { method: 'POST', status: 202,
+    json: { mode: 'deep', interactive: true, papers: [{ id: paper.id }], connectionId: connection.id } })).id);
+  const cards = prompts.splice(0).filter(prompt => prompt.includes('Component: '));
+  assert.deepEqual(cards.map(prompt => /Component: (\w+)/.exec(prompt)[1]), ['graph', 'graphDetail', 'formula', 'formula2', 'main', 'ablation']);
+  assert.ok(cards.every(prompt => prompt.includes('reader-facing text in English')));
+  assert.match(cards[2], /angleInput/);
+  const failed = illustrated.interaction.components.formula;
+  assert.equal(failed.status, 'failed');
+  assert.equal(failed.error, 'Missing source for formula');
+  const path = 'jobs/' + illustrated.id;
+  await call(path + '/demo-supplement/mechanism/formula', { method: 'POST', json: {}, status: 409 });
+  assert.equal(prompts.length, 0);
   const override = await call('settings/language', { method: 'PUT', json: { generation: 'zh' } });
   assert.deepEqual(override, { interface: 'en', generation: 'zh', effective: 'zh' });
+  await call(path + '/component/formula', { method: 'POST', json: {}, status: 202 });
+  assert.deepEqual((await finish(illustrated.id)).interaction.components.formula, failed);
+  assert.deepEqual(prompts.splice(0), [cards[2]]);
   const chineseAgain = await finish((await call('jobs', {
     method: 'POST', status: 202, json: { mode: 'deep', papers: [{ id: paper.id }], connectionId: connection.id },
   })).id);
@@ -3310,7 +3355,9 @@ test('follow-ups and method candidates follow the generation language without re
       const content = JSON.parse(prompt.split('\n\n').at(-1));
       return fixtureStream(url, { decisions: content.items.map(item => ({ id: item.id, direct: true })) });
     }
-    return fixtureStream(url, { summary: 'kept', takeaways: ['one'], markdown: 'stored reading body' });
+    const sample = ['Input', 'Output'].map(title => ({ title, input: 'x', operation: 'copy', output: 'x' }));
+    return fixtureStream(url, { summary: 'kept', takeaways: ['one'], markdown: 'stored reading body',
+      sample, simulation: { inputs: [] }, evidence: { page: 'invalid' } });
   };
   const vault = { async set() {}, async get() { return 'fixture-key'; } };
   const app = await createApp({ directory, remoteFetch, vault });
@@ -3337,7 +3384,7 @@ test('follow-ups and method candidates follow the generation language without re
 
   const uploaded = await fetch(app.url + '/api/papers?name=bilingual.pdf', {
     method: 'POST', headers: { 'x-papermaster-session': token, 'content-type': 'application/pdf' },
-    body: pdf('Language paper', 'This article describes algorithms experiments and an attention mechanism using evaluated methods and assumptions.'),
+    body: pdf('Language paper', 'This article describes algorithms experiments and an attention mechanism using evaluated methods and assumptions.\nTable 1: Main results\nTable 2: Ablation results'),
   });
   assert.equal(uploaded.status, 201);
   const paper = await uploaded.json();

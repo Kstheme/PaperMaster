@@ -13,7 +13,7 @@ import { ConnectionPicker, EffortField, modelTool, paperMatches, useAction, useC
 import { MotionTabsList, positionHighlight } from './interface-motion.jsx';
 import { FirstReading, firstReadingSkipped, rememberFirstReading } from './first-reading.jsx';
 import { ZoteroImport } from './zotero-import.jsx';
-import { GuidedReading } from './guided-reading.jsx';
+import { GuidedReading, useGuidedViewport } from './guided-reading.jsx';
 import { ZoteroNote } from './zotero-note.jsx';
 import { figureChapter, figureKeys } from '../server/reading-figures.js';
 import { LocaleProvider, translate, useLocale } from './locale.jsx';
@@ -582,11 +582,10 @@ function JobView({ job, paper, library, onJob, onError, onNote }) {
         { method: 'POST', json: { sendImages } })))}>{t('startGenerating')}</button>
     </details>}
     {!job.integratedRepo && repositoryPanel}
-    {isLesson && <a className="exercise-link" href="#guided-exercise">{t('jumpExercise')}</a>}
-    {guided && job.guidedPlan ? <GuidedReading {...{ job, library, onError, onNote }} overview={reader}/> : reader}
+    {isLesson ? <Exercise key={job.id} {...{ job, library, onError, reader }}/>
+      : guided && job.guidedPlan ? <GuidedReading {...{ job, library, onError, onNote }} overview={reader}/> : reader}
     {job.integratedRepo && repositoryPanel}
     {!guided && <ReadingSources job={job}/>}
-    {isLesson && <Exercise key={job.id} job={job} library={library} onError={onError}/>}
     </div>
     {canFollow && <Followups job={job} library={library} open={followupsOpen} onHide={() => toggleFollowups(false)}
       intent={intent} currentChapter={currentChapter && { section: currentChapter.key, title: currentChapter.title }}
@@ -595,7 +594,9 @@ function JobView({ job, paper, library, onJob, onError, onNote }) {
   </div>;
 }
 
-function Exercise({ job, library, onError }) {
+function Exercise({ job, library, onError, reader }) {
+  const { t } = useLocale();
+  const [pane, setPane] = useState('demo');
   const [state, setState] = useState(null);
   const [attempt, setAttempt] = useState(null);
   const [feedback, setFeedback] = useState('');
@@ -636,39 +637,49 @@ function Exercise({ job, library, onError }) {
     timer = setTimeout(poll, 500);
     return () => { ignore = true; clearTimeout(timer); };
   }, [attemptId, inFlight, reload, onError]);
-  if (!state) return <p className="muted" role="status">正在恢复题目…</p>;
+  const panel = useRef(null);
+  useGuidedViewport(panel, panel, root, Boolean(state));
+  if (!state) return <>{reader}<p className="muted" role="status">{t('legacy.loading')}</p></>;
   const stopped = attempt && ['failed', 'interrupted', 'cancelled'].includes(attempt.status);
-  return <section className="panel exercise" id="guided-exercise">
-    <div className="row-between"><h2>引导练习</h2><span className="muted">已验证 {state.passed} / {state.total} · 暂缓 {state.skipped}</span></div>
-    {feedback && <div className="feedback"><strong>上一条反馈</strong><Markdown>{feedback}</Markdown></div>}
-    {!state.question && <p>本轮练习已结束。</p>}
-    {state.question && <>
-      <p className="muted">{state.question.objective}</p>
-      <Markdown>{state.question.prompt}</Markdown>
-      {inFlight && <p className="muted" role="status">正在整理答题反馈…</p>}
-      {stopped && <p className="error" role="alert">{attempt.error || stateLabels[attempt.status]}</p>}
-      <form onSubmit={event => {
+  return <div ref={panel} className="guided-session-body"><section className="guided-conversation" id="guided-exercise" data-demo-pane={pane}>
+    <header className="guided-chat-header"><h2>{t('mode.guided')}</h2><span>{t('legacy.progress', state)}</span></header>
+    <div className="guided-question-bar">
+      {state.question ? <Markdown>{state.question.prompt}</Markdown> : <p>{t('legacy.finished')}</p>}
+      <div className="guided-pane-switch">{['demo', 'dialogue'].map(name => <button type="button" key={name}
+        aria-pressed={pane === name} onClick={() => setPane(name)}>{t('pane.' + name)}</button>)}</div>
+    </div>
+    <div className="guided-question-body">
+      <div className="guided-demo-scroll">{reader}</div>
+      <div className="guided-chat-scroll">
+        {state.question && <p>{state.question.objective}</p>}
+        {feedback && <div className="feedback"><strong>{t('legacy.previous')}</strong><Markdown>{feedback}</Markdown></div>}
+        {inFlight && <p className="muted" role="status">{t('legacy.waiting')}</p>}
+        {stopped && <p className="error" role="alert">{attempt.error || t('status.' + attempt.status)}</p>}
+      </div>
+    </div>
+    {state.question && <footer className="guided-chat-footer"><form className="guided-reply" onSubmit={event => {
         event.preventDefault();
+        setPane('dialogue');
         run(async () => {
           setAttempt(await api(root + '/answer', { method: 'POST', json: { questionId: state.question.id, connectionId: connection, answer, effort } }));
         });
       }}>
-        <label>你的推理<textarea rows="4" value={answer} onChange={event => setAnswer(event.target.value)} required maxLength={6000}/></label>
+        <label>{t('guided.answer')}<textarea rows="4" value={answer} onChange={event => setAnswer(event.target.value)} required maxLength={6000}/></label>
         <div className="actions">
-          <ConnectionPicker library={library} value={connection} onChange={setConnection}/>
-          <EffortField connection={model} catalog={catalog} value={effort} onChange={setEffort} inherit/>
-          <button className="primary" disabled={inFlight || busy || !answer.trim() || !connection}>提交</button>
-          {inFlight ? <button type="button" onClick={() => run(async () => setAttempt(await api(`jobs/${attemptId}/stop`, { method: 'POST' })))}>停止反馈</button> :
+          <ConnectionPicker library={library} value={connection} onChange={setConnection}
+            label={t('connection')} placeholder={t('chooseConnection')} localModel={t('localModel')}/>
+          <EffortField connection={model} catalog={catalog} value={effort} onChange={setEffort} inherit localize label={t('effort')}/>
+          <button className="primary" disabled={inFlight || busy || !answer.trim() || !connection}>{t('guided.submit')}</button>
+          {inFlight ? <button type="button" onClick={() => run(async () => setAttempt(await api(`jobs/${attemptId}/stop`, { method: 'POST' })))}>{t('guided.stop')}</button> :
             <button type="button" disabled={busy} onClick={() => run(async () => {
               setState(await api(root + '/skip', { method: 'POST', json: { questionId: state.question.id } }));
               setAttempt(null); setAnswer(''); setFeedback('');
-            })}>暂缓此题</button>}
+            })}>{t('guided.defer')}</button>}
           {stopped && <button type="button" disabled={busy || !connection} onClick={() => run(async () =>
-            setAttempt(await api(`jobs/${attemptId}/resume`, { method: 'POST', json: { connectionId: connection, effort } })))}>续跑上次反馈</button>}
+            setAttempt(await api(`jobs/${attemptId}/resume`, { method: 'POST', json: { connectionId: connection, effort } })))}>{t('guided.retryFeedback')}</button>}
         </div>
-      </form>
-    </>}
-  </section>;
+      </form></footer>}
+  </section></div>;
 }
 
 function App() {
@@ -769,7 +780,7 @@ function App() {
     onJob(job);
   }
 
-  const guidedSession = tab === 'result' && current?.guidedVersion === 1 && Boolean(current.guidedPlan);
+  const guidedSession = tab === 'result' && current?.mode === 'guided' && (Boolean(current.guidedPlan) || current.status === 'completed');
   if (pdfRequest && (incoming.has('page') || !requestedPdf)) {
     const page = incoming.get('page');
     const validPage = /^[1-9]\d*$/.test(page) && Number(page) <= (requestedPdf?.pages ?? Infinity);

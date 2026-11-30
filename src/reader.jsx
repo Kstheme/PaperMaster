@@ -1,3 +1,4 @@
+import { matchesSnapshot } from '../server/evidence.js';
 import { EvidenceCard } from './evidence-card.jsx';
 import React, { memo, useMemo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import * as Tabs from '@radix-ui/react-tabs';
@@ -277,7 +278,7 @@ export function Reader({ id, sections, supplements, onAppend, busy, figures, ren
           {toolbarHighlight && <button type="button" className="reading-highlight-write" onClick={() => deleteHighlight(toolbarHighlight)}>{t('deleteHighlight')}</button>}
         </div>}
         {(active.searched || active.evidence) && <EvidenceCard label={t('chapterEvidence')}>
-          <EvidenceLinks items={active.evidence} implementation={Boolean(active.searched)}/>
+          <EvidenceLinks items={active.evidence?.filter(item => matchesSnapshot(item, repo))} implementation={Boolean(active.searched)}/>
           {!!active.searched?.length && <details><summary>{t('filesConsulted')}</summary><ul>{active.searched.map(file => <li key={file}><code>{file}</code></li>)}</ul></details>}
         </EvidenceCard>}
         {sections.length > 1 && <nav className="chapter-pagination" aria-label={t('adjacentChapters')}>

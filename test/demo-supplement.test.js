@@ -40,19 +40,28 @@ test('only the requested historical demo is supplemented; failure, retry and reo
   const figures = { ...job, id: randomUUID(), formatVersion: 4, mode: 'deep',
     interaction: { components: { formula: { status: 'ready', data: { title: 'Historical formula', explanation: 'Original formula prose' } },
       formula2: { status: 'ready', data: proposal.geometry } } } };
+  const stale = { kind: 'code', repo: repo.url, commit: 'a'.repeat(40), file: 'stale.js', from: 1, to: 2 };
+  const pinned = { ...stale, commit: repo.commit, file: 'current.js' };
+  const block = figures.sections[1].repository;
+  block.evidence = [stale, pinned];
+  block.graph = { nodes: [{ title: 'Block step', evidence: [stale, { ...pinned, from: 2 }] }] };
+  figures.sections[1].evidence = [stale, { ...pinned, to: 4 }];
+  figures.interaction.components.graph = { status: 'ready', data: { nodes: [{ title: 'Graph step', evidence: [stale, { ...pinned, to: 5 }] }] } };
   library.put('jobs', figures);
   await mkdir(join(library.files, paper.id));
-  await writeFile(library.path(paper.id, version.id + '.json'), JSON.stringify(['', '', '', context.pages[0].text]));
+  await writeFile(library.path(paper.id, version.id + '.json'), JSON.stringify(['', '', '', context.pages[0].text + ' Multiply the side lengths.']));
   await writeFile(library.path(paper.id, 'note.md'), 'Original main note');
   library.close();
 
   const prompts = [];
+  const secondQuote = 'Multiply the side lengths.';
   const codex = { async generate({ prompt }) {
     prompts.push(prompt);
     if (prompts.length === 1) throw new AppError('Controlled failure', 502);
     const data = prompt.includes('Sibling repository demo')
       ? { ...proposal, geometry: { ...proposal.geometry, latex: 'unsubstantiated' } } : proposal;
-    return { model: 'fixture', text: JSON.stringify(data) };
+    return { model: 'fixture', text: JSON.stringify({ ...data, steps: [...data.steps,
+      { title: 'Check', operation: 'Check the area.', evidence: [{ kind: 'paper', page: 4, quote: secondQuote }] }] }) };
   } };
   let app, token;
   async function start() {
@@ -90,6 +99,7 @@ test('only the requested historical demo is supplemented; failure, retry and reo
   assert.deepEqual(saved.graph.nodes[0].evidence.map(item => item.kind), ['paper']);
   assert.equal(saved.graph.nodes[0].evidence[0].versionId, version.id);
   assert.equal(saved.graph.nodes[0].snippet, undefined);
+  assert.match(prompts[0], /angleInput/);
   await app.close();
   await start();
   const { demoSupplements, ...reopened } = await get(path);
@@ -106,7 +116,20 @@ test('only the requested historical demo is supplemented; failure, retry and reo
   assert.equal((await call(figurePath + 'formula', true)).status, 200);
   assert.match(prompts.at(-1), /Original formula prose/);
   assert.doesNotMatch(prompts.at(-1), /Original area explanation|Previous explanation/);
+  const markdown = (await get('jobs/' + figures.id + '/note')).markdown;
+  assert.doesNotMatch(markdown, /stale\.js/);
+  for (const range of ['#L1-L2', '#L2', '#L1-L4', '#L1-L5']) assert.ok(markdown.includes('current.js' + range + '>'), range);
+  assert.ok(markdown.includes('&pdf=' + version.id + '&page=4'));
+  const chapterExport = (await get(path + '/note')).markdown;
+  assert.ok(chapterExport.includes('&pdf=' + version.id + '&page=4'));
+  assert.ok(chapterExport.includes(secondQuote));
+  assert.ok(chapterExport.includes('A = w h'));
   assert.deepEqual((await get('jobs/' + figures.id)).interaction, figures.interaction);
   assert.deepEqual(await get(path + '/exercise'), exercise);
   assert.equal((await get('papers/' + paper.id + '/note')).markdown, 'Original main note');
+  const append = section => fetch(app.url + '/api/papers/' + paper.id + '/append', { method: 'POST',
+    headers: { 'X-PaperMaster-Session': token, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ jobId: job.id, section }) }).then(response => response.json());
+  assert.ok(!(await append('overview')).markdown.includes(secondQuote));
+  assert.ok((await append('mechanism')).markdown.includes(secondQuote));
 });

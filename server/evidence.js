@@ -58,7 +58,7 @@ export function matchesSnapshot(item, repo) {
 
 const compact = text => text.trim().replace(/\s+/g, ' ').toLowerCase();
 
-export function validateEvidence(raw, { material, pages, repo, files = [], saved = {} }) {
+export function validateEvidence(raw, { material, pages, repo, files = [], saved = {}, includeQuote = false }) {
   if (!Array.isArray(raw)) return [];
   return raw.slice(0, 8).flatMap(item => {
     if (item?.kind === 'saved' && typeof item.id === 'string' && Object.hasOwn(saved, item.id)) return [saved[item.id]];
@@ -67,7 +67,8 @@ export function validateEvidence(raw, { material, pages, repo, files = [], saved
       const source = pages.find(page => page.page === item.page);
       if (!source || !compact(source.text).includes(compact(item.quote))) return [];
       const label = typeof item.label === 'string' && compact(source.text).includes(compact(item.label)) ? item.label.slice(0, 120) : undefined;
-      return [paperLocation(paperIdentity(material), item.page, label)];
+      const location = paperLocation(paperIdentity(material), item.page, label);
+      return [includeQuote ? { ...location, quote: item.quote.trim() } : location];
     }
     if (item.kind === 'code' && repo) {
       const file = files.find(file => file.name === item.file);
@@ -77,7 +78,8 @@ export function validateEvidence(raw, { material, pages, repo, files = [], saved
       const lines = numberedExcerpt(file);
       const quote = Array.from({ length: to - from + 1 }, (_, index) => lines[from + index]);
       if (quote.some(line => line === undefined) || !compact(quote.join('\n')).includes(compact(item.quote))) return [];
-      return [codeLocation(repo, file.name, from, to)];
+      const location = codeLocation(repo, file.name, from, to);
+      return [includeQuote ? { ...location, quote: item.quote.trim() } : location];
     }
     return [];
   });

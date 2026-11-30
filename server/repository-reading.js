@@ -4,6 +4,7 @@ import { loadPaper, readRepositorySources } from './import.js';
 import { codeLocation, modelObject, numberedExcerpt, relevantPages, validateEvidence } from './evidence.js';
 import { parseDemo } from './demo-schema.js';
 import { isRenderableMath } from './stream-markdown.js';
+import { markGuidance } from './interaction-schema.js';
 import { demoOperations } from './interaction-math.js';
 
 export const repositoryChapters = [
@@ -84,7 +85,7 @@ export async function generateRepositoryChapters({ library, models, connection, 
     job.integratedRepo ? [
       '顶层加 sample，写出贯穿三组的同一个有具体值或字段的代表性输入，以及它的来源。若是构造示例，明确为教学样本。三组沿这个样本从数据构造、模块变换到输出或实验复用，不更换样本；缺环节就标出。',
       '每组可另加 steps，按阅读顺序写 2–5 步，字段 title、why、input、operation、output、evidence 数组（格式同上）。实现映射必须有代码证据。对应论文时同时给论文证据，并加 concept（公式、图或论文步骤名）与 mapping（符号具体对应哪个代码对象、运算或模块）。只在源码支持时描述为直接调用。正文说明容易忽略的条件和证据缺口。',
-      `几何机制可加 geometry，使用 title,latex,objective,prediction,explanation,domain、inputs:[{id,label,min,max,value,step}]、steps:[{id,label,expr}]、outputs:[计算id]、marks:[{type:"point|vector|segment|rectangle",value,to,label,drag:["横坐标输入id","纵坐标输入id"]}]。expr 使用变量、数值和 [运算,...参数]，支持 ${demoOperations}。polar(正半径,角度输入) 的 vector 可用 angleInput 绑定旋转。教学步骤若有论文原文依据可加 formula（从该步论文 evidence.quote 逐字截取的公式）和 quantities（相关变量及图形值 id 数组），缺少源码时保留论文证据。`,
+      `几何机制可加 geometry，使用 title,latex,objective,prediction,explanation,domain、inputs:[{id,label,min,max,value,step}]、steps:[{id,label,expr}]、outputs:[计算id]。${markGuidance} expr 使用变量、数值和 [运算,...参数]，支持 ${demoOperations}。教学步骤若有论文原文依据可加 formula（从该步论文 evidence.quote 逐字截取的公式）和 quantities（相关变量及图形值 id 数组），缺少源码时保留论文证据。`,
       '每组可加 reuse，写出一条可迁移的做法、前提与光靠当前记录无法验证的事。针对有明确源码输出的步骤，可加 quiz: {"question":"基于当前样本的一道输出预测题","alternatives":["错误输出1","错误输出2"],"explanation":"解释源码如何给出 output"}。此时 output 必须是该题准确、简短的正确选项。材料不足时省略题目。markdown 以 250–450 字概括必要细节。',
     ].join('\n') : '',
     JSON.stringify({ focus: job.focus, chapters: repositoryChapters, pages,
@@ -118,7 +119,7 @@ export function repositoryGraph({ steps, reuse, geometry: rawGeometry }, title, 
   const limits = { title: 65, why: 450, input: 260, operation: 500, output: 260 };
   const nodes = steps.slice(0, 6).flatMap((step, stage) => {
     const details = Object.fromEntries(Object.entries(limits).map(([key, limit]) => [key, bounded(step?.[key], limit)]));
-    const evidence = validateEvidence(step?.evidence, context);
+    const evidence = validateEvidence(step?.evidence, { ...context, includeQuote: true });
     const code = evidence.find(item => item.kind === 'code' && /^[0-9a-f]{40}$/i.test(item.commit));
     const paper = evidence.find(item => item.kind === 'paper');
     if (!details.title || !details.operation || !(code || paper)) return [];

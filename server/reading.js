@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { AppError, requiredText } from './errors.js';
 import { loadPaper } from './import.js';
 import { generateInteraction, formulaPrompt } from './interaction.js';
-import { parseDemo } from './interaction-schema.js';
+import { optionalSimulation } from './interaction-schema.js';
 import { components, figureChapter, figureKeys } from './reading-figures.js';
 import { sourcesIn } from './interaction-source.js';
 import { readingFigureParts } from './reading-markdown.js';
@@ -12,7 +12,7 @@ import { readLanguage } from './language.js';
 import { choosePrompt } from './prompt-language.js';
 import { readingProse } from './stream-markdown.js';
 import { readingCompletionTime } from './reading-history.js';
-import { guidedMaterial, guidedOverview, guidedPrompt, guidedStages, parseGuidedPlan } from './guided-reading.js';
+import { guidedReferences, guidedMaterial, guidedOverview, guidedPrompt, guidedStages, parseGuidedPlan } from './guided-reading.js';
 import { createGuidedExercise } from './guided-exercise.js';
 import { createGuidedReport, guidedProgress, guidedReportDifference, guidedTurn } from './guided-progress.js';
 
@@ -359,7 +359,7 @@ export function createReadingService(library, models, onDeepReadCompleted) {
           maxTokens: key === 'evidence' ? 4200 : 3400,
         });
         run.controller.signal.throwIfAborted();
-        const section = parseSection(result.text, key, title);
+        const section = parseSection(result.text, key, title, texts[0]);
         if (prose) {
           section.markdown = prose.finish(section.markdown);
           if (section.summary) section.summary = prose.finish(section.summary) || undefined;
@@ -375,7 +375,7 @@ export function createReadingService(library, models, onDeepReadCompleted) {
             section.markdown = '[[FIGURE:' + block.key + ']]\n\n' + section.markdown;
           }
           section.repository = block;
-          section.evidence = block.evidence;
+          section.evidence = [...(section.evidence || []), ...(block.evidence || [])];
         }
         job = update(job, { draft: undefined, sections: [...job.sections, { ...section, model: result.model, connectionId: job.connectionId,
           effort: result.effort, effectiveEffort: result.effectiveEffort } ] });
@@ -501,9 +501,11 @@ function buildPrompt(job, texts, repo, key, title, goal) {
       ' Add one example only for a key mechanism that needs a hands-on check: you may add a sample array (2–5 steps, each with title, input, operation, and output). Use one simple set of values across the steps. A formula walkthrough may substitute numbers step by step, check intermediate quantities and the output, and say what change to watch. For an interactive formula, supply a simulation object using the formula schema below. After the relevant formula or step is clear, insert [[PAPERMASTER_DEMO]] once on its own line, with blank lines around it, then continue explaining the observed behavior. Omit the example fields and the marker when they do not apply.',
       ' 仅对需要动手验证的关键机制加入一个示例：可添加 sample 数组（2–5 步，每步含 title、input、operation、output）。用同一份简单数据贯穿各步；公式演算可逐步代入数值，核对中间量与输出，最后指出应观察的变化。需要可调公式时，按下方公式结构提供 simulation 对象。在相关公式或步骤讲清之后单独一行插入一次 [[PAPERMASTER_DEMO]]，前后留空行，其后继续解释观察到的行为。不适用时省略示例字段和标记。')
     : '';
+  const chapterEvidence = key === 'skim' || key === 'mechanism';
   const material = texts.map(({paper, version, pages}) => ({
     title: paper.title, version: version.arxivVersion || version.name,
-    material: selectText(pages, job.focus, key, Math.floor((repo ? 48_000 : 72_000) / texts.length)),
+    material: selectText(chapterEvidence
+      ? pages.map((text, index) => text.trim() && '[PDF page ' + (index + 1) + ']\n' + text) : pages, job.focus, key, Math.floor((repo ? 48_000 : 72_000) / texts.length)),
   }));
   const already = job.sections.filter(item => item.markdown).map(item => ({
     title: item.title, summary: item.summary || readingFigureParts(item.markdown).map(part => part.markdown).join('\n\n').slice(0, 1000),
@@ -537,6 +539,7 @@ function buildPrompt(job, texts, repo, key, title, goal) {
     implementation.length ? choosePrompt(language,
       'The chapter must tell the paper and the repository as one line. When explaining a formula, say which quantities correspond to variables, state, or operations in the code. Along the given sample, explain the entry point, the data passed between modules, construction or validation conditions, and how the output is used. When discussing innovation, limits, or transfer, cite the relevant engineering evidence and the conditions required to reuse an engineering practice. State what the paper supports and what the code supports. Use only the repository information provided below. Do not add a detached repository appendix.',
       '章节正文必须把论文和仓库讲成一条线。解释公式时逐项说清哪些量对应代码中的变量、状态或操作。沿给定样本说明入口、模块之间传递的数据、构造或校验条件，以及输出如何被使用。讨论创新、局限及迁移时引用相关工程证据，说明工程做法的迁移前提。明确论文与代码各自支持什么，只使用下方已提供的仓库信息。不要另起一个脱节的仓库附录。') : '',
+    chapterEvidence ? 'Include optional chapter evidence as evidence:[{kind:"paper",page,quote}]. Use the numbered PDF page and a short verbatim passage supporting the chapter. Omit unsupported citations.' : '',
     demo ? 'simulation — ' + formulaPrompt : '',
     figures.length ? choosePrompt(language,
       'First explain in words what question each figure answers. Place its marker on its own line immediately after the matching paragraph, with blank lines around it. Use each marker once. After the figure, write one sentence about what the reader should observe.',
@@ -548,7 +551,7 @@ function buildPrompt(job, texts, repo, key, title, goal) {
   ].join('\n\n');
 }
 
-function parseSection(text, key, title) {
+function parseSection(text, key, title, material) {
   let value;
   try {
     const trimmed = text.trim().replace(/^```(?:json)?\s*|\s*```$/gi, '');
@@ -572,7 +575,18 @@ function parseSection(text, key, title) {
   if (takeaways.length) section.takeaways = takeaways.map(x => x.trim());
   if (key === 'feedback') section.passed = value.passed;
   if (key === 'mechanism' || key === 'skim') {
-    if (value.simulation && typeof value.simulation === 'object') section.simulation = parseDemo(value.simulation);
+    Object.assign(section, optionalSimulation(value.simulation));
+    if (Array.isArray(value.evidence)) {
+      const pages = material.pages.map((text, index) => ({ page: index + 1, text }));
+      const evidence = value.evidence.slice(0, 8).flatMap(item => {
+        try { return guidedReferences([item], material, { pages }); }
+        catch (error) {
+          if (error.code !== 'invalid_model_output') throw error;
+          return [];
+        }
+      });
+      if (evidence.length) section.evidence = evidence;
+    }
     if (Array.isArray(value.sample) && value.sample.length >= 2 && value.sample.length <= 6 &&
         value.sample.every(x => x && ['title', 'input', 'operation', 'output'].every(k => validText(x[k], 2000)))) {
       section.sample = value.sample.map(({title, input, operation, output}) => ({title, input, operation, output}));

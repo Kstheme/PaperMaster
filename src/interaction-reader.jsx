@@ -26,18 +26,19 @@ export function ReadingFigure({ name, job, repo, supplements, onRetry, busy, onN
   const linked = new URLSearchParams(window.location.search);
   const initialStep = linked.get('job') === job.id && linked.get('component') === name ? linked.get('step') : null;
   const section = figureChapter(job.mode, name);
-  const supplement = supplements && needsDemoSupplement({ key: section }, name, repo, job);
+  const supplement = !data && supplements && (supplements.records?.[section + '/' + name] || needsDemoSupplement({ key: section }, name, repo, job));
   return <div className="chapter-figure" data-reading-figure={name}>
     {supplement ? <>
       <h3>{typeof original?.title === 'string' ? original.title : figureName}</h3>
       {typeof original?.explanation === 'string' && <Markdown>{original.explanation}</Markdown>}
       {source && <EvidenceCard>{source}</EvidenceCard>}
+      {record?.status === 'failed' && <ComponentState name={name} record={record} job={job} onRetry={onRetry} canRetry={!busy && !working(job)}/>}
       <DemoSupplement section={section} kind={name} repo={repo} supplements={supplements}/>
     </> : !data ? <ComponentState name={name} record={record} job={job} onRetry={onRetry} canRetry={!busy && !working(job)}/>
       : name.startsWith('graph') ? <AnimatedGraph graph={data} name={figureName} repo={repo} initialStep={initialStep}
         onTool={onTool && ((text, context) => onTool(text, { ...context, component: name }))} evidence={source}/>
         : name.startsWith('formula') ? <FormulaWorkbench key={job.id + name} demo={data} jobId={job.id} component={name}
-          implementation={repo && <FormulaSource moduleId={original?.module} graph={graph} repo={repo} paperId={job.references[0]?.id}/>}
+          implementation={repo && <FormulaSource moduleId={data.module} graph={graph} repo={repo} paperId={job.references[0]?.id}/>}
           onNote={onNote} evidence={source} onAsk={onTool && ask}/>
           : <ExperimentTable table={data} name={figureName} evidence={source} onAsk={onTool && ask}/>}
     {!supplement && !data && source && <EvidenceCard>{source}</EvidenceCard>}
@@ -106,7 +107,7 @@ function ComponentState({ name, record, job, onRetry, canRetry }) {
   return <div className="component-state">
     {(!deep || !failed) && <h3>{figureName}</h3>}
     {failed ? <>
-      <p>{deep ? t('componentFailed') : record.error}</p>
+      <p>{((!deep || name.startsWith('formula')) && record.error) || t('componentFailed')}</p>
       <button disabled={!canRetry} onClick={() => onRetry(name)}><RotateCcw size={15}/>{t('retryComponentNamed', { name: figureName })}</button>
     </> : <p role="status" className="muted">{working(job) ? t('preparingComponent') : t('componentMissing')}</p>}
   </div>;
