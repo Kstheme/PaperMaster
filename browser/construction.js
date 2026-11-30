@@ -48,7 +48,7 @@ test('drag into collinearity, answer, recover and reopen the submitted construct
     if (prompts.length === 1) return new Response('retry', { status: 400 });
     const feedback = { markdown: 'The cited positions support the answer.', assessments: [{ targetId: 'core',
       understanding: { status: 'passed', met: [quote], missing: [], excerpts: [quote] }, evidence, english: null,
-      observation: { kind: 'singleComparison', variable: 'cy', status: 'sufficient', citations: [1, 2],
+      observation: { kind: 'singleComparison', variable: 'cy', status: 'sufficient', citations: payload.fragments ? [1, 2] : [1],
         feedback: 'At fixed base the circumcenter disappears when C reaches AB.' } }], repair: null, example: null };
     const events = [{ type: 'response.output_text.delta', delta: JSON.stringify(feedback) }, { type: 'response.completed' }];
     return new Response(events.map(event => 'data: ' + JSON.stringify(event) + '\n\n').join(''), { headers: { 'content-type': 'text/event-stream' } });
@@ -94,7 +94,6 @@ test('drag into collinearity, answer, recover and reopen the submitted construct
   assert.deepEqual(await readings.allTextContents(), ['6']);
   for (const id of ['O', 'circumcircle']) assert.equal(await object(id).isVisible(), false);
   for (const id of ['A', 'B', 'C', 'p', 'q']) assert.ok(await object(id).evaluate(el => getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden'), id);
-  await record.click();
   await page.getByRole('textbox', { name: /Your answer|你的回答/ }).fill(quote);
   await page.getByRole('button', { name: /Submit answer|提交作答/ }).click();
   const retry = page.getByRole('button', { name: /Retry feedback|重试反馈/ });
@@ -108,10 +107,18 @@ test('drag into collinearity, answer, recover and reopen the submitted construct
   assert.ok(await object('circumcircle').isVisible());
   assert.deepEqual(await readings.allTextContents(), ['3.125', '3.125', '3.125', '6']);
   await retry.click();
-  await page.getByText(/(观察充分|Sufficient observations).*At fixed base the circumcenter disappears/).waitFor();
-  assert.deepEqual(prompts[0].observations.map(o => [o.values.cy, o.readings.dC, o.problem]),
-    [[4, 3.125, undefined], [0, undefined, reason]]);
+  await page.getByText(/(观察不足|Insufficient observations).*cy/).waitFor();
+  await page.getByText(/(解释 · 论文理解已验证|Explanation · Paper understanding verified)/).waitFor();
   assert.deepEqual(prompts[1], prompts[0]);
+  await drag(0);
+  await record.click();
+  await drag(3);
+  await page.getByRole('textbox', { name: /Your answer|你的回答/ }).fill('The collinear observation has only the base length.');
+  await page.getByRole('button', { name: /Submit expanded answer|提交补充回答/ }).click();
+  await page.getByText(/(观察充分|Sufficient observations).*At fixed base the circumcenter disappears/).waitFor();
+  assert.deepEqual(prompts[2].fragments.flatMap(fragment => fragment.observations).map(o => [o.values.cy, o.readings.dC, o.problem]),
+    [[4, 3.125, undefined], [0, undefined, reason]]);
+  assert.equal(prompts[2].demoState.readings.dC, 3);
   await app.close();
   app = await createApp(options);
   await open();
@@ -123,5 +130,9 @@ test('drag into collinearity, answer, recover and reopen the submitted construct
   const cited = page.getByText(/^(Observation|观察) 2$/).first();
   await cited.click();
   assert.ok(await cited.locator('..').getByText(reason, { exact: true }).isVisible());
+  const supplementState = page.getByText(/Demo at submission|作答时的演示/).last();
+  await supplementState.click();
+  const radius = supplementState.locator('..').getByText('dC', { exact: true }).locator('..');
+  assert.equal(await radius.locator('dd').innerText(), '3');
   assert.deepEqual(errors, []);
 });
