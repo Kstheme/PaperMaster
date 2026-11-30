@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { graphCodeEvidence, matchesSnapshot, readerEvidenceHref, readerEvidenceMarkdown } from '../server/evidence.js';
+import { completeExcerpt, graphCodeEvidence, matchesSnapshot, readerEvidenceHref, readerEvidenceMarkdown } from '../server/evidence.js';
 
 test('reader and export resolve saved locators independently of mutable URL hints', () => {
   const paper = { kind: 'paper', paperId: randomUUID(), versionId: randomUUID(), title: 'Ranking',
@@ -28,4 +28,10 @@ test('reader and export resolve saved locators independently of mutable URL hint
     assert.equal(readerEvidenceMarkdown({ ...range, ...change }), '');
   }
   assert.deepEqual(graphCodeEvidence({ ...node, code: { file: node.code.file } }, repo), [paper]);
+});
+
+test('saved source windows exclude clipped lines and synthetic separators', () => {
+  assert.deepEqual(completeExcerpt({ content: 'first\n\n[原文件第 20 行起]\nlast\n' }), { 1: 'first', 20: 'last' });
+  assert.deepEqual(completeExcerpt({ content: 'complete\r\n'.padEnd(8000, 'x') }), { 1: 'complete' });
+  assert.deepEqual(completeExcerpt({ content: 'x'.repeat(8000) }), {});
 });

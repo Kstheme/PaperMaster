@@ -1,7 +1,6 @@
 import { DisclosureTrigger } from './disclosure-trigger.jsx';
 import { Button } from '@animate-ui/react/primitives/buttons/button';
 import { formatReading } from './quantity-bars.jsx';
-import { SourceExcerpt } from './source-excerpt.jsx';
 import React, { useState } from 'react';
 import * as Tabs from '@animate-ui/react/primitives/radix-ui/tabs';
 import { ArrowUpRight, GitCommitHorizontal } from 'lucide-react';
@@ -13,6 +12,8 @@ import { Markdown } from './markdown.jsx';
 import { ReadingCard } from './reading-card.jsx';
 import { DemoFocus } from './demo-focus.jsx';
 import { useLocale } from './locale.jsx';
+
+const StepSource = React.lazy(() => import('./step-source.jsx'));
 
 export function RepositoryWorkbench({ guide, repo, onTool, initialStep, exploration, onExplorationChange }) {
   const { t } = useLocale();
@@ -51,16 +52,16 @@ export function RepositoryWorkbench({ guide, repo, onTool, initialStep, explorat
   const sources = evidenceStep?.evidence || [];
   const evidenceItems = sources.filter(item => matchesSnapshot(item, repo));
   const followTarget = evidenceStep || current;
-  const followCode = evidenceItems.find(item => item.kind === 'code' && readerEvidenceHref(item));
-  const snippet = followCode && followCode === sources.find(item => item.kind === 'code') ? evidenceStep.snippet : undefined;
-  const showSnippet = Boolean(evidenceReady && snippet && view !== 'mapping');
-  const implementation = <div className="repository-implementation">
-    {followCode ? <><EvidenceLinks items={[followCode]}/>
-      {snippet && <SourceExcerpt text={snippet} activeLine={followCode?.from}/>}</>
-      : <p className="muted">{t('implementationUnavailable')}</p>}
-  </div>;
+  const [sourceOpen, setSourceOpen] = useState(false);
+  const [selections, setSelections] = useState({});
+  const ranges = evidenceItems.filter(item => item.kind === 'code');
+  const followCode = ranges[selections[followTarget.id] ?? 0] ?? ranges[0];
+  function askRange() {
+    onTool([followTarget.title, followCode.purpose, followCode.file + ' L' + followCode.from + '–L' + followCode.to].filter(Boolean).join('\n'),
+      { repoId: repo.id, suggestedQuestion: t('rangeQuestion'), file: followCode.file, from: followCode.from, to: followCode.to, repositoryStep: followTarget.id });
+  }
   const followup = onTool && <Button type="button" onClick={() => onTool([followTarget.title, followTarget.operation].filter(Boolean).join('\n'),
-    { repoId: repo?.id, file: followCode?.file, repositoryStep: followTarget.id })}>{t('askStep')}</Button>;
+    { repoId: repo?.id, file: followCode?.file, from: followCode?.from, to: followCode?.to, repositoryStep: followTarget.id })}>{t('askStep')}</Button>;
   return <DemoFocus expanded={expanded} onExpandedChange={setExpanded}><Tabs.Root value={view} onValueChange={mode => change({ mode })}>
     <ReadingCard className={'repository-workbench ' + (demo ? 'repository-geometry' : 'engineering-card')} label={guide.title} kicker={t('repoSteps')} title={guide.title}
       intro={<div className="repository-card-intro">
@@ -78,14 +79,13 @@ export function RepositoryWorkbench({ guide, repo, onTool, initialStep, explorat
       </>}
       result={<>
         <Tabs.Content value="sample" className="repository-view">
-          {guide.sample && !sample && <p className="repository-caption repository-sample-description">{guide.sample}</p>}
+          {guide.sample && !sample && <p className="repository-caption repository-sample-description">{t('teachingSample')} · {guide.sample}</p>}
           <div className={sample ? 'repository-pair' : undefined}>
             {sample}
             <div key={current.id} className="repository-pane repository-step-entry">
               <h4>{current.title}</h4>
               {current.concept && <p className="repository-caption">{current.concept}</p>}
               {formula}
-              {demo && implementation}
               {current.why && <Markdown>{current.why}</Markdown>}
               <dl className="repository-fields">{[[t('inputLabel'), current.input], [t('processLabel'), current.operation], [t('outputLabel'), current.output]].filter(([, value]) => value)
                 .map(([label, value]) => <div key={label}><dt>{label}</dt><dd><Markdown>{value}</Markdown></dd></div>)}</dl>
@@ -103,7 +103,6 @@ export function RepositoryWorkbench({ guide, repo, onTool, initialStep, explorat
               </div>
               <div><h4>{t('codeSide')}</h4>
                 <Markdown>{current.operation}</Markdown>
-                {implementation}
               </div>
             </div>
           </div>
@@ -123,11 +122,18 @@ export function RepositoryWorkbench({ guide, repo, onTool, initialStep, explorat
             {guide.reuse && <section className="repository-pane"><h4>{t('reusablePractice')}</h4><Markdown>{guide.reuse}</Markdown></section>}
           </div>
         </Tabs.Content>}
+        {evidenceReady && <div>
+          <Button type="button" aria-expanded={sourceOpen} onClick={() => setSourceOpen(!sourceOpen)}>{t('viewStepSource')}</Button>
+          {sourceOpen && <React.Suspense fallback={<p role="status">{t('viewSnippet')}</p>}>
+            <StepSource key={followTarget.id + readerEvidenceHref(followCode)} step={followTarget} selected={followCode} sources={ranges}
+              onSelect={index => setSelections(previous => ({ ...previous, [followTarget.id]: index }))}
+              onExplain={onTool && askRange}/>
+          </React.Suspense>}
+        </div>}
       </>}
       showEvidenceInline={expanded}
       evidence={evidenceReady ? <>
         <EvidenceLinks items={evidenceItems} implementation/>
-        {showSnippet && <details open={expanded || undefined} key={evidenceStep.id}><DisclosureTrigger>{t('viewStepSource')}</DisclosureTrigger><SourceExcerpt text={snippet} activeLine={followCode?.from}/></details>}
       </> : <p className="muted">{t('evidenceAfterAnswer')}</p>}
       save={followup || <p className="muted">{t('cannotAskStep')}</p>}/>
   </Tabs.Root></DemoFocus>;

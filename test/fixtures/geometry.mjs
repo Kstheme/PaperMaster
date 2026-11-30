@@ -39,9 +39,11 @@ export function geometryFixture(kind, missing = false) {
   ] : [{ name: areaFile, lines: { 49: areaLine } }];
   const steps = angle ? [
     { title: '读取角度', operation: '读取画布中的角，折算为常规角。', quantities: ['raw', 'arm'], formula: transition,
-      evidence: [paperEvidence(transition), codeEvidence(engine, 1296, 1297, 'value_deg = 360.0 - value_deg')] },
+      evidence: [paperEvidence(transition), { ...codeEvidence(engine, 1296, 1297, 'value_deg = 360.0 - value_deg'), role: 'implementation', purpose: 'Normalize angle' },
+        { ...codeEvidence(loop, 1070, 1071, 'name=fc.name, response=result'), role: 'call', purpose: 'Pass observation' }] },
     { title: '回填观测', operation: '将工具结果加入下一轮上下文。', quantities: ['inner'], formula: observation,
-      evidence: [paperEvidence(observation), codeEvidence(loop, 1070, 1071, 'name=fc.name, response=result')] },
+      evidence: [paperEvidence(observation),
+        { ...codeEvidence(loop, 1070, 1071, 'name=fc.name, response=result'), role: 'call', purpose: 'Pass observation' }] },
   ] : [{ title: 'Resize the region', operation: 'Multiply the perpendicular side lengths.', quantities: ['surface', 'box'],
     formula: geometry.latex, evidence: [paperEvidence(geometry.latex), codeEvidence(areaFile, 49, 49, areaLine.trim())] }];
   const version = { id: 'v1', name: 'v1', ...(angle && { arxivVersion: '2605.20743v1', url: 'https://arxiv.org/abs/2605.20743v1' }) };

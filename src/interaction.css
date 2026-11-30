@@ -277,7 +277,7 @@
 .source-line[data-current=true] { background: var(--tint); color: var(--accent); }
 .module-description summary { font-weight: 650; padding-block: var(--space-2); }
 .module-description[open] summary { margin-bottom: var(--space-1); }
-.repository-implementation { min-width: 0; }
+.repository-implementation { min-width: 0; overflow-wrap: anywhere; }
 .reading-card.repository-workbench .evidence-links a { display: inline-block; }
 @media (max-width: 570px) {
   .reading-card, .reading-card.engineering-card { padding-block: var(--space-4); }

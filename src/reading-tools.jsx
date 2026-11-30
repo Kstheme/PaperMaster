@@ -67,7 +67,9 @@ export function Followups({ job, library, open, onHide, intent, currentChapter, 
   useEffect(() => {
     if (!intent) return;
     resetComposer('');
-    setOrigin(intent.position);
+    const { suggestedQuestion, ...position } = intent.position;
+    setOrigin(position);
+    if (suggestedQuestion) setQuestion(suggestedQuestion);
     input.current?.focus({ preventScroll: true });
   }, [intent]);
 
@@ -199,7 +201,7 @@ export function Followups({ job, library, open, onHide, intent, currentChapter, 
     {position && <div className="reading-context">
       <small>{t('currentPosition', { title: t('mode.' + job.mode) + ' · ' + position.title })}</small>
       {(position.component || position.repositoryStep || position.file) && <small>
-        {[position.component && t('figure.' + position.component), position.repositoryStep, position.file].filter(Boolean).join(' · ')}
+        {[position.component && t('figure.' + position.component), position.repositoryStep, position.file && (position.file + (position.from ? ' L' + position.from + '–L' + position.to : ''))].filter(Boolean).join(' · ')}
       </small>}
       {position.text && <blockquote tabIndex={0}>{position.text}</blockquote>}
     </div>}
