@@ -43,7 +43,8 @@ test('Windows reader preserves theme, submitted demos, retries and supplements t
     const { graph, context: { repo } } = geometryFixture('angle');
     question.simulation = graph.geometry;
     const oldLesson = { ...reading, id: randomUUID(), mode: 'guided', interaction: undefined,
-      sections: [{ ...section, simulation: graph.geometry }, { key: 'questions', questions: [
+      sections: [{ ...section, simulation: graph.geometry, repository: { key: 'repoData', title: 'Angle implementation',
+        markdown: 'Locate the angle conversion.', evidence: [], searched: [] } }, { key: 'questions', questions: [
         { id: 'old-question', prompt: 'Explain the observed angle.', rubric: 'Use the complement.', objective: 'Connect the two readings.' },
       ] }] };
     const failedCard = { ...reading, id: randomUUID(), sections: [{ key: 'mechanism', title: 'Mechanism', markdown: 'Retained prose.' }],
@@ -79,7 +80,15 @@ test('Windows reader preserves theme, submitted demos, retries and supplements t
     let finishFeedback;
     let calls = 0;
     const prompts = [];
+    const supplements = [];
     const options = { directory, vault: { get: async () => 'fixture' }, remoteFetch: async (url, init) => {
+      const prompt = JSON.parse(init.body).input;
+      if (prompt.startsWith('Complete only this selected teaching demonstration.')) {
+        supplements.push(JSON.parse(prompt.split('\n').at(-1)).target);
+        const text = JSON.stringify({ steps: [{ title: 'Full turn', operation: 'Compare the two angles.', evidence }] });
+        return new Response('data: ' + JSON.stringify({ type: 'response.output_text.delta', delta: text }) +
+          '\n\ndata: {"type":"response.completed"}\n\n', { headers: { 'content-type': 'text/event-stream' } });
+      }
       calls++;
       prompts.push(JSON.parse(JSON.parse(init.body).input.split('\n\n').at(-1)));
       const partial = calls === 2;
@@ -372,6 +381,14 @@ test('Windows reader preserves theme, submitted demos, retries and supplements t
     const legacyAnswer = reopened.getByRole('textbox', { name: 'Your answer' });
     await legacyAnswer.fill('My draft about the two angles.');
     await field.fill('259');
+    assert.deepEqual(supplements, []);
+    const complete = reopened.getByRole('button', { name: 'Complete this demo' });
+    await complete.click();
+    await reopened.getByText('Full turn', { exact: true }).first().waitFor();
+    assert.equal(supplements.length, 1);
+    assert.equal(supplements[0].title, 'Angle implementation');
+    assert.equal(await legacyAnswer.inputValue(), 'My draft about the two angles.');
+    assert.equal(await field.inputValue(), '259');
     assert.ok(await reopened.getByText('Connect the two readings.').isVisible());
     await reopened.setViewportSize({ width: 580, height: 900 });
     await button('Dialogue').click();
@@ -387,6 +404,9 @@ test('Windows reader preserves theme, submitted demos, retries and supplements t
     assert.equal((await (await skip).json()).skipped, 1);
     await reopened.getByText('This round is complete.').waitFor();
     assert.equal(calls, 4);
+    await reopened.goto(link(oldLesson));
+    await reopened.getByText('Full turn', { exact: true }).first().waitFor();
+    assert.equal(supplements.length, 1);
 
     await reopened.goto(app.url + '/?paper=' + id + '&pdf=' + versionId);
     const evidencePage = await context.newPage();

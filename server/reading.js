@@ -331,7 +331,7 @@ export function createReadingService(library, models, onDeepReadCompleted) {
         return;
       }
       const repo = !job.repoGuide && job.repoId && JSON.parse(await readFile(library.path(texts[0].paper.id, job.repoId + '.repo.json'), 'utf8'));
-      if (job.integratedRepo && !job.repositoryStudy) {
+      if (!job.onlyComponent && job.integratedRepo && !job.repositoryStudy) {
         const repositoryStudy = await generateRepositoryChapters({ library, models, connection, job, material: texts[0], signal });
         signal.throwIfAborted();
         job = update(job, { repositoryStudy });

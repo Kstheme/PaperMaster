@@ -15,11 +15,12 @@ const question = 'How does doubling the input affect the output?';
 const second = 'What changes when a constant offset is added?';
 const preparation = 'the input and doubled output';
 const intro = 'A sensor applies two transformations.';
+const missingCode = 'The fixed paper gives the gain but does not identify its implementation.';
 const marker = n => '[[FIGURE:formulaoverview' + n + ']]';
 const chapter = {
   markdown: [intro, marker(1), anchor, ...Array.from({ length: 24 }, (_, i) => 'Calibration paragraph ' + (i + 1) + '.'),
     offset, marker(2), 'The implementation is unspecified.', marker(3), intro, '[[FIGURE:graphoverview4]]',
-    'Compare the sensors.', '[[FIGURE:tableoverview5]]'].join('\n\n'),
+    'Compare the sensors.', '[[FIGURE:tableoverview5]]', marker(6), marker(7)].join('\n\n'),
   demonstrations: [
     { question, preparation, page: 1, quote },
     { question: second, preparation: 'the shifted output', page: 1, quote: offset },
@@ -27,6 +28,8 @@ const chapter = {
     { kind: 'graph', question: 'Which transformation comes first?', preparation: 'the calibration steps', page: 1, quote: intro },
     { kind: 'table', question: 'Which sensor has higher gain?', preparation: 'the gain comparison', page: 1,
       quote: 'Reported sensor gains', tableNumber: 1 },
+    { question: 'What is the inverse gain?', preparation: 'the inverse calibration', page: 1, quote: 'An absent passage' },
+    { question: 'How is the sensor noise distributed?', preparation: 'the noise variance', page: 1, quote },
   ],
 };
 const demo = {
@@ -40,17 +43,21 @@ test('import, stream a chapter, and operate a late source-backed demo in the dee
   const finishChapter = Promise.withResolvers();
   const finishDemo = Promise.withResolvers();
   const calls = [];
+  const prompts = [];
   let invalid = true;
   const remoteFetch = async (url, { body }) => {
     const request = JSON.parse(body).input;
     const prompt = typeof request === 'string' ? request : request[0].content[0].text;
     const name = /Component: (\w+)/.exec(prompt)?.[1];
+    prompts.push(name || prompt);
     if (name) calls.push(name);
     let output;
     if (name === 'formulaoverview1') {
       assert.ok(prompt.includes(question) && prompt.includes(quote));
       await finishDemo.promise;
-      output = demo;
+      output = { ...demo, missingMaterial: missingCode };
+    } else if (name === 'formulaoverview7') {
+      output = { unavailable: 'No noise distribution is specified.' };
     } else if (name === 'formulaoverview2') {
       output = { ...demo, title: 'Sensor offset', latex: 'y=x+1',
         steps: [{ id: 'y', expr: invalid ? ['div', 'x', 0] : ['add', 'x', 1] }] };
@@ -134,6 +141,14 @@ test('import, stream a chapter, and operate a late source-backed demo in the dee
   await evidence.getByRole('button', { name: 'Close' }).click();
   await secondary.locator('summary').click();
   assert.equal(await secondary.locator('input').count(), 0);
+  await secondary.getByText('This card couldn’t be generated.').waitFor();
+  await secondary.getByRole('button', { name: 'Original evidence' }).click();
+  await evidence.getByText(offset, { exact: true }).waitFor();
+  await evidence.getByRole('button', { name: 'Close' }).click();
+  await primary.getByText(missingCode).waitFor();
+  await secondary.locator('button:enabled').filter({ hasText: /Retry/i }).waitFor();
+  const before = await (await fetch(app.url + '/api/jobs/' + id, { headers })).json();
+  const beforeRetry = prompts.length;
   invalid = false;
   await secondary.getByRole('button', { name: /Retry/i }).click();
   await secondary.getByRole('slider').waitFor();
@@ -145,7 +160,18 @@ test('import, stream a chapter, and operate a late source-backed demo in the dee
   const saved = await (await fetch(app.url + '/api/jobs/' + id, { headers })).json();
   assert.equal(saved.status, 'completed');
   assert.equal(saved.sections.length, 6);
-  assert.deepEqual(calls, ['formulaoverview1', 'formulaoverview2', 'formulaoverview2', 'graphoverview4', 'tableoverview5', 'formulaoverview2']);
+  assert.deepEqual(calls, ['formulaoverview1', 'formulaoverview2', 'formulaoverview2', 'graphoverview4', 'tableoverview5', 'formulaoverview7', 'formulaoverview2']);
+  assert.deepEqual(prompts.slice(beforeRetry), ['formulaoverview2']);
+  assert.deepEqual(saved.sections, before.sections);
+  assert.deepEqual(saved.interaction.components.formulaoverview1, before.interaction.components.formulaoverview1);
+  for (const [key, message] of [['formulaoverview6', 'The cited page contains no matching passage for this question.'],
+    ['formulaoverview7', 'No noise distribution is specified.']]) {
+    const slot = page.locator('[data-reading-figure="' + key + '"]');
+    await slot.locator('summary').click();
+    await slot.getByText(message).waitFor();
+    assert.equal(await slot.getByRole('button', { name: /Retry/i }).count(), 0);
+    assert.equal((await fetch(app.url + '/api/jobs/' + id + '/component/' + key, { method: 'POST', headers })).status, 409);
+  }
   for (const [key, title] of [['graphoverview4', 'Calibration sequence'], ['tableoverview5', 'Reported sensor gains']]) {
     assert.equal(saved.interaction.components[key].status, 'ready', JSON.stringify(saved.interaction.components[key]));
     const slot = page.locator('[data-reading-figure="' + key + '"]');
@@ -157,7 +183,7 @@ test('import, stream a chapter, and operate a late source-backed demo in the dee
   await page.getByText('The remaining discussion needs only prose.', { exact: true }).waitFor();
   assert.equal(await page.locator('[data-reading-figure]').count(), 0);
   const exported = await (await fetch(app.url + '/api/jobs/' + id + '/note', { headers })).json();
-  for (const entry of [question, quote, second, offset, 'Calibration sequence', 'Reported sensor gains']) {
+  for (const entry of [question, quote, second, offset, missingCode, 'Calibration sequence', 'Reported sensor gains']) {
     assert.ok(exported.markdown.includes(entry), entry);
   }
   await page.reload();
@@ -168,5 +194,6 @@ test('import, stream a chapter, and operate a late source-backed demo in the dee
   await input.waitFor();
   assert.equal(await primary.locator('.lab-results output').innerText(), '4');
   assert.equal(await secondary.evaluate(el => el.open), false);
+  assert.deepEqual(prompts.slice(beforeRetry), ['formulaoverview2']);
   t.diagnostic(process.platform + ' | Edge ' + browser.version());
 });

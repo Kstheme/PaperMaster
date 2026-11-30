@@ -33,7 +33,8 @@ export function selectQuestionDemos(proposals, section, material, job) {
       { material, pages, includeQuote: true });
     selected[key] = { chapter: section.key, question: question.trim(), preparation: preparation.trim(),
       ...(key.startsWith('table') && { tableNumber: proposal.tableNumber }),
-      evidence, primary: Boolean(evidence && !hasPrimary), status: evidence ? 'queued' : 'unavailable' };
+      evidence, primary: Boolean(evidence && !hasPrimary), status: evidence ? 'queued' : 'unavailable',
+      ...(!evidence && { missingEvidence: pages.some(page => page.page === proposal.page) ? 'quote' : 'page' }) };
     if (evidence) hasPrimary = true;
   }
   return selected;

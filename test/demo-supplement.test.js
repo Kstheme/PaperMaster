@@ -48,6 +48,8 @@ test('only the requested historical demo is supplemented; failure, retry and reo
   figures.sections[1].evidence = [stale, { ...pinned, to: 4 }];
   figures.interaction.components.graph = { status: 'ready', data: { nodes: [{ title: 'Graph step', evidence: [stale, { ...pinned, to: 5 }] }] } };
   library.put('jobs', figures);
+  const missingFigure = { ...figures, id: randomUUID(), interaction: { components: { formula2: figures.interaction.components.formula2 } } };
+  library.put('jobs', missingFigure);
   await mkdir(join(library.files, paper.id));
   await writeFile(library.path(paper.id, version.id + '.json'), JSON.stringify(['', '', '', context.pages[0].text + ' Multiply the side lengths.']));
   await writeFile(library.path(paper.id, 'note.md'), 'Original main note');
@@ -125,6 +127,16 @@ test('only the requested historical demo is supplemented; failure, retry and reo
   assert.ok(chapterExport.includes(secondQuote));
   assert.ok(chapterExport.includes('A = w h'));
   assert.deepEqual((await get('jobs/' + figures.id)).interaction, figures.interaction);
+  const missingPath = 'jobs/' + missingFigure.id;
+  const missingBefore = await get(missingPath);
+  const callsBefore = prompts.length;
+  const target = missingPath + '/demo-supplement/mechanism/formula';
+  assert.equal((await call(target, true)).status, 200);
+  assert.equal((await call(target, true)).status, 200);
+  const { demoSupplements: added, ...original } = await get(missingPath);
+  assert.deepEqual(original, missingBefore);
+  assert.deepEqual(Object.keys(added), ['mechanism/formula']);
+  assert.equal(prompts.length, callsBefore + 1);
   assert.deepEqual(await get(path + '/exercise'), exercise);
   assert.equal((await get('papers/' + paper.id + '/note')).markdown, 'Original main note');
   const append = section => fetch(app.url + '/api/papers/' + paper.id + '/append', { method: 'POST',

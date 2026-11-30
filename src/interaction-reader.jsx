@@ -43,9 +43,11 @@ export function ReadingFigure({ name, job, repo, supplements, onRetry, busy, onN
   if (job.interaction.questionDemos) {
     return <QuestionDemo key={name} name={name} primary={record.primary || (linked.get('job') === job.id && linked.get('component') === name)} question={record.question} status={record.status}>
       {data ? readyView
-        : record.status === 'unavailable' ? <p>{record.error || t('paperEvidenceMissing')}</p>
+        : record.status === 'unavailable' ? <p>{record.error || t(record.missingEvidence === 'quote' ? 'questionQuoteMissing' : 'paperEvidenceMissing')}</p>
         : record.status === 'failed' && !(working(job) && job.onlyComponent === name) ? <ComponentState name={name} record={record} job={job} onRetry={onRetry} canRetry={!busy && !working(job)}/>
         : <p role="status">{working(job) ? t('preparingDemo', { preparation: record.preparation }) : t('componentMissing')}</p>}
+      {!data && evidence && ['failed', 'unavailable'].includes(record.status) && <EvidenceCard>{evidence}</EvidenceCard>}
+      {data && record.missingMaterial && <p>{record.missingMaterial}</p>}
     </QuestionDemo>;
   }
   return <div className="chapter-figure" data-reading-figure={name}>
@@ -150,7 +152,8 @@ function ComponentState({ name, record, job, onRetry, canRetry }) {
   return <div className="component-state">
     {(!deep || !failed) && <h3>{figureName}</h3>}
     {failed ? <>
-      <p>{((!deep || name.startsWith('formula')) && record.error) || t('componentFailed')}</p>
+      <p>{t('componentFailed')}</p>
+      {record.error && <p>{record.error}</p>}
       <Button disabled={!canRetry} onClick={() => onRetry(name)}><RotateCcw size={15}/>{t('retryComponentNamed', { name: figureName })}</Button>
     </> : <p role="status" className="muted">{working(job) ? t('preparingComponent') : t('componentMissing')}</p>}
   </div>;
