@@ -3,7 +3,7 @@ import React from 'react';
 import { RepositoryWorkbench } from './repository-workbench.jsx';
 import { useLocale } from './locale.jsx';
 
-export function DemoSupplement({ section, kind, repo, supplements }) {
+export function DemoSupplement({ section, kind, repo, supplements, onTool }) {
   const { t } = useLocale();
   const slot = section + '/' + kind;
   const { saved, pending, error } = supplements.states[slot] ?? {};
@@ -16,7 +16,8 @@ export function DemoSupplement({ section, kind, repo, supplements }) {
     </div>;
     return <div>
       {!graph.geometry && <p role="status">{t('demoFormulaMissing')}</p>}
-      <RepositoryWorkbench guide={graph} repo={repo}/>
+      <RepositoryWorkbench guide={graph} repo={repo}
+        onTool={onTool && ((text, context) => onTool(text, { ...context, supplementKind: kind }))}/>
       {(kind === 'repository' || repo) && !graph.nodes.some(node => node.evidence.some(item => item.kind === 'code')) &&
         <p>{t('implementationUnavailable')}</p>}
     </div>;

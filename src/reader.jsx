@@ -304,7 +304,7 @@ function Chapter({ item, supplements, figures, renderFigure, repo, onTool, initi
   const demo = useMemo(() => readChapterDemo(item.simulation, t), [item.simulation, t]);
   const { before, after } = splitReadingMarkdown(item.markdown, sample || demo);
   const supplement = kind => supplements && !item.draftStatus && needsDemoSupplement(item, kind, repo) &&
-    <DemoSupplement section={item.key} kind={kind} repo={repo} supplements={supplements}/>;
+    <DemoSupplement section={item.key} kind={kind} repo={repo} supplements={supplements} onTool={onTool}/>;
   const repository = repositoryDemoBlock(item);
   const standaloneGuide = !item.repository && (repository?.walkthrough ?? repository?.graph);
   const repositoryView = repository && <>

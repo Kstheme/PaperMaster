@@ -266,7 +266,7 @@ export async function readRepositorySources(repo, names, signal, maxChars = 42_0
     for (const name of targets) {
       signal?.throwIfAborted();
       const content = await git('show', commit + ':' + name).then(({ stdout }) =>
-        stdout.length > maxChars ? stdout.slice(0, stdout.lastIndexOf('\n', maxChars) + 1) : stdout).catch(() => '');
+        stdout.length > maxChars ? stdout.slice(0, Math.max(0, stdout.lastIndexOf('\n', maxChars))).replace(/\r$/, '') : stdout.replace(/\r?\n$/, '')).catch(() => '');
       if (content.trim()) files.push({ name, lines: Object.fromEntries(content.split(/\r?\n/).map((line, index) => [index + 1, line])) });
     }
     return files;

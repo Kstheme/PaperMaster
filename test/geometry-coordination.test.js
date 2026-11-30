@@ -28,3 +28,25 @@ test('unavailable sources and rejected mappings preserve independent geometry an
   assert.equal(partial.nodes[0].formula, undefined);
   assert.equal(partial.nodes[0].operation, graph.nodes[0].operation);
 });
+
+test('step ranges preserve original lines and adjacent context, rejecting stale, sparse and misquoted ranges', () => {
+  const { proposal, context } = geometryFixture('angle');
+  const [step] = proposal.steps;
+  const original = context.files[0];
+  const implementation = step.evidence[1];
+  context.originals = [{ ...original, lines: { 1295: '# before', ...original.lines,
+    1297: original.lines[1297] + '  # exact trailing source  ', 1298: '\t# after', 1300: '# beyond gap' } }, context.files[1]];
+  step.evidence.push({ ...implementation, commit: 'b'.repeat(40) },
+    { ...implementation, from: 1294 }, { ...implementation, quote: implementation.quote.toUpperCase() });
+  const node = repositoryGraph(proposal, 'Angle', '', context).nodes[0];
+  const [first, second] = node.evidence.filter(item => item.kind === 'code');
+  assert.equal(node.evidence.length, 3);
+  assert.equal(node.missingSource, true);
+  assert.equal(first.raw, original.lines[1296] + '\n' + context.originals[0].lines[1297]);
+  assert.deepEqual(first.before, ['# before']);
+  assert.deepEqual(first.after, ['\t# after']);
+  assert.equal(first.role, 'implementation');
+  assert.equal(second.role, 'call');
+  assert.equal(second.commit, first.commit);
+  assert.notEqual(second.file, first.file);
+});

@@ -47,6 +47,21 @@ export function numberedExcerpt(file) {
   return lines;
 }
 
+// Imported snapshots cap text at 8000 characters and separate numbered windows
+// with a blank line. Neither a clipped final line nor a separator is source.
+export function completeExcerpt(file) {
+  if (file.lines) return file.lines;
+  let content = file.content;
+  if (content.length === 8000) {
+    const end = content.lastIndexOf('\n');
+    if (end < 0) return {};
+    content = content.slice(0, end).replace(/\r$/, '');
+  } else {
+    content = content.replace(/\r?\n$/, '');
+  }
+  return numberedExcerpt({ content: content.replace(/\n\n(?=\[原文件第 \d+ 行起\])/g, '\n') });
+}
+
 export function codeLocation(repo, file, from, to = from) {
   return { kind: 'code', repo: repo.url, commit: repo.commit, file, from, to, url: repoSourceUrl(repo, file, from, to) };
 }
