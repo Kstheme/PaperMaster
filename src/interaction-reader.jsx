@@ -133,22 +133,29 @@ function ComponentState({ name, record, job, onRetry, canRetry }) {
 
 function AnimatedGraph({ graph, name, repo, onTool, repository = false, evidence, initialStep }) {
   const { t } = useLocale();
-  const order = [...graph.nodes].sort((a, b) => a.stage - b.stage);
+  const order = graph.teachingOrder ? graph.teachingOrder.map(id => graph.nodes.find(node => node.id === id))
+    : [...graph.nodes].sort((a, b) => a.stage - b.stage);
+  const loop = matchesSnapshot(graph.loop?.evidence, repo) && readerEvidenceHref(graph.loop.evidence) ? graph.loop : null;
   const [index, setIndex] = useState(() => Math.max(0, order.findIndex(node => node.id === initialStep)));
+  const [iteration, setIteration] = useState(1);
   const [playing, setPlaying] = useState(false);
   const current = order[index];
   const last = index === order.length - 1;
+  const atReturn = current.id === loop?.from;
   useEffect(() => {
     if (!playing) return;
-    const timer = setTimeout(() => {
-      if (last) setPlaying(false);
-      else setIndex(index + 1);
-    }, 2400);
+    if (last || atReturn) { setPlaying(false); return; }
+    const timer = setTimeout(() => setIndex(index + 1), 2400);
     return () => clearTimeout(timer);
-  }, [playing, index, last]);
+  }, [playing, index, last, atReturn]);
   function select(node) {
     setPlaying(false);
     setIndex(order.findIndex(item => item.id === node));
+  }
+  function nextIteration() {
+    setIteration(n => n + 1);
+    setIndex(order.findIndex(node => node.id === loop.to));
+    setPlaying(true);
   }
   const sources = graphCodeEvidence(current, repo);
   const stepSources = sources.filter(item => matchesSnapshot(item, repo));
@@ -157,21 +164,34 @@ function AnimatedGraph({ graph, name, repo, onTool, repository = false, evidence
     <EvidenceLinks items={stepSources} implementation={Boolean(repo || current.code)}/>;
   return <ReadingCard className="inline-flow explorer-card" label={t('architectureCard')} kicker={graph.title ? name : t('architectureCard')} title={graph.title || name}
     intro={graph.intro && <Markdown>{graph.intro}</Markdown>}
-    actions={hasBranches(graph.edges) ? <React.Suspense fallback={<p role="status">{t('preparingComponent')}</p>}>
-      <BranchMap graph={graph} active={current} onSelect={select} repo={repo}/>
-    </React.Suspense> : <>
+    actions={<>
       <div className="reading-card-toolbar flow-controls">
+        <span>{t('teachingOrder')} · {order.map(node => node.title).join(' → ')}</span>
         <div className="actions">
           <Button type="button" onClick={() => {
-            if (!playing && last) setIndex(0);
+            if (!playing && last) { setIndex(0); setIteration(1); }
+            else if (!playing && atReturn) setIndex(index + 1);
             setPlaying(!playing);
-          }}>{playing ? <Pause size={15}/> : <Play size={15}/>} {playing ? t('pauseDemo') : t('playFlow')}</Button>
+          }}>{playing ? <Pause size={15}/> : <Play size={15}/>} {t(playing ? 'pauseDemo' : loop && last ? 'replayTeaching' : 'playFlow')}</Button>
           <Button type="button" disabled={index === 0} onClick={() => select(order[index - 1].id)}>{t('previousStep')}</Button>
           <Button type="button" disabled={last} onClick={() => select(order[index + 1].id)}>{t('nextStep')}</Button>
         </div>
         <span className="flow-progress" aria-live={playing ? 'off' : 'polite'}>{index + 1} / {order.length} · {current.title}</span>
       </div>
-      <FlowMap graph={graph} active={current} onSelect={select} playing={playing} repository={repository}/>
+      {loop && <div className="flow-loop">
+        <p>{t('iteration', { count: iteration })} · {t('returnCondition')} · {loop.condition}</p>
+        <details onToggle={event => { if (event.currentTarget.open) setPlaying(false); }}>
+          <DisclosureTrigger>{t('returnCondition')} · {order.find(node => node.id === loop.from).title} → {order.find(node => node.id === loop.to).title}</DisclosureTrigger>
+          <EvidenceLinks items={[loop.evidence]}/></details>
+      </div>}
+      {graph.edges.filter(edge => edge.from === current.id && matchesSnapshot(edge.executionEvidence, repo) &&
+        readerEvidenceHref(edge.executionEvidence)).map((edge, i) =>
+        <details key={current.id + i} onToggle={event => { if (event.currentTarget.open) setPlaying(false); }}>
+          <DisclosureTrigger>{t('executionOrder')} · {current.title} → {order.find(node => node.id === edge.to).title}</DisclosureTrigger>
+          <EvidenceLinks items={[edge.executionEvidence]}/></details>)}
+      {hasBranches(graph.edges) || loop ? <React.Suspense fallback={<p role="status">{t('preparingComponent')}</p>}>
+        <BranchMap graph={graph} active={current} onSelect={select} repo={repo} loop={loop} onReturn={nextIteration}/>
+      </React.Suspense> : <FlowMap graph={graph} active={current} onSelect={select} playing={playing} repository={repository}/>}
     </>}
     result={<div className="module-detail">
       <details className="module-description" open key={current.id}><DisclosureTrigger>{current.title}</DisclosureTrigger><Markdown>{current.why}</Markdown></details>

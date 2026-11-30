@@ -40,7 +40,7 @@
     "build": "vite build",
     "prepack": "npm run build",
     "test": "node --test",
-    "test:explorers": "npm run build && node --test browser/explorers.js",
+    "test:explorers": "npm run build && node --test browser/explorers.js browser/graph-playback.js",
     "test:reader-theme": "npm run build && node --test --test-concurrency=1 browser/reader-theme.js browser/auxiliary-themes.js",
     "test:teaching-samples": "npm run build && node --test --test-concurrency=1 browser/teaching-samples.js browser/reader-theme.js",
     "test:paper-reuse": "npm run build && node --test browser/paper-reuse.js"
