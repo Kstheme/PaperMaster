@@ -13,7 +13,7 @@ import './guided-conversation.css';
 
 const copy = {
   zh: {
-    savedDemo: '作答时的演示', step: '步骤', scenario: '场景', custom: '自由调参', inline: '正文', expanded: '专注工作台', values: '输入', readings: '读数',
+    record: '记录这次观察', observation: '观察', remove: '移除', savedDemo: '作答时的演示', step: '步骤', scenario: '场景', custom: '自由调参', inline: '正文', expanded: '专注工作台', values: '输入', readings: '读数',
     demo: '演示', dialogue: '对话', tutor: '阅读导师', you: '你', details: '题目详情', judgment: '查看判定详情', settings: '回答模型',
     past: count => '对话记录 · ' + count + ' 次作答', shared: '这次作答也验证了当前题', next: '下一题', done: '查看学习报告',
     shortcut: 'Enter 发送，Shift+Enter 换行', waiting: '阅读导师正在回复…', compose: '写下你对这道题的回答…',
@@ -21,7 +21,7 @@ const copy = {
     question: (index, total) => '本模块第 ' + index + ' / ' + total + ' 题', related: '同时评估的核心题',
   },
   en: {
-    savedDemo: 'Demo at submission', step: 'Step', scenario: 'Scenario', custom: 'Custom inputs', inline: 'Inline', expanded: 'Focus workspace', values: 'Inputs', readings: 'Readings',
+    record: 'Record this observation', observation: 'Observation', remove: 'Remove', savedDemo: 'Demo at submission', step: 'Step', scenario: 'Scenario', custom: 'Custom inputs', inline: 'Inline', expanded: 'Focus workspace', values: 'Inputs', readings: 'Readings',
     demo: 'Demo', dialogue: 'Dialogue', tutor: 'Reading tutor', you: 'You', details: 'Question details', judgment: 'Assessment details', settings: 'Answer model',
     past: count => 'Conversation history · ' + count + (count === 1 ? ' answer' : ' answers'), shared: 'This earlier answer also supports the current question', next: 'Next question', done: 'View learning report',
     shortcut: 'Enter to send, Shift+Enter for a new line', waiting: 'The reading tutor is replying…', compose: 'Write your answer to this question…',
@@ -71,13 +71,13 @@ function Assessment({ item, attemptTarget, questions }) {
   </div>;
 }
 
-function SavedDemo({ state, question }) {
+function SavedDemo({ state, question, label }) {
   const { t, language } = useLocale();
   const labels = copy[language];
   const demo = useMemo(() => readChapterDemo(question?.simulation, t), [question?.simulation, t]);
   const names = new Map([...(demo?.inputs ?? []), ...(demo?.steps ?? [])].map(item => [item.id, item.label || item.id]));
   return <details className="guided-chat-disclosure">
-    <DisclosureTrigger>{labels.savedDemo}</DisclosureTrigger>
+    <DisclosureTrigger>{label ?? labels.savedDemo}</DisclosureTrigger>
     <p>{labels.step} · {names.get(state.step) ?? state.step} · {labels[state.mode]}</p>
     <p>{labels.scenario} · {state.scenario === null ? labels.custom : demo?.scenarios?.[state.scenario]?.label ?? state.scenario + 1}</p>
     {['values', 'readings'].filter(key => state[key]).map(key => <div key={key}>
@@ -101,6 +101,8 @@ function Exchange({ attempt, questions, creditedQuestionId }) {
     <div className="guided-chat-learner">
       <span className="guided-chat-author">{copy[language].you}</span>
       <p>{attempt.answer}</p>
+      {attempt.observations?.map((state, index) => <SavedDemo key={index} state={state} question={questions.get(attempt.questionId)}
+        label={copy[language].observation + ' ' + (index + 1)}/>)}
       {attempt.demoState && <SavedDemo state={attempt.demoState} question={questions.get(attempt.questionId)}/>}
     </div>
     <TutorMessage>
@@ -140,7 +142,7 @@ function ConversationHistory({ attempts, questions, steps }) {
   </details>;
 }
 
-function ReplyBox({ job, library, latest, command, busy, repair, englishOnly, verified, answer, setAnswer }) {
+function ReplyBox({ job, library, latest, command, busy, repair, englishOnly, verified, answer, setAnswer, observationControls }) {
   const { language, t } = useLocale();
   const labels = copy[language];
   const existingConnection = [latest?.connectionId, job.connectionId, library.defaultConnection]
@@ -179,6 +181,7 @@ function ReplyBox({ job, library, latest, command, busy, repair, englishOnly, ve
   const placeholder = running ? labels.waiting : englishOnly ? labels.english : turn.canSupplement ? labels.supplement : labels.compose;
   return <footer className="guided-chat-footer">
     <form className="guided-reply" onSubmit={event => { event.preventDefault(); send(); }}>
+      {observationControls}
       <textarea rows="2" maxLength={6000} aria-label={answerLabel} aria-keyshortcuts="Enter"
         placeholder={placeholder} value={answer} disabled={busy || running}
         onChange={event => setAnswer(event.target.value)} onKeyDown={event => {
@@ -221,16 +224,26 @@ function ReplyBox({ job, library, latest, command, busy, repair, englishOnly, ve
 function QuestionDemo({ demo, questionId, targetId, reply, render }) {
   const session = useFormulaSession(demo);
   const [pane, setPane] = useState('demo');
-  function command(action, options) {
-    if (action === 'submit') {
-      setPane('dialogue');
-      const { step, scenario, values, readings, problem } = session;
-      const demoState = structuredClone({ questionId, targetId, step, scenario, mode: session.expanded ? 'expanded' : 'inline', values, readings, problem });
-      return reply(action, { ...options, demoState });
-    }
-    return reply(action, options);
+  const [observations, setObservations] = useState([]);
+  function snapshot() {
+    const { step, scenario, values, readings, problem } = session;
+    return structuredClone({ questionId, targetId, step, scenario, mode: session.expanded ? 'expanded' : 'inline', values, readings, problem });
   }
-  return render({ demoView: <FormulaWorkbenchView demo={demo} session={session}/>, command, pane, setPane });
+  function record() {
+    const state = snapshot();
+    setObservations(previous => [...previous, state]);
+  }
+  function remove(index) {
+    setObservations(previous => previous.filter((_, position) => position !== index));
+  }
+  async function command(action, options) {
+    if (action !== 'submit') return reply(action, options);
+    setPane('dialogue');
+    const updated = await reply(action, { ...options, observations, demoState: snapshot() });
+    if (updated) setObservations([]);
+    return updated;
+  }
+  return render({ demoView: <FormulaWorkbenchView demo={demo} session={session}/>, command, pane, setPane, observations, record, remove });
 }
 
 export function GuidedConversation({ job, library, busy, command, onReport }) {
@@ -284,7 +297,7 @@ export function GuidedConversation({ job, library, busy, command, onReport }) {
     <ConversationHistory attempts={earlier} {...{ questions, steps }}/>
   </section>;
 
-  function render({ demoView, command, pane, setPane }) {
+  function render({ demoView, command, pane, setPane, observations, record, remove }) {
     return <section id="guided-core-question" tabIndex={-1} className="guided-conversation" aria-labelledby="guided-question-title" data-demo-pane={pane}>
       <header className="guided-chat-header">
         <h2 id="guided-question-title">{module.title}</h2>
@@ -307,13 +320,21 @@ export function GuidedConversation({ job, library, busy, command, onReport }) {
         </div>
       </div>
       <ReplyBox key={job.id} {...{ job, library, latest, busy, repair }} command={command}
+        observationControls={demoView && <div className="guided-observations">
+          <Button type="button" disabled={busy || latest?.status === 'running'} onClick={record}>{labels.record}</Button>
+          {observations.map((state, index) => <div key={index}>
+            <SavedDemo state={state} question={question} label={labels.observation + ' ' + (index + 1)}/>
+            <Button type="button" disabled={busy || latest?.status === 'running'} onClick={() => remove(index)}
+              aria-label={labels.remove + ' ' + labels.observation + ' ' + (index + 1)}>{labels.remove}</Button>
+          </div>)}
+        </div>}
         answer={drafts[target.id] ?? ''} setAnswer={value => setDraft(target.id, value)}
         englishOnly={!repair && totals.englishPending.includes(question.id)}
         verified={!repair && totals.statuses[question.id] === 'verified'}/>
     </section>;
   }
   return demo
-    ? <QuestionDemo key={question.id} demo={demo} questionId={question.id}
+    ? <QuestionDemo key={target.id} demo={demo} questionId={question.id}
         targetId={target.id} reply={reply} render={render}/>
     : render({ command: reply });
 }
