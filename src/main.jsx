@@ -518,7 +518,7 @@ function JobView({ job, paper, library, onJob, onError, onNote }) {
       onNote={onNote} canAppendNote={job.status === 'completed' && job.mode !== 'compare'}
       onAppend={job.status === 'completed' && job.mode !== 'compare' ? append : null}/>}
     {guided && <GuidedOverviewSources evidence={visible[0]?.evidence}/>}
-    {guided && job.guidedPlan && <GuidedReading plan={job.guidedPlan} position={job.guidedPosition}/>}
+    {guided && job.guidedPlan && <GuidedReading {...{ job, library, onError }}/>}
     {job.integratedRepo && repositoryPanel}
     {followupsOpen && <Followups job={job} library={library} intent={intent}
       initialThread={incoming.get('job') === job.id ? incoming.get('thread') : undefined} onNote={onNote} onError={onError}/>}

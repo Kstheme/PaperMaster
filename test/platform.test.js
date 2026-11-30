@@ -1956,7 +1956,7 @@ test('deep reading streams a mixed chapter and retries just its invalid card', a
   assert.equal(note.markdown.split('Score multiplier 2').length, 2);
 });
 
-test('guided reading streams a pinned paper overview, validates its route, and restores the first core question', async t => {
+test('guided reading streams a pinned overview and validates route, attempts, coverage, and repair through HTTP', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'papermaster-guided-'));
   const quote = 'The bounded scoring algorithm ranks candidates before selection';
   const alternate = 'The replacement version discusses a different selection process';
@@ -1991,6 +1991,7 @@ test('guided reading streams a pinned paper overview, validates its route, and r
   let overviewCalls = 0;
   let planCalls = 0;
   let finishOverview;
+  let feedbackFor;
   let paper;
   const remoteFetch = async (url, { body, signal }) => {
     const prompt = JSON.parse(body).input;
@@ -2000,6 +2001,7 @@ test('guided reading streams a pinned paper overview, validates its route, and r
     assert.match(source.pages[0].text, new RegExp(quote));
     assert.doesNotMatch(prompt, new RegExp(alternate));
     assert.equal(source.repository, undefined);
+    if (prompt.startsWith('Task: PaperMaster guided exercise feedback')) return feedbackFor(source, url, signal);
     if (prompt.startsWith('Task: PaperMaster guided paper overview')) {
       if (++overviewCalls === 1) return fixtureStream(url, {
         ...overviewData, references: { ...overviewData.references, problem: [{ ...ref, quote: alternate }] },
@@ -2031,9 +2033,9 @@ test('guided reading streams a pinned paper overview, validates its route, and r
   let app = await createApp(options);
   t.after(async () => { await app.close(); await rm(directory, { recursive: true, force: true, maxRetries: 3 }); });
   let headers = await sessionHeaders(app);
-  async function call(path, { json, bytes, expected = 200 } = {}) {
+  async function call(path, { json, bytes, expected = 200, method = json || bytes ? 'POST' : 'GET' } = {}) {
     const response = await fetch(app.url + '/api/' + path, {
-      method: json || bytes ? 'POST' : 'GET',
+      method,
       headers: { ...headers, ...((json || bytes) && { 'content-type': bytes ? 'application/pdf' : 'application/json' }) },
       body: json ? JSON.stringify(json) : bytes,
     });
@@ -2118,6 +2120,186 @@ test('guided reading streams a pinned paper overview, validates its route, and r
   app = await createApp(options);
   headers = await sessionHeaders(app);
   assert.deepEqual(await call(path), completed);
+
+  const firstId = first.questions[0].id;
+  const coveredId = rest[0].questions[0].id;
+  const [deferredId, englishId] = rest[1].questions.map(item => item.id);
+  const lastId = rest[2].questions[0].id;
+  const position = job => job.guidedPosition?.questionId;
+  const state = job => job.guidedExercise;
+  const latest = job => state(job).attempts.at(-1);
+  const onTarget = job => state(job)?.repairStack.at(-1)?.id ?? position(job);
+  const action = (job, action, details = {}, expected = ['submit', 'retry'].includes(action) ? 202 : 200) => {
+    const targetId = onTarget(job);
+    const afterAttemptId = state(job)?.attempts.findLast(item => item.targetId === targetId)?.id ?? null;
+    return call(path + '/guided-exercise', { json: { action, targetId, afterAttemptId, ...details }, expected });
+  };
+  const evaluated = () => snapshot(job => latest(job).status === 'completed');
+  const invalidFeedback = () => snapshot(job => latest(job).status === 'failed');
+  const assessment = (targetId, excerpt, { status = 'passed', evidence = [ref], english = null } = {}) => ({
+    targetId, understanding: { status, met: excerpt ? ['Scores determine ordering'] : [],
+      missing: status === 'passed' ? [] : ['Explain how the top candidate is selected'], excerpts: excerpt ? [excerpt] : [] },
+    evidence, english,
+  });
+  const repair = {
+    markdown: 'Compare two scores, 3 and 8. A candidate can rank first even if its score is below the bound.',
+    prompt: { zh: '如果分数分别为 3 和 8，谁排在前面？', en: 'Which candidate ranks first with scores 3 and 8?' },
+    rubric: 'Compare the two scores and explain their rank.', answerLanguage: 'any',
+  };
+  const example = 'With scores 4 and 7, the candidate scoring 7 takes the first position.';
+  const result = (assessments, repair = null, example = null) => ({
+    markdown: 'Compare how the scores determine ordering.\n\n$$\ns_i < B\n$$', assessments, repair, example,
+  });
+  const fixture = make => { feedbackFor = (source, url) => fixtureStream(url, make(source)); };
+  function pauseFeedback(make) {
+    let finish;
+    const beginning = '{"markdown":"Compare how the scores determine ordering.\\n\\n$$\\ns_i < B';
+    feedbackFor = (source, url, signal) => new Response(new ReadableStream({
+      start(controller) {
+        const send = event => controller.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(event) + '\n\n'));
+        const text = JSON.stringify(make(source));
+        assert.ok(text.startsWith(beginning));
+        send({ type: 'response.output_text.delta', delta: beginning });
+        finish = () => {
+          send({ type: 'response.output_text.delta', delta: text.slice(beginning.length) });
+          send({ type: 'response.completed' });
+          controller.close();
+        };
+        signal.addEventListener('abort', () => controller.error(signal.reason), { once: true });
+      },
+    }), { headers: { 'content-type': 'text/event-stream' } });
+    return () => finish();
+  }
+  const preview = () => snapshot(job => latest(job).draft && latest(job).status === 'running');
+  const submit = (job, answer) => action(job, 'submit', { answer });
+
+  const partialAnswer = 'The scores determine candidate order.';
+  const finish = pauseFeedback(({ targetId, answer }) =>
+    result([assessment(targetId, answer, { status: 'partial', evidence: [{ ...ref, quote: alternate }] })], repair));
+  const submitted = await submit(completed, partialAnswer);
+  assert.equal(submitted.status, 'completed');
+  const draftJob = await preview();
+  const attemptId = latest(draftJob).id;
+  assert.equal(latest(draftJob).draft, 'Compare how the scores determine ordering.');
+  assert.deepEqual(state(draftJob).questions, {});
+  assert.equal(position(draftJob), firstId);
+  await action(completed, 'submit', { answer: partialAnswer }, 409);
+  await action(draftJob, 'defer', {}, 409);
+  assert.equal((await call('connections/' + connection.id, { method: 'DELETE', expected: 409 })).code, 'connection_in_use');
+  finish();
+  const badSource = await invalidFeedback();
+  assert.equal(latest(badSource).errorCode, 'invalid_model_output');
+  assert.match(latest(badSource).draft, /\$\$/);
+  assert.deepEqual(state(badSource).questions, {});
+  fixture(({ targetId }) => result([assessment(targetId, 'Made-up answer excerpt')]));
+  assert.equal(latest(await action(badSource, 'retry')).draft, latest(badSource).draft);
+  const badExcerpt = await invalidFeedback();
+  assert.equal(latest(badExcerpt).id, attemptId);
+  assert.deepEqual(state(badExcerpt).questions, {});
+  fixture(({ targetId, answer }) => result([assessment(targetId, answer, { status: 'partial' })], repair));
+  await action(badExcerpt, 'retry');
+  const partial = await evaluated();
+  assert.equal(latest(partial).result.assessments[0].understanding.status, 'partial');
+  assert.equal(latest(partial).result.assessments[0].evidence[0].versionId, paper.versionId);
+  assert.match(latest(partial).result.markdown, /\$\$/);
+  assert.equal(state(partial).questions[firstId].verifiedAttemptId, undefined);
+  const repairing = await action(partial, 'repair');
+  const repairId = onTarget(repairing);
+  fixture(({ targets, targetId, answer }) => {
+    assert.deepEqual(targets.map(item => item.id), [repairId]);
+    return result([assessment(firstId, answer), assessment(targetId, answer)]);
+  });
+  await submit(repairing, 'The score of 8 ranks ahead of 3.');
+  const badRepair = await invalidFeedback();
+  fixture(({ targetId, answer }) => result([assessment(targetId, answer)]));
+  await action(badRepair, 'retry');
+  const repaired = await evaluated();
+  assert.equal(latest(repaired).result.assessments[0].passed, true);
+  assert.deepEqual(state(repaired).questions, state(partial).questions);
+  const returned = await action(repaired, 'return');
+  assert.equal(position(returned), firstId);
+  assert.deepEqual(state(returned).repairStack, []);
+
+  const chinese = '按有界分数从高到低排序。排名第一的候选项被选中。';
+  fixture(({ targetId, answer, targets }) => {
+    assert.ok(targets.some(item => item.id === englishId));
+    return result([
+      assessment(targetId, answer.split('。')[0]),
+      assessment(coveredId, answer.split('。')[1]),
+      assessment(englishId, answer, { english: { status: 'pending', feedback: 'Restate the ranking in English.', excerpt: null } }),
+    ]);
+  });
+  await submit(returned, chinese);
+  const covered = await evaluated();
+  const evidenceAttempt = latest(covered).id;
+  assert.equal(state(covered).questions[firstId].verifiedAttemptId, evidenceAttempt);
+  assert.equal(state(covered).questions[coveredId].verifiedAttemptId, evidenceAttempt);
+  assert.equal(latest(covered).result.assessments[1].understanding.excerpts[0], '排名第一的候选项被选中');
+  assert.equal(state(covered).questions[englishId].understoodAttemptId, evidenceAttempt);
+  assert.equal(state(covered).questions[englishId].verifiedAttemptId, undefined);
+  const next = await action(covered, 'continue');
+  assert.equal(position(next), deferredId);
+  const deferred = await action(next, 'defer');
+  assert.ok(state(deferred).questions[deferredId].deferredAt);
+  assert.equal(position(deferred), englishId);
+
+  fixture(({ targetId, answer }) => result([
+    assessment(targetId, answer, { english: { status: 'pending', feedback: 'Restate the ranking in English.', excerpt: null } }),
+  ], { ...repair, answerLanguage: 'en' }));
+  await submit(deferred, chinese);
+  const pendingEnglish = await evaluated();
+  assert.equal(latest(pendingEnglish).result.assessments[0].understanding.status, 'passed');
+  assert.equal(latest(pendingEnglish).result.assessments[0].english.status, 'pending');
+  assert.equal(state(pendingEnglish).questions[englishId].verifiedAttemptId, undefined);
+  fixture(({ targetId, answer }) => result([
+    assessment(targetId, answer, { english: { status: 'passed', feedback: 'Clear terminology and logic.', excerpt: answer } }),
+  ]));
+  await submit(pendingEnglish, chinese);
+  const badEnglish = await invalidFeedback();
+  assert.equal(state(badEnglish).questions[englishId].englishAttemptId, undefined);
+  await submit(badEnglish, 'Rank the candidates by bounded score and select the top candidate.');
+  const englishDone = await evaluated();
+  assert.equal(state(englishDone).questions[englishId].englishAttemptId, latest(englishDone).id);
+  assert.equal(state(englishDone).questions[englishId].understoodAttemptId, evidenceAttempt);
+  const last = await action(englishDone, 'continue');
+  assert.equal(position(last), lastId);
+
+  const noUnderstanding = ({ targetId, depth }) => result([assessment(targetId, null, { status: 'unverified' })],
+    depth === 2 ? null : repair, depth === 2 ? example : null);
+  pauseFeedback(noUnderstanding);
+  await submit(last, 'I understand.');
+  const stopped = await action(await preview(), 'stop');
+  assert.equal(latest(stopped).status, 'cancelled');
+  assert.ok(latest(stopped).draft);
+  pauseFeedback(noUnderstanding);
+  await action(stopped, 'retry');
+  await preview();
+  await app.close();
+  app = await createApp(options);
+  headers = await sessionHeaders(app);
+  const interrupted = await call(path);
+  assert.equal(latest(interrupted).id, latest(stopped).id);
+  assert.equal(latest(interrupted).status, 'interrupted');
+  assert.equal(latest(interrupted).draft, latest(stopped).draft);
+  fixture(noUnderstanding);
+  await action(interrupted, 'retry');
+  const levelOne = await action(await evaluated(), 'repair');
+  await submit(levelOne, 'I am still unsure.');
+  const levelTwo = await action(await evaluated(), 'repair');
+  assert.equal(state(levelTwo).repairStack.length, 2);
+  await app.close();
+  app = await createApp(options);
+  headers = await sessionHeaders(app);
+  assert.deepEqual(await call(path), levelTwo);
+  await submit(levelTwo, 'I am still unsure.');
+  const withExample = await evaluated();
+  assert.equal(latest(withExample).result.example, example);
+  await action(withExample, 'repair', {}, 409);
+  const end = await action(withExample, 'defer');
+  assert.equal(end.guidedPosition, null);
+  assert.deepEqual(state(end).repairStack, []);
+  assert.equal(Object.values(state(end).questions).filter(item => item.verifiedAttemptId).length, 3);
+  assert.equal(Object.values(state(end).questions).filter(item => item.deferredAt).length, 2);
 });
 
 test('related papers update only eligible version pairs and preserve valid historical evidence through a local retry', async t => {

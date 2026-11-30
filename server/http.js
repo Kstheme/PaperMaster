@@ -384,6 +384,11 @@ async function route(req, res, url, { library, reader, models, followups, highli
           return readNote(library, paperId);
         }));
       }
+      if (action === 'guided-exercise' && !member && method === 'POST') {
+        const input = await body(req);
+        const result = await serialized(() => reader.guidedExercise(id, input));
+        return json(res, result, ['submit', 'retry'].includes(input.action) ? 202 : 200);
+      }
       if (action === 'exercise' && method === 'GET') return json(res, reader.nextExercise(id));
       if (action === 'answer' && method === 'POST') {
         const input = await body(req);

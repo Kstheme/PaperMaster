@@ -62,7 +62,7 @@ function text(value, max) {
 
 const compact = value => value.replace(/\s+/g, ' ').trim();
 
-function references(raw, material, source) {
+export function guidedReferences(raw, material, source) {
   if (!Array.isArray(raw) || raw.length < 1 || raw.length > 3) invalid();
   return raw.map(item => {
     if (item?.kind !== 'paper') invalid();
@@ -100,7 +100,7 @@ export function parseGuidedOverview(response, material, source, language, stage)
   const topics = Object.keys(overviewTopics).map(topic => {
     const raw = value.references?.[topic];
     if (value[topic] !== null) {
-      return { topic, prose: text(value[topic], 1800), evidence: references(raw, material, source) };
+      return { topic, prose: text(value[topic], 1800), evidence: guidedReferences(raw, material, source) };
     }
     if (!Array.isArray(raw) || raw.length) invalid();
     return { topic, prose: null, evidence: [] };
@@ -125,7 +125,7 @@ export function parseGuidedPlan(response, material, source) {
       !Array.isArray(module.questions) || module.questions.length < 1 || module.questions.length > 3) invalid();
     return {
       id: randomUUID(), title: text(module.title, 160), objective: text(module.objective, 1000),
-      topics: module.topics.map(cover), evidence: references(module.evidence, material, source),
+      topics: module.topics.map(cover), evidence: guidedReferences(module.evidence, material, source),
       passCriteria: text(module.passCriteria, 1200),
       questions: module.questions.map(question => {
         if (!['any', 'en'].includes(question?.answerLanguage)) invalid();
