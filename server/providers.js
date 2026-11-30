@@ -2,16 +2,19 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { AppError, requiredText } from './errors.js';
 import { codexGenerate, codexModels, codexStatus } from './codex.js';
+import { openCode } from './opencode.js';
 
 export const providers = {
   codex: { label: 'Codex 订阅' },
+  opencode: { label: 'OpenCode' },
   openai: { label: 'OpenAI API', api: 'https://api.openai.com/v1', env: 'OPENAI_API_KEY' },
   compatible: { label: 'OpenAI 兼容端点', env: 'PAPERMASTER_COMPATIBLE_API_KEY' },
   claude: { label: 'Claude 原生 API', api: 'https://api.anthropic.com/v1', env: 'ANTHROPIC_API_KEY' },
   gemini: { label: 'Gemini 原生 API', api: 'https://generativelanguage.googleapis.com/v1beta', env: 'GEMINI_API_KEY' },
 };
 
-export function modelServices(library, vault, remoteFetch = fetch, codex = { generate: codexGenerate, models: codexModels, status: codexStatus }) {
+export function modelServices(library, vault, remoteFetch = fetch, codex = { generate: codexGenerate, models: codexModels, status: codexStatus }, openCodeConnect) {
+  const opencode = openCode({ connect: openCodeConnect, events: sseEvents });
   let catalog;
   let loadedAt = 0;
   let loading;
@@ -27,6 +30,12 @@ export function modelServices(library, vault, remoteFetch = fetch, codex = { gen
 
   async function resolveEffort(connection, selected) {
     const effort = selected === undefined || selected === 'connection' ? connection.effort || 'default' : selected;
+    if (connection.provider === 'opencode') {
+      if (effort !== 'default' && effort !== connection.effort) {
+        validateOpenCodeModel(await listOpenCodeModels(undefined, connection.model), connection.model, effort);
+      }
+      return effort;
+    }
     if (connection.provider !== 'codex') {
       if (effort !== 'default') throw new AppError('此模型连接没有可选择的思考强度。', 422, 'unsupported_effort');
       return undefined;
@@ -55,7 +64,7 @@ export function modelServices(library, vault, remoteFetch = fetch, codex = { gen
       }
       base = url.href.replace(/\/+$/, '');
     }
-    if (provider !== 'codex') {
+    if (!['codex', 'opencode'].includes(provider)) {
       if (input.key) {
         const key = requiredText(input.key, 'API Key', 4096);
         if (/[^\x21-\x7e]/.test(key)) throw new AppError('API Key 含无效字符。');
@@ -68,7 +77,13 @@ export function modelServices(library, vault, remoteFetch = fetch, codex = { gen
       }
     }
     const entry = { id, provider, label, model, base, credential };
-    const effort = provider === 'codex' ? await resolveEffort(entry, input.effort) : undefined;
+    let effort;
+    if (provider === 'opencode') {
+      effort = input.effort ?? 'default';
+      validateOpenCodeModel(await listOpenCodeModels(undefined, model), model, effort);
+    } else if (provider === 'codex') {
+      effort = await resolveEffort(entry, input.effort);
+    }
     const connection = library.put('connections', { ...entry, effort });
     if (!library.get('settings', 'default')) library.put('settings', { id: 'default', connectionId: id });
     return connection;
@@ -92,6 +107,10 @@ export function modelServices(library, vault, remoteFetch = fetch, codex = { gen
       const result = await codex.generate({ model: connection.model, prompt, signal, onDelta, images,
         effort: effort === 'default' ? undefined : effort });
       return { ...result, ...(effort && { effort }) };
+    }
+    if (connection.provider === 'opencode') {
+      if (images.length) throw new AppError('OpenCode 阅读连接仅支持文本输入。', 422, 'model_image_input');
+      return opencode.generate({ model: connection.model, prompt, signal, onDelta, effort, maxTokens });
     }
     const key = connection.credential === 'vault' ? await vault.get(connection.id) : process.env[connection.credential];
     if (!key) throw new AppError('此连接找不到 API Key。请检查本机凭证或环境变量。', 424, 'missing_key');
@@ -135,14 +154,43 @@ export function modelServices(library, vault, remoteFetch = fetch, codex = { gen
     return { text, model };
   }
 
+  function listOpenCodeModels(signal = AbortSignal.timeout(30_000), selected) {
+    return opencode.catalog(signal, selected);
+  }
+
+  async function changeModel(connection, { model, effort }) {
+    if (connection.provider === 'opencode') {
+      const nextModel = requiredText(model, '模型名', 180);
+      const nextEffort = effort ?? connection.effort ?? 'default';
+      validateOpenCodeModel(await listOpenCodeModels(undefined, nextModel), nextModel, nextEffort);
+      return library.put('connections', { ...connection, model: nextModel, effort: nextEffort });
+    }
+    if (connection.provider !== 'codex') throw new AppError('此入口仅支持切换本机工具的模型。');
+    const next = { ...connection, model: model === '' ? '' : requiredText(model, '模型名', 180) };
+    return library.put('connections', { ...next, effort: await resolveEffort(next, effort) });
+  }
+
   return {
-    save, remove, generate, resolveEffort, listCodexModels,
+    save, remove, generate, resolveEffort, listCodexModels, listOpenCodeModels, changeModel,
     async check(connection, signal) {
       if (connection.provider === 'codex') return codex.status(AbortSignal.timeout(25_000));
+      if (connection.provider === 'opencode') {
+        const report = await listOpenCodeModels(signal, connection.model);
+        validateOpenCodeModel(report, connection.model, connection.effort);
+        return { ...report, model: connection.model };
+      }
       const result = await generate(connection, 'Reply with exactly: OK', { signal, maxTokens: 256 });
       return { model: result.model, mode: 'api' };
     },
   };
+}
+
+function validateOpenCodeModel({ models }, model, effort) {
+  const entry = models.find(item => item.id === model);
+  if (!entry) throw new AppError('OpenCode 中没有所选模型。请刷新模型列表。', 424, 'opencode_model');
+  if (effort !== undefined && effort !== 'default' && !entry.efforts.includes(effort)) {
+    throw new AppError('此 OpenCode 模型不支持所选思考强度。', 422, 'unsupported_effort');
+  }
 }
 
 function requestFor(provider, model, prompt, key, maxTokens, png) {

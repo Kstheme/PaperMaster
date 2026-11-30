@@ -182,7 +182,8 @@ export function createReadingService(library, models, onDeepReadCompleted) {
     const effort = await models.resolveEffort(connection, selectedEffort);
     return library.put('jobs', {
       id: randomUUID(), status: 'queued', created: date(), updated: date(), connectionId,
-      sections: [], formatVersion: 2, ...(connection.provider === 'codex' && { codexModel: connection.model, effort }), ...values,
+      sections: [], formatVersion: 2, ...(connection.provider === 'codex' && { codexModel: connection.model, effort }),
+      ...(connection.provider === 'opencode' && { openCodeModel: connection.model, effort }), ...values,
     });
   }
 
@@ -259,6 +260,7 @@ export function createReadingService(library, models, onDeepReadCompleted) {
     }
     const effort = await models.resolveEffort(target, selectedEffort ?? job.effort);
     const updated = update(job, { connectionId: connection, codexModel: target.provider === 'codex' ? target.model : undefined, effort,
+      openCodeModel: target.provider === 'opencode' ? target.model : undefined,
       status: 'queued', error: undefined, errorCode: undefined, onlyComponent: undefined });
     schedule(id);
     return present(updated);
@@ -298,7 +300,8 @@ export function createReadingService(library, models, onDeepReadCompleted) {
       job = update(job, { status: 'running' });
       const saved = library.get('connections', job.connectionId);
       if (!saved) throw new AppError('原来的模型连接已删除。请改用现存连接续跑。', 409, 'connection_missing');
-      const connection = { ...saved, ...(saved.provider === 'codex' && job.codexModel !== undefined && { model: job.codexModel }), effort: job.effort };
+      const pinnedModel = saved.provider === 'codex' ? job.codexModel : saved.provider === 'opencode' ? job.openCodeModel : undefined;
+      const connection = { ...saved, model: pinnedModel ?? saved.model, effort: job.effort };
       const texts = await Promise.all(job.references.map(ref => loadPaper(library, ref.id, ref.versionId)));
       const signal = run.controller.signal;
       if (job.guidedVersion === 1) {

@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { createApp } from '../server/http.js';
+import { AppError } from '../server/errors.js';
 import { locateHighlight } from '../server/highlight-anchor.js';
 import { openLibrary } from '../server/library.js';
 import { arxivLink, githubLink } from '../server/import.js';
@@ -3213,6 +3214,183 @@ test('import targets accept only the supported public hosts', () => {
   assert.throws(() => githubLink('https://github.com@localhost/private/repo'));
 });
 
+
+test('OpenCode v2 connects passively, streams reading and follow-ups, and interrupts at the tool', { timeout: 20_000 }, async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'papermaster-opencode-test-'));
+  const model = 'fixture/reading/model';
+  const rules = [{ action: '*', resource: '*', effect: 'deny' }];
+  const inputs = [];
+  const sessions = new Map();
+  const streams = new Set();
+  const interrupts = [];
+  let fault;
+  const emit = (type, data) => {
+    for (const stream of streams) stream.write('data: ' + JSON.stringify({ type, data }) + '\n\n');
+  };
+  const upstream = createServer(async (req, res) => {
+    const finish = (value, status = 200) => res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(value));
+    const [resource, sessionID, action] = req.url.slice('/api/'.length).split('/');
+    const session = sessions.get(sessionID);
+    let bytes = '';
+    for await (const chunk of req) bytes += chunk;
+    const body = bytes ? JSON.parse(bytes) : undefined;
+    if (resource === 'model') return finish({ data: fault === 'missing-model' ? [] : [
+      { providerID: 'fixture', id: 'reading/model', name: 'Reader', enabled: true, variants: [{ id: 'low' }], headers: { secret: 'private-fixture' } },
+      { providerID: 'fixture', id: 'other', name: 'Other', enabled: true },
+      { providerID: 'fixture', id: 'disabled', name: 'Disabled', enabled: false },
+    ] });
+    if (resource === 'event') {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      streams.add(res);
+      res.on('close', () => streams.delete(res));
+      res.write('data: {"type":"server.connected"}\n\n');
+      return;
+    }
+    if (resource === 'session' && !sessionID) {
+      const id = randomUUID();
+      const data = { ...body, id, permissions: fault === 'permissions' ? [] : body.permissions };
+      sessions.set(id, { data });
+      return finish({ data });
+    }
+    if (action === 'prompt') {
+      inputs.push({ data: session.data, input: body });
+      finish({ data: {} });
+      const context = JSON.parse(body.text.split('\n\n').at(-1));
+      if (fault === 'auth') {
+        emit('session.execution.failed', { sessionID, error: { status: 401, message: 'secret-fixture-auth' } });
+        return;
+      }
+      emit('session.text.delta', { sessionID: 'unrelated', delta: 'Wrong session' });
+      emit('session.reasoning.delta', { sessionID, delta: 'Private reasoning' });
+      const answer = context.question ? { answer: 'The sensors averaged four.\n\nEqual weights were used.', evidence: [] }
+        : { markdown: 'Three toy sensors had a mean of four.\n\nThe inputs were 2, 4 and 6.', summary: 'Toy mean', takeaways: ['Equal weights'] };
+      const text = JSON.stringify(answer);
+      emit('session.text.delta', { sessionID, delta: text.slice(0, 55) });
+      if (fault === 'hold') { session.active = true; return; }
+      emit('session.text.ended', { sessionID, text });
+      emit('session.execution.succeeded', { sessionID });
+      return;
+    }
+    if (action === 'interrupt') {
+      interrupts.push(Boolean(session.active));
+      session.active = false;
+      return finish({ interrupted: interrupts.at(-1) });
+    }
+    if (req.method === 'DELETE' && session) {
+      sessions.delete(sessionID);
+      return res.writeHead(204).end();
+    }
+    finish({}, 404);
+  });
+  await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
+  const url = 'http://127.0.0.1:' + upstream.address().port;
+  const openCodeConnect = async (signal, operation) => {
+    if (fault === 'missing') throw new AppError('Missing CLI', 424, 'opencode_missing');
+    if (fault === 'version') throw new AppError('Unsupported CLI', 424, 'opencode_version');
+    if (fault === 'offline') throw new AppError('Offline', 502, 'opencode_connection');
+    return operation((path, { method, body, signal: requestSignal = signal } = {}) =>
+      fetch(url + path, { method, signal: requestSignal, body: body && JSON.stringify(body) }), '2.4.1');
+  };
+  let app = await createApp({ directory, openCodeConnect });
+  t.after(async () => {
+    await app.close();
+    upstream.closeAllConnections();
+    await new Promise(resolve => upstream.close(resolve));
+    await rm(directory, { recursive: true, force: true, maxRetries: 3 });
+  });
+  let headers = await sessionHeaders(app);
+  async function call(path, { method = 'GET', json, bytes, status = 200 } = {}) {
+    const response = await fetch(app.url + '/api/' + path, { method, headers: {
+      ...headers, ...(json || bytes ? { 'Content-Type': bytes ? 'application/pdf' : 'application/json' } : {}),
+    }, body: bytes ?? (json && JSON.stringify(json)) });
+    const value = await response.json();
+    assert.equal(response.status, status, path + ' ' + JSON.stringify(value));
+    return value;
+  }
+  const post = (path, json, status = 200) => call(path, { method: 'POST', json, status });
+  async function waitFor(find) {
+    for (let n = 0; n < 160; n++) {
+      const value = await find();
+      if (value) return value;
+      await delay(20);
+    }
+    assert.fail('OpenCode fixture did not reach the expected state');
+  }
+  const catalogPath = 'connections/opencode/models';
+  for (const [condition, status, code] of [
+    ['missing', 424, 'opencode_missing'], ['version', 424, 'opencode_version'],
+    ['offline', 502, 'opencode_connection'], ['missing-model', 424, 'opencode_model'],
+  ]) {
+    fault = condition;
+    assert.equal((await call(catalogPath, { status })).code, code);
+  }
+  fault = undefined;
+  assert.deepEqual(await call(catalogPath), { mode: 'opencode', version: '2.4.1', ready: true, models: [
+    { id: model, label: 'Reader', efforts: ['low'] }, { id: 'fixture/other', label: 'Other', efforts: [] },
+  ] });
+  const connection = await post('connections', { provider: 'opencode', model: 'fixture/other',
+    key: 'must-not-be-stored', env: 'IGNORE_API_KEY' }, 201);
+  const connectionPath = 'connections/' + connection.id;
+  assert.equal(connection.credential, undefined);
+  assert.equal((await post(connectionPath + '/check')).model, 'fixture/other');
+  const badEffort = await call(connectionPath, { method: 'PATCH', json: { model, effort: 'high' }, status: 422 });
+  assert.equal(badEffort.code, 'unsupported_effort');
+  assert.equal((await call(connectionPath, { method: 'PATCH', json: { model, effort: 'low' } })).model, model);
+  assert.equal(sessions.size, 0);
+  assert.equal(inputs.length, 0);
+
+  const paper = await call('papers?name=synthetic.pdf', { method: 'POST', status: 201, bytes: pdf('Toy sensor mean',
+    'This synthetic paper reports toy sensors with readings of two, four, and six. Their arithmetic mean was four.') });
+  const queued = await post('jobs', { mode: 'skim', papers: [{ id: paper.id }], connectionId: connection.id }, 202);
+  const jobPath = 'jobs/' + queued.id;
+  const reading = await waitFor(async () => {
+    const job = await call(jobPath);
+    return ['completed', 'failed'].includes(job.status) && job;
+  });
+  assert.equal(reading.status, 'completed', reading.errorCode);
+  assert.match(reading.sections[0].markdown, /mean of four/);
+  assert.deepEqual(inputs[0].data.permissions, rules);
+  assert.deepEqual(inputs[0].data.model, { providerID: 'fixture', id: 'reading/model', variant: 'low' });
+  assert.deepEqual(Object.keys(inputs[0].input), ['text']);
+  assert.match(inputs[0].input.text, /^Keep your answer within approximately 3400 output tokens\./);
+
+  const path = jobPath + '/followups';
+  const common = { threadId: randomUUID(), connectionId: connection.id, position: { section: reading.sections[0].key, text: '' } };
+  const last = thread => thread.turns.at(-1);
+  const ask = question => ({ ...common, turnId: randomUUID(), question });
+  const first = await post(path, ask('What was the mean?'));
+  const second = await post(path, ask('Why use equal weights?'));
+  assert.deepEqual(second.turns.map(turn => turn.status), ['completed', 'completed']);
+  const turnContext = JSON.parse(inputs.at(-1).input.text.split('\n\n').at(-1));
+  assert.equal(turnContext.history[0].answer, last(first).answer);
+  assert.doesNotMatch(last(second).answer, /Wrong session|Private reasoning/);
+  assert.equal(new Set(inputs.map(item => item.data.id)).size, inputs.length);
+
+  fault = 'hold';
+  const held = ask('Continue with a longer explanation.');
+  const running = await post(path + '?background=1', held, 202);
+  await waitFor(() => [...sessions.values()].some(session => session.active));
+  const stopped = await post(path + '/' + common.threadId + '/stop', { turnId: held.turnId, attempt: last(running).attempt });
+  assert.equal(last(stopped).status, 'cancelled');
+  assert.deepEqual(interrupts, [true]);
+  assert.equal(sessions.size, 0);
+
+  fault = 'permissions';
+  const rejected = await post(path, { ...ask('Permission check'), threadId: randomUUID() }, 502);
+  assert.equal(rejected.code, 'opencode_permissions');
+  assert.equal(inputs.length, 4);
+  fault = 'auth';
+  const auth = await post(path, { ...ask('Authentication check'), threadId: randomUUID() }, 424);
+  assert.equal(auth.code, 'opencode_auth');
+  assert.doesNotMatch(auth.error, /secret-fixture-auth/);
+  await app.close();
+  app = await createApp({ directory, openCodeConnect });
+  headers = await sessionHeaders(app);
+  assert.deepEqual((await call(jobPath)).sections, reading.sections);
+  const recovered = (await call(path)).find(thread => thread.id === common.threadId);
+  assert.deepEqual(recovered.turns.slice(0, 2), second.turns);
+  assert.equal(recovered.turns[2].status, 'cancelled');
+});
 
 test('sidebar follow-ups recover one pinned turn across disconnect, stop, failure and restart', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'papermaster-sidebar-'));
