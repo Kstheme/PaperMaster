@@ -67,6 +67,7 @@ test('Windows reader preserves theme, submitted demos, retries and supplements t
       prediction: 'How does increasing temperature affect the scaled logit?', explanation: 'Divide the logit by temperature.',
       latex: 's=6/T', inputs: [{ id: 'T', label: 'Temperature', min: 1, max: 4, step: 1, value: 1 }],
       steps: [{ id: 'scaled', label: 'Scaled logit', expr: ['div', 6, 'T'] }], outputs: ['scaled'], bars: ['scaled'],
+      curve: { input: 'T', output: 'scaled' },
     }, prompt: { en: 'How does temperature affect the scaled logit?', zh: '温度如何影响缩放结果？' } };
     const temperatureJob = { ...guided, updated: '2024-06-15T12:00:00Z', id: randomUUID(), guidedPlan: { ...guided.guidedPlan,
       modules: [{ ...module, questions: [temperature] }] } };
@@ -461,12 +462,25 @@ test('Windows reader preserves theme, submitted demos, retries and supplements t
     await button('Scores').click();
     await reopened.getByRole('tab', { name: 'Reading history' }).click();
     await reopened.getByRole('button', { name: /Guided deep read.*2024/ }).click();
+    await reopened.setViewportSize({ width: 1600, height: 1000 });
     const control = reopened.getByRole('spinbutton', { name: 'Temperature' });
     const record = button('Record this observation');
-    for (const value of ['4', '1', '2']) {
+    for (const value of ['4', '1']) {
       await control.fill(value);
       await record.click();
     }
+    const curve = reopened.locator('.lab-curve');
+    const line = curve.locator('polyline');
+    await line.scrollIntoViewIfNeeded();
+    const position = await line.evaluate(el => {
+      const { x, y } = new DOMPoint(2, 3).matrixTransform(el.getScreenCTM());
+      const bounds = el.closest('.MafsView').getBoundingClientRect();
+      return { x: x - bounds.left, y: y - bounds.top };
+    });
+    await curve.locator('.MafsView').click({ position });
+    assert.equal(await control.inputValue(), '2');
+    assert.equal(await curve.locator('output').innerText(), '3');
+    await record.click();
     await button('Remove Observation 1').click();
     await control.fill('3');
     const comparison = 'Doubling temperature from 1 to 2 halves the scaled logit from 6 to 3.';
