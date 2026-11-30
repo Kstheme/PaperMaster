@@ -16,6 +16,20 @@ import { ReadingCard } from './reading-card.jsx';
 import { RepositoryWorkbench } from './repository-workbench.jsx';
 import { useLocale } from './locale.jsx';
 
+const BranchMap = React.lazy(() => import('./branch-map.jsx'));
+
+function hasBranches(edges) {
+  return ['from', 'to'].some(end => {
+    const neighbors = new Map();
+    for (const edge of edges) {
+      const other = edge[end === 'from' ? 'to' : 'from'];
+      if (neighbors.has(edge[end]) && neighbors.get(edge[end]) !== other) return true;
+      neighbors.set(edge[end], other);
+    }
+    return false;
+  });
+}
+
 const working = job => ['queued', 'running'].includes(job.status);
 
 export function ReadingFigure({ name, job, repo, supplements, onRetry, busy, onNote, onTool }) {
@@ -39,7 +53,7 @@ export function ReadingFigure({ name, job, repo, supplements, onRetry, busy, onN
       {record?.status === 'failed' && <ComponentState name={name} record={record} job={job} onRetry={onRetry} canRetry={!busy && !working(job)}/>}
       <DemoSupplement section={section} kind={name} repo={repo} supplements={supplements}/>
     </> : !data ? <ComponentState name={name} record={record} job={job} onRetry={onRetry} canRetry={!busy && !working(job)}/>
-      : name.startsWith('graph') ? <AnimatedGraph graph={data} name={figureName} repo={repo} initialStep={initialStep}
+      : name.startsWith('graph') ? <AnimatedGraph key={job.id + name} graph={data} name={figureName} repo={repo} initialStep={initialStep}
         onTool={onTool && ((text, context) => onTool(text, { ...context, component: name }))} evidence={source}/>
         : name.startsWith('formula') ? <FormulaWorkbench key={job.id + name} demo={data} jobId={job.id} component={name}
           implementation={repo && <FormulaSource moduleId={data.module} graph={graph} repo={repo} paperId={job.references[0]?.id}/>}
@@ -143,7 +157,9 @@ function AnimatedGraph({ graph, name, repo, onTool, repository = false, evidence
     <EvidenceLinks items={stepSources} implementation={Boolean(repo || current.code)}/>;
   return <ReadingCard className="inline-flow explorer-card" label={t('architectureCard')} kicker={graph.title ? name : t('architectureCard')} title={graph.title || name}
     intro={graph.intro && <Markdown>{graph.intro}</Markdown>}
-    actions={<>
+    actions={hasBranches(graph.edges) ? <React.Suspense fallback={<p role="status">{t('preparingComponent')}</p>}>
+      <BranchMap graph={graph} active={current} onSelect={select} repo={repo}/>
+    </React.Suspense> : <>
       <div className="reading-card-toolbar flow-controls">
         <div className="actions">
           <Button type="button" onClick={() => {
