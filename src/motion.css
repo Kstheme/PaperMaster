@@ -6,21 +6,14 @@
   --motion-out: cubic-bezier(.2, .75, .3, 1);
 }
 
-.moving-tabs { position: relative; }
-.moving-tabs[data-indicator] button[data-state=active]:not(:hover) { border-bottom-color: transparent; }
-.moving-tabs::after {
-  content: "";
-  position: absolute;
-  inset: 0 auto auto 0;
-  width: 1px;
-  height: 2px;
+::view-transition-old(root), ::view-transition-new(root) {
+  animation-duration: 320ms;
+  animation-timing-function: ease-in-out;
   pointer-events: none;
-  background: var(--accent);
-  opacity: 0;
-  transform-origin: left center;
-  transform: translate(var(--tab-x, 0px), var(--tab-y, 0px)) scaleX(var(--tab-width, 0));
 }
-.moving-tabs[data-indicator]::after { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 0s; }
+}
 
 .repository-readout-change { display: inline-block; transform-origin: right center; }
 .repository-canvas-frame {
@@ -37,14 +30,14 @@
     transition: background-color var(--motion-control), border-color var(--motion-control),
       color var(--motion-control), box-shadow var(--motion-control), transform var(--motion-press) var(--motion-out);
   }
-  button:not(:disabled):active { transform: scale(.98); }
+
   .mode-grid button strong svg { transition: transform var(--motion-control) var(--motion-out), color var(--motion-control); }
 
   @media (hover: hover) and (pointer: fine) {
     .mode-grid button:is(:hover, :focus-visible) strong svg { transform: translate(2px, -2px); color: var(--accent); }
   }
 
-  .moving-tabs::after { transition: transform var(--motion-slide) var(--motion-out); }
+
   .paper-workspace-tabs > [role=tabpanel][data-state=active],
   .repository-view[data-state=active] {
     animation: content-enter var(--motion-content) var(--motion-out);

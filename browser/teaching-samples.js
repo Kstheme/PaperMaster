@@ -1,3 +1,4 @@
+import { displayPreference } from './display-settings.js';
 import { captureSurface } from './design-evidence.js';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -61,9 +62,9 @@ test('Draw2Think and Softmax through the Windows library and reading history', a
       await button(mode).click();
     }
     for (const locale of ['zh', 'en']) {
-      await page.getByLabel(/界面语言|Interface language/).selectOption(locale);
+      await displayPreference(page, 'interface', locale);
       for (const theme of ['light', 'dark']) {
-        await page.getByLabel(/阅读主题|Reader theme/).selectOption(theme);
+        await displayPreference(page, 'theme', theme);
         await page.waitForFunction(theme => getComputedStyle(document.documentElement).colorScheme === theme, theme);
         await openReading('Draw2Think', /Repository deep read|关联仓库精读/);
         const slider = page.getByRole('slider', { name: graph.geometry.inputs[0].label });

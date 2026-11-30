@@ -1,3 +1,4 @@
+import { Button } from '@animate-ui/react/primitives/buttons/button';
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
 import { useLocale } from './locale.jsx';
@@ -130,7 +131,7 @@ export function HighlightAnnotation({ jobId, highlight, canAppend, onChange, onC
       {placement === 'sheet' && <div className="highlight-annotation-handle" aria-hidden="true"/>}
       <div className="highlight-annotation-header">
         <h3 id="highlight-annotation-title">{t('annotationTitle')}</h3>
-        <button type="button" onClick={closePanel}>{t('close')}</button>
+        <Button type="button" onClick={closePanel}>{t('close')}</Button>
       </div>
       <p className="muted">{t('annotationHint')}</p>
       <p className="muted">{t('quoteExcerpt')}</p>
@@ -141,10 +142,10 @@ export function HighlightAnnotation({ jobId, highlight, canAppend, onChange, onC
             placeholder={t('annotationPlaceholder')} onChange={event => { setText(event.target.value); setStatus(''); setError(''); }}/>
         </label>
         <div className="actions">
-          <button type="button" disabled={busy} onClick={() => onDeleteHighlight(highlight)}>{t('deleteHighlight')}</button>
-          <button type="button" disabled={busy || (!text.trim() && !highlight.annotation?.text)} onClick={removeAnnotation}>{t('deleteAnnotation')}</button>
-          <button type="button" disabled={busy} onClick={() => save(text).catch(failure => setError(failure.message || t('annotationSaveFailed')))}>{t('saveAnnotation')}</button>
-          {canAppend && <button className="primary" disabled={busy || !text.trim()}>{t('confirmAddNote')}</button>}
+          <Button type="button" disabled={busy} onClick={() => onDeleteHighlight(highlight)}>{t('deleteHighlight')}</Button>
+          <Button type="button" disabled={busy || (!text.trim() && !highlight.annotation?.text)} onClick={removeAnnotation}>{t('deleteAnnotation')}</Button>
+          <Button type="button" disabled={busy} onClick={() => save(text).catch(failure => setError(failure.message || t('annotationSaveFailed')))}>{t('saveAnnotation')}</Button>
+          {canAppend && <Button className="primary" disabled={busy || !text.trim()}>{t('confirmAddNote')}</Button>}
         </div>
       </form>
       {error && <p className="error" role="alert">{error}</p>}

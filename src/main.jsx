@@ -1,7 +1,9 @@
+import { DisclosureTrigger } from './disclosure-trigger.jsx';
+import { Button } from '@animate-ui/react/primitives/buttons/button';
 import { LibraryRail } from './library-rail.jsx';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import * as Tabs from '@radix-ui/react-tabs';
+import * as Tabs from '@animate-ui/react/primitives/radix-ui/tabs';
 import { ArrowDownToLine, ArrowUpRight, BookOpen, Braces, Settings2, ChevronRight, KeyRound, Layers3, Plus, Search, Sparkles } from 'lucide-react';
 import { api, download, markdownBlob } from './api.js';
 import { Markdown } from './markdown.jsx';
@@ -11,14 +13,14 @@ import { Followups } from './reading-tools.jsx';
 const MethodWorkspace = React.lazy(() => import('./method-workspace.jsx').then(module => ({ default: module.MethodWorkspace })));
 import { PaperRelationships, RelatedPapersTabLabel } from './paper-relationships.jsx';
 import { ConnectionPicker, EffortField, modelTool, paperMatches, useAction, useCodexCatalog, useConnectionChoice, useToolCatalog } from './workbench-fields.jsx';
-import { MotionTabsList } from './interface-motion.jsx';
 import { FirstReading, firstReadingSkipped, rememberFirstReading } from './first-reading.jsx';
 import { ZoteroImport } from './zotero-import.jsx';
 import { GuidedReading, useGuidedViewport } from './guided-reading.jsx';
 import { ZoteroNote } from './zotero-note.jsx';
 import { figureChapter, figureKeys } from '../server/reading-figures.js';
 import { LocaleProvider, translate, useLocale } from './locale.jsx';
-import { ThemeSelector } from './reader-theme.jsx';
+import * as Popover from '@animate-ui/react/primitives/radix-ui/popover';
+import { ThemeSelector, PreferenceGroup } from './reader-theme.jsx';
 import './style.css';
 import './interaction.css';
 import './motion.css';
@@ -69,7 +71,7 @@ function ImportPaper({ onPaper, onError, isMain }) {
     }}>
       <label htmlFor="arxiv">{t('orArxiv')}</label>
       <div className="input-row"><input id="arxiv" name="arxiv" type="url" placeholder="https://arxiv.org/abs/…" required/>
-        <button className="primary" disabled={busy}><Plus size={15}/>{t('importAction')}</button></div>
+        <Button className="primary" disabled={busy}><Plus size={15}/>{t('importAction')}</Button></div>
     </form>
     <p className="muted" role="status">{busy ? t('extracting') : t('pdfHint')}</p>
     <ZoteroImport disabled={busy} onPaper={onPaper}/>
@@ -101,7 +103,7 @@ function OpenCodeModelField({ catalog, value, onChange, refresh }) {
     </select></label>
     <div className="actions">
       <span className="muted" role="status">{catalog.error || (catalog.version && t('openCodeVersion', catalog))}</span>
-      <button type="button" disabled={catalog.loading} onClick={refresh}>{t('refreshModelList')}</button>
+      <Button type="button" disabled={catalog.loading} onClick={refresh}>{t('refreshModelList')}</Button>
     </div>
   </>;
 }
@@ -154,8 +156,8 @@ function ProviderForm({ library, catalog, openCodeCatalog, refreshOpenCode, prov
           ? <label>API Key<input type="password" autoComplete="off" name="key" required/></label>
           : <label>{t('envVarName')}<input key={provider} name="env" defaultValue={definition?.env} required/></label>}
       </>}
-      <div className="actions"><button className="primary" disabled={busy || !definition ||
-        (tool === 'opencode' && !openCodeCatalog.models.some(item => item.id === toolModel))}>{t('addConnection')}</button></div>
+      <div className="actions"><Button className="primary" disabled={busy || !definition ||
+        (tool === 'opencode' && !openCodeCatalog.models.some(item => item.id === toolModel))}>{t('addConnection')}</Button></div>
     </form>
     {error && <p role="alert" className="error">{error}</p>}
     {feedback && <p role="status" className="message">{t(feedback)}</p>}
@@ -179,8 +181,8 @@ function ToolModelEditor({ connection, catalog, refresh, onSaved, onError }) {
       onChange={value => { setModel(value); setEffort('default'); }}/>
       : <CodexModelField catalog={catalog} value={model} onChange={setModel}/>}
     <EffortField connection={{ ...connection, model }} catalog={catalog} value={effort} onChange={setEffort} localize label={t('defaultEffortLabel')}/>
-    <button disabled={busy || (isOpenCode && !catalog.models.some(item => item.id === model)) ||
-      (model.trim() === (connection.model || '') && effort === (connection.effort || 'default'))}>{t('saveModelSettings')}</button>
+    <Button disabled={busy || (isOpenCode && !catalog.models.some(item => item.id === model)) ||
+      (model.trim() === (connection.model || '') && effort === (connection.effort || 'default'))}>{t('saveModelSettings')}</Button>
   </form>;
 }
 
@@ -199,7 +201,7 @@ function Connections({ library, onSaved, onUpdated, onError }) {
   return <>
     {catalogMessage && <div className="actions catalog-error" role="status">
       <p className="muted">{t('codexManual', { error: catalogMessage })}</p>
-      <button onClick={() => setRevision(value => value + 1)}>{t('refreshModelList')}</button>
+      <Button onClick={() => setRevision(value => value + 1)}>{t('refreshModelList')}</Button>
     </div>}
     <div className="two-panels">
       <ProviderForm library={library} catalog={catalog} openCodeCatalog={openCodeCatalog} refreshOpenCode={refreshOpenCode}
@@ -212,7 +214,7 @@ function Connections({ library, onSaved, onUpdated, onError }) {
       <ul className="connection-list">{library.connections.map(connection => <li key={connection.id}>
         <div><strong>{connection.label}</strong> <small>{connection.id === library.defaultConnection ? t('defaultBadge') : ''}</small><p className="muted">{connection.model || t('localConfiguredModel')}</p></div>
         <div className="actions">
-          <button disabled={busy} onClick={() => run(async () => {
+          <Button disabled={busy} onClick={() => run(async () => {
             setProbe({ key: 'checkingConnection', label: connection.label });
             try {
               const report = await api(`connections/${connection.id}/check`, { method: 'POST' });
@@ -224,12 +226,12 @@ function Connections({ library, onSaved, onUpdated, onError }) {
                 : { key: report.mode === 'opencode' ? 'openCodeReady' : 'modelResponded',
                   label: connection.label, model: report.model, version: report.version });
             } catch (error) { setProbe(null); throw error; }
-          })}>{t('checkConnection')}</button>
-          <button disabled={busy || connection.id === library.defaultConnection} onClick={() => run(async () => {
+          })}>{t('checkConnection')}</Button>
+          <Button disabled={busy || connection.id === library.defaultConnection} onClick={() => run(async () => {
             await api('connections/default', { method: 'PUT', json: { connectionId: connection.id } });
             await onSaved(connection);
-          })}>{t('setDefault')}</button>
-          <button disabled={busy} onClick={() => {
+          })}>{t('setDefault')}</Button>
+          <Button disabled={busy} onClick={() => {
             if (!confirm(t('deleteConnectionConfirm', { label: connection.label }))) return;
             run(async () => {
               const wasDefault = connection.id === library.defaultConnection;
@@ -237,7 +239,7 @@ function Connections({ library, onSaved, onUpdated, onError }) {
               setProbe({ key: wasDefault ? 'deletedDefaultConnection' : 'deletedConnection' });
               await onUpdated();
             });
-          }}>{t('deleteConnection')}</button>
+          }}>{t('deleteConnection')}</Button>
         </div>
         {modelTool(connection.provider) && <ToolModelEditor key={connection.model} connection={connection}
           catalog={connection.provider === 'codex' ? catalog : openCodeCatalog} refresh={refreshOpenCode} onSaved={onUpdated} onError={onError}/>}
@@ -273,11 +275,11 @@ function StartReading({ paper, initialVersionId, library, connection, setConnect
       <h2>{t('chooseMode')}</h2>
       <div className="mode-grid">{Object.entries(library.modes).map(([key]) => {
         const upcoming = upcomingModes.has(key);
-        return <button key={key} type="button" disabled={upcoming} aria-pressed={upcoming ? undefined : mode === key}
+        return <Button key={key} type="button" disabled={upcoming} aria-pressed={upcoming ? undefined : mode === key}
           onClick={() => { setMode(key); setFocus(''); }}>
           <strong>{t('mode.' + key)}{!upcoming && <ArrowUpRight size={16} aria-hidden="true"/>}</strong>
           <span>{upcoming ? t('comingSoon') : t('blurb.' + key)}</span>
-        </button>;
+        </Button>;
       })}</div>
       {mode && <form className="settings-form" onSubmit={event => {
         event.preventDefault();
@@ -333,11 +335,11 @@ function StartReading({ paper, initialVersionId, library, connection, setConnect
           <label className="check"><input type="checkbox" checked={interactive} onChange={event => setInteractive(event.target.checked)}/>{t('interactiveFigures')}</label>
           {interactive && <ImagePreference checked={sendImages} onChange={setSendImages}/>}
         </div>}
-        <div className="actions"><button className="primary" disabled={busy || repoBusy || !connection || (mode === 'compare' && others.length === 0)}>
-          <Sparkles size={15}/>{busy && mode === 'repo' ? t('preparingReading') : t('startMode', { mode: t('mode.' + mode) })}</button></div>
+        <div className="actions"><Button className="primary" disabled={busy || repoBusy || !connection || (mode === 'compare' && others.length === 0)}>
+          <Sparkles size={15}/>{busy && mode === 'repo' ? t('preparingReading') : t('startMode', { mode: t('mode.' + mode) })}</Button></div>
       </form>}
     </section>
-    {mode !== 'repo' && mode !== 'guided' && <details className="panel"><summary>{t('linkPublicRepo')}{paper.repos.length ? t('snapshotCount', { count: paper.repos.length }) : ''}</summary>
+    {mode !== 'repo' && mode !== 'guided' && <details className="panel"><DisclosureTrigger>{t('linkPublicRepo')}{paper.repos.length ? t('snapshotCount', { count: paper.repos.length }) : ''}</DisclosureTrigger>
       <form className="settings-form" onSubmit={event => {
         event.preventDefault();
         const form = event.currentTarget;
@@ -351,7 +353,7 @@ function StartReading({ paper, initialVersionId, library, connection, setConnect
       }}>
         <label>{t('repoHome')}<input name="url" required type="url" placeholder="https://github.com/owner/repo"/></label>
         <label>{t('repoRef')}<input name="ref" placeholder={t('defaultBranch')}/></label>
-        <div className="actions"><button disabled={repoBusy}><Braces size={15}/>{repoBusy ? t('readingSnapshotBusy') : t('readingSnapshot')}</button></div>
+        <div className="actions"><Button disabled={repoBusy}><Braces size={15}/>{repoBusy ? t('readingSnapshotBusy') : t('readingSnapshot')}</Button></div>
       </form>
       {paper.repos.map(item => <p key={item.id} className="muted"><a href={item.url + '/tree/' + item.commit} target="_blank" rel="noreferrer">{item.url} · {item.commit.slice(0, 10)}</a></p>)}
     </details>}
@@ -392,38 +394,38 @@ function Note({ paper, jobs, onError, revisionSignal, preferredVersion }) {
       }}
       onChange={event => { setText(event.target.value); setMessage(''); setSelection(null); setProposal(null); }}/>
     <div className="actions">
-      <button className="primary" disabled={busy || text === saved || !version} onClick={() => run(async () => {
+      <Button className="primary" disabled={busy || text === saved || !version} onClick={() => run(async () => {
         const note = await api(path, { method: 'PUT', json: { markdown: text, revision: version } });
         setVersion(note.revision); setSaved(note.markdown); setMessage('noteSaved');
-      })}>{t('saveNote')}</button>
-      <button onClick={() => download(markdownBlob(text), paper.title + '.md')}><ArrowDownToLine size={15}/>{t('exportMarkdown')}</button>
-      <button disabled={busy} onClick={() => {
+      })}>{t('saveNote')}</Button>
+      <Button onClick={() => download(markdownBlob(text), paper.title + '.md')}><ArrowDownToLine size={15}/>{t('exportMarkdown')}</Button>
+      <Button disabled={busy} onClick={() => {
         if (text === saved || confirm(t('reloadConfirm'))) run(load);
-      }}>{t('reloadNote')}</button>
+      }}>{t('reloadNote')}</Button>
       <span className="muted" role="status">{message ? t(message) : (text !== saved && t('unsavedEdits'))}</span>
     </div>
-    {saved && <details className="note-render"><summary>{t('viewSavedNote')}</summary><Markdown>{saved}</Markdown></details>}
+    {saved && <details className="note-render"><DisclosureTrigger>{t('viewSavedNote')}</DisclosureTrigger><Markdown>{saved}</Markdown></details>}
     <ZoteroNote paper={paper} preferredVersion={preferredVersion} disabled={busy || !version || text !== saved || !saved.trim()}/>
     {snippets.length > 0 && <details className="replace">
-      <summary>{t('replaceSnippet')}</summary>
+      <DisclosureTrigger>{t('replaceSnippet')}</DisclosureTrigger>
       <p className="muted">{t('replaceHint')}</p>
       <div className="actions"><select aria-label={t('replaceSource')} value={candidate} onChange={event => { setCandidate(event.target.value); setProposal(null); }}>
         <option value="">{t('chooseSection')}</option>{snippets.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
       </select>
-      <button disabled={!selection || !candidate || busy} onClick={() => run(async () => {
+      <Button disabled={!selection || !candidate || busy} onClick={() => run(async () => {
         const [jobId, key] = candidate.split(':');
         const result = await api('jobs/' + jobId);
         const snippet = result.sections.find(section => section.key === key);
         if (snippet?.markdown) setProposal({ ...selection, replacement: snippet.markdown });
-      })}>{t('previewReplace')}</button></div>
+      })}>{t('previewReplace')}</Button></div>
       {proposal && <div className="proposal">
         <h3>{t('originalSnippet')}</h3><pre>{proposal.target}</pre>
         <h3>{t('proposedReplacement')}</h3><Markdown>{proposal.replacement}</Markdown>
-        <button onClick={() => {
+        <Button onClick={() => {
           if (text.slice(proposal.start, proposal.end) !== proposal.target) return onError(t('selectionChanged'));
           setText(text.slice(0, proposal.start) + proposal.replacement + text.slice(proposal.end));
           setProposal(null); setSelection(null); setMessage('appliedToEditor');
-        }}>{t('applyToEditor')}</button>
+        }}>{t('applyToEditor')}</Button>
       </div>}
     </details>}
   </section>;
@@ -445,7 +447,7 @@ function RepositoryPanel({ paperId, repoId, onError, panelId, onAsk, section }) 
   const file = content.files.find(item => item.name === filename);
   const base = content.repo.url + '/blob/' + content.repo.commit + '/';
   return <details className="panel" id={panelId}>
-    <summary><Braces size={14}/> 仓库总览</summary>
+    <DisclosureTrigger><Braces size={14}/> 仓库总览</DisclosureTrigger>
     <p className="muted">提交 {content.repo.commit.slice(0, 12)} · 展示本次读到的文件片段</p>
     <p><a href={content.repo.url + '/tree/' + content.repo.commit} target="_blank" rel="noreferrer">打开固定提交的目录与入口</a></p>
     {content.repo.sourceIndex?.length > 0 && <p className="muted">源码目录 · {[...new Set(content.repo.sourceIndex.map(name => name.includes('/') ? name.split('/')[0] + '/' : name))].slice(0, 12).join(' · ')}</p>}
@@ -459,11 +461,11 @@ function RepositoryPanel({ paperId, repoId, onError, panelId, onAsk, section }) 
           event.currentTarget.dataset.selected = selection.toString();
         }
       }}>{file.content}</pre>
-      {onAsk && section && <button onClick={event => {
+      {onAsk && section && <Button onClick={event => {
         const selected = event.currentTarget.previousElementSibling.dataset.selected;
         onAsk({ section: section.key, title: section.title, repoId, file: file.name,
           text: [file.name, selected || file.content.slice(0, 1600)].join('\n') });
-      }}>追问此代码摘录</button>}</>}
+      }}>追问此代码摘录</Button>}</>}
   </details>;
 }
 
@@ -555,31 +557,31 @@ function JobView({ job, paper, library, onJob, onError, onNote }) {
       </div>}
       {job.error && <p className="error" role="alert">{job.error}</p>}
       <div className="actions">
-        {canFollow && <button ref={followupToggle} type="button" aria-controls={'followups-' + job.id}
-          aria-expanded={followupsOpen} onClick={() => toggleFollowups(!followupsOpen)}>{t('followups')}</button>}
-        {active(job.status) && <button disabled={busy} onClick={() => run(async () => onJob(await api(path + '/stop', { method: 'POST' })))}>{t('stopGeneration')}</button>}
+        {canFollow && <Button ref={followupToggle} type="button" aria-controls={'followups-' + job.id}
+          aria-expanded={followupsOpen} onClick={() => toggleFollowups(!followupsOpen)}>{t('followups')}</Button>}
+        {active(job.status) && <Button disabled={busy} onClick={() => run(async () => onJob(await api(path + '/stop', { method: 'POST' })))}>{t('stopGeneration')}</Button>}
         {canResume && <>
           <ConnectionPicker library={library} value={resumeConnection} onChange={setResumeConnection} {...connectionLabels}/>
           <EffortField connection={resumeModel} catalog={catalog} value={resumeEffort} onChange={setResumeEffort} inherit localize label={t('effort')}/>
-          <button className="primary" disabled={busy || !resumeConnection} onClick={() => run(async () =>
-            onJob(await api(path + '/resume', { method: 'POST', json: { connectionId: resumeConnection, effort: resumeEffort } })))}>{t('resumeWithConnection')}</button>
+          <Button className="primary" disabled={busy || !resumeConnection} onClick={() => run(async () =>
+            onJob(await api(path + '/resume', { method: 'POST', json: { connectionId: resumeConnection, effort: resumeEffort } })))}>{t('resumeWithConnection')}</Button>
         </>}
         {job.status === 'completed' && <>
-          {job.mode !== 'compare' && <button disabled={busy} onClick={() => append()}>{t('addToMainNote')}</button>}
-          <button disabled={busy} onClick={() => run(async () => {
+          {job.mode !== 'compare' && <Button disabled={busy} onClick={() => append()}>{t('addToMainNote')}</Button>}
+          <Button disabled={busy} onClick={() => run(async () => {
             const { markdown } = await api(path + '/note');
             download(markdownBlob(markdown), job.mode === 'compare' ? t('comparisonFile') : paper.title + ' · ' + t('mode.' + job.mode) + '.md');
-          })}><ArrowDownToLine size={15}/>{t('exportResult')}</button>
+          })}><ArrowDownToLine size={15}/>{t('exportResult')}</Button>
         </>}
         <span role="status" className="muted">{statusMessage}</span>
       </div>
     </section>
     {canUpgrade && <details className="panel upgrade-reading">
-      <summary>{job.mode === 'repo' ? t('upgradeRepo') : t('upgradeInteractive')}</summary>
+      <DisclosureTrigger>{job.mode === 'repo' ? t('upgradeRepo') : t('upgradeInteractive')}</DisclosureTrigger>
       <p className="muted">{t('upgradeHint')}</p>
       <ImagePreference checked={sendImages} onChange={setSendImages}/>
-      <button className="primary" disabled={busy} onClick={() => run(async () => onJob(await api(path + '/interactive',
-        { method: 'POST', json: { sendImages } })))}>{t('startGenerating')}</button>
+      <Button className="primary" disabled={busy} onClick={() => run(async () => onJob(await api(path + '/interactive',
+        { method: 'POST', json: { sendImages } })))}>{t('startGenerating')}</Button>
     </details>}
     {!job.integratedRepo && repositoryPanel}
     {isLesson ? <Exercise key={job.id} {...{ job, library, onError, reader }}/>
@@ -645,8 +647,8 @@ function Exercise({ job, library, onError, reader }) {
     <header className="guided-chat-header"><h2>{t('mode.guided')}</h2><span>{t('legacy.progress', state)}</span></header>
     <div className="guided-question-bar">
       {state.question ? <Markdown>{state.question.prompt}</Markdown> : <p>{t('legacy.finished')}</p>}
-      <div className="guided-pane-switch">{['demo', 'dialogue'].map(name => <button type="button" key={name}
-        aria-pressed={pane === name} onClick={() => setPane(name)}>{t('pane.' + name)}</button>)}</div>
+      <div className="guided-pane-switch">{['demo', 'dialogue'].map(name => <Button type="button" key={name}
+        aria-pressed={pane === name} onClick={() => setPane(name)}>{t('pane.' + name)}</Button>)}</div>
     </div>
     <div className="guided-question-body">
       <div className="guided-demo-scroll">{reader}</div>
@@ -669,14 +671,14 @@ function Exercise({ job, library, onError, reader }) {
           <ConnectionPicker library={library} value={connection} onChange={setConnection}
             label={t('connection')} placeholder={t('chooseConnection')} localModel={t('localModel')}/>
           <EffortField connection={model} catalog={catalog} value={effort} onChange={setEffort} inherit localize label={t('effort')}/>
-          <button className="primary" disabled={inFlight || busy || !answer.trim() || !connection}>{t('guided.submit')}</button>
-          {inFlight ? <button type="button" onClick={() => run(async () => setAttempt(await api(`jobs/${attemptId}/stop`, { method: 'POST' })))}>{t('guided.stop')}</button> :
-            <button type="button" disabled={busy} onClick={() => run(async () => {
+          <Button className="primary" disabled={inFlight || busy || !answer.trim() || !connection}>{t('guided.submit')}</Button>
+          {inFlight ? <Button type="button" onClick={() => run(async () => setAttempt(await api(`jobs/${attemptId}/stop`, { method: 'POST' })))}>{t('guided.stop')}</Button> :
+            <Button type="button" disabled={busy} onClick={() => run(async () => {
               setState(await api(root + '/skip', { method: 'POST', json: { questionId: state.question.id } }));
               setAttempt(null); setAnswer(''); setFeedback('');
-            })}>{t('guided.defer')}</button>}
-          {stopped && <button type="button" disabled={busy || !connection} onClick={() => run(async () =>
-            setAttempt(await api(`jobs/${attemptId}/resume`, { method: 'POST', json: { connectionId: connection, effort } })))}>{t('guided.retryFeedback')}</button>}
+            })}>{t('guided.defer')}</Button>}
+          {stopped && <Button type="button" disabled={busy || !connection} onClick={() => run(async () =>
+            setAttempt(await api(`jobs/${attemptId}/resume`, { method: 'POST', json: { connectionId: connection, effort } })))}>{t('guided.retryFeedback')}</Button>}
         </div>
       </form></footer>}
   </section></div>;
@@ -692,7 +694,6 @@ function App() {
   const [current, setCurrent] = useState(null);
   const [tab, setTab] = useState('read');
   const [query, setQuery] = useState('');
-  const [preferencesOpen, setPreferencesOpen] = useState(false);
   const [connection, setConnection] = useState('');
   const [noteSignal, setNoteSignal] = useState(0);
   const [showImport, setShowImport] = useState(false);
@@ -797,32 +798,39 @@ function App() {
     <header className="topbar">
       <div className="brand"><span><BookOpen size={19} aria-hidden="true"/></span>PaperMaster</div>
       <nav className="actions topbar-actions" aria-label={t('workspaceTools')}>
-        <button aria-pressed={guide !== 'open' && tab === 'methods'} onClick={() => guide === 'open' ? skipGuide('methods') : setTab(tab === 'methods' ? (current ? 'result' : 'read') : 'methods')}>
-          <Layers3 size={16}/>{t('methodTables')}</button>
-        <button aria-pressed={guide === 'open' ? guideStep === 1 : tab === 'connections'} aria-label={guide !== 'open' && tab === 'connections' ? t('backToReading') : t('modelConnection')}
+        <Button aria-pressed={guide !== 'open' && tab === 'methods'} onClick={() => guide === 'open' ? skipGuide('methods') : setTab(tab === 'methods' ? (current ? 'result' : 'read') : 'methods')}>
+          <Layers3 size={16}/>{t('methodTables')}</Button>
+        <Button aria-pressed={guide === 'open' ? guideStep === 1 : tab === 'connections'} aria-label={guide !== 'open' && tab === 'connections' ? t('backToReading') : t('modelConnection')}
           title={guide !== 'open' && tab === 'connections' ? t('backToReading') : t('modelConnection')}
           onClick={() => guide === 'open' ? setGuideStep(1) : setTab(tab === 'connections' ? (current ? 'result' : 'read') : 'connections')}>
           <KeyRound size={16}/><span className="topbar-label">{guide !== 'open' && tab === 'connections' ? t('backToReading') : t('modelConnection')}</span>
-        </button>
-        <button aria-label={t('backup')} title={t('backup')} disabled={busy}
+        </Button>
+        <Button aria-label={t('backup')} title={t('backup')} disabled={busy}
           onClick={() => run(async () => download(await api('backup', { blob: true }), 'papermaster-backup.tar.gz'))}>
-          <ArrowDownToLine size={16}/><span className="topbar-label">{t('backup')}</span></button>
-        <button className="primary" aria-expanded={guide === 'open' ? guideStep === 0 : showImport || (ready && !paper && !['connections', 'methods'].includes(tab))}
-          onClick={() => guide === 'open' ? setGuideStep(0) : setShowImport(value => !value)}><Plus size={16}/>{t('importPaper')}</button>
+          <ArrowDownToLine size={16}/><span className="topbar-label">{t('backup')}</span></Button>
+        <Button className="primary" aria-expanded={guide === 'open' ? guideStep === 0 : showImport || (ready && !paper && !['connections', 'methods'].includes(tab))}
+          onClick={() => guide === 'open' ? setGuideStep(0) : setShowImport(value => !value)}><Plus size={16}/>{t('importPaper')}</Button>
       </nav>
-      <button className="preference-disclosure" type="button" aria-expanded={preferencesOpen} aria-controls="workspace-preferences"
-        onClick={() => setPreferencesOpen(open => !open)}><Settings2 size={16} aria-hidden="true"/>{t('displayPreferences')}</button>
-      <div className="workspace-preferences" id="workspace-preferences" data-open={preferencesOpen}>
-        <ThemeSelector/>
-        <LanguageSettings language={library.language} busy={busy} onError={setError} onChange={async patch => {
-          setLanguage(await api('settings/language', { method: 'PUT', json: patch }));
-        }}/>
-      </div>
+      <Popover.Root>
+        <Popover.Trigger asChild>
+          <Button className="preference-disclosure" type="button" aria-label={t('displayPreferences')} title={t('displayPreferences')}>
+            <Settings2 size={19} aria-hidden="true"/>
+          </Button>
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Content className="display-popover" align="end" sideOffset={8} collisionPadding={12} aria-label={t('displayPreferences')}>
+            <ThemeSelector/>
+            <LanguageSettings language={library.language} busy={busy} onError={setError} onChange={async patch => {
+              setLanguage(await api('settings/language', { method: 'PUT', json: patch }));
+            }}/>
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
     </header>
     <LibraryRail {...{ library, query, setQuery, foundPapers, selected, select }}/>
 
     <main id="paper-workspace" tabIndex={-1}>
-      {error && <div className="error global" role="alert">{error}<button onClick={() => setError('')}>{t('close')}</button></div>}
+      {error && <div className="error global" role="alert">{error}<Button onClick={() => setError('')}>{t('close')}</Button></div>}
       {guide === 'pending' && <p role="status">{t('loadingLibrary')}</p>}
       {guide === 'open' && <FirstReading step={guideStep} onStep={setGuideStep} paper={paper} connections={library.connections}
         onSkip={skipGuide}
@@ -840,9 +848,9 @@ function App() {
       {tab === 'methods' && <React.Suspense fallback={<p role="status">{t('loadingLibrary')}</p>}><MethodWorkspace library={library} defaultConnection={connection} onError={setError}/></React.Suspense>}
       {paper && !['connections', 'methods'].includes(tab) && <>
         <PaperHeader className={guidedSession ? 'guided-paper-details' : 'paper-header'} data-compact={tab !== 'read'}>
-          {guidedSession && <summary title={t('paperFacts')}><BookOpen size={16} aria-hidden="true"/>
+          {guidedSession && <DisclosureTrigger title={t('paperFacts')}><BookOpen size={16} aria-hidden="true"/>
             <h1>{paper.title}</h1><ChevronRight size={16} aria-hidden="true"/>
-          </summary>}
+          </DisclosureTrigger>}
           <div className="paper-heading">
             <div className="eyebrow"><BookOpen size={14} aria-hidden="true"/>{paper.arxivId ? 'arXiv ' + paper.arxivId : t('localPaper')}</div>
             {!guidedSession && <h1>{paper.title}</h1>}
@@ -851,31 +859,31 @@ function App() {
           <PaperFacts paper={paper} version={visibleVersion}/>
           <div className="actions paper-actions">
             {visibleVersion?.url && <a href={visibleVersion.url} target="_blank" rel="noreferrer">{t('paperHome')} <ArrowUpRight size={14}/></a>}
-            {visibleVersion && <button onClick={() => run(async () => download(await api(`papers/${paper.id}/pdf/${visibleVersion.id}`, { blob: true }), paper.title + '.pdf'))}>
-              {t('downloadOriginal')}</button>}
-            <details className="renamer"><summary>{t('editTitle')}</summary><form className="input-row" onSubmit={event => {
+            {visibleVersion && <Button onClick={() => run(async () => download(await api(`papers/${paper.id}/pdf/${visibleVersion.id}`, { blob: true }), paper.title + '.pdf'))}>
+              {t('downloadOriginal')}</Button>}
+            <details className="renamer"><DisclosureTrigger>{t('editTitle')}</DisclosureTrigger><form className="input-row" onSubmit={event => {
               event.preventDefault();
               const title = new FormData(event.currentTarget).get('title');
               run(async () => { await api(`papers/${paper.id}/title`, { method: 'PATCH', json: { title } }); await reload(); });
-            }}><input name="title" aria-label={t('paperTitle')} defaultValue={paper.title} maxLength={255} required/><button>{t('save')}</button></form></details>
+            }}><input name="title" aria-label={t('paperTitle')} defaultValue={paper.title} maxLength={255} required/><Button>{t('save')}</Button></form></details>
           </div>
         </PaperHeader>
         {requestedPdf && <PinnedPdf paper={paper} version={requestedPdf}/>}
         <Tabs.Root className="paper-workspace-tabs" value={tab} onValueChange={setTab}>
-          <MotionTabsList className="tabs" value={tab} aria-label={t('paperWorkspace')}>
+          <Tabs.List className="tabs" aria-label={t('paperWorkspace')}>
             <Tabs.Trigger value="read">{t('tabRead')}</Tabs.Trigger><Tabs.Trigger value="result" disabled={!current}>{t('tabResult')}</Tabs.Trigger>
             <Tabs.Trigger value="history">{t('tabHistory')}</Tabs.Trigger><Tabs.Trigger value="note">{t('tabNote')}</Tabs.Trigger>
             <Tabs.Trigger value="relationships"><RelatedPapersTabLabel/></Tabs.Trigger>
-          </MotionTabsList>
+          </Tabs.List>
           <Tabs.Content value="read"><StartReading key={readingKey} initialVersionId={importedVersion}
             {...{ paper, library, connection, setConnection, onJob, onChanged: reload, onError: setError }}/></Tabs.Content>
           <Tabs.Content value="result">{current && <JobView key={current.id} job={current} {...{ paper, library, onJob, onError: setError, onNote: () => setNoteSignal(value => value + 1) }}/>}</Tabs.Content>
           <Tabs.Content value="history"><section className="panel">
             <h2>{t('historyHeading')}</h2>
-            {library.jobs.filter(item => item.references[0]?.id === paper.id).map(item => <button className="history" key={item.id}
+            {library.jobs.filter(item => item.references[0]?.id === paper.id).map(item => <Button className="history" key={item.id}
               onClick={() => run(async () => onJob(await api('jobs/' + item.id)))}>
               <strong>{t('mode.' + item.mode)}{item.interactive && t('interactiveMark')}</strong><span>{t('status.' + item.status)} · {new Date(item.updated).toLocaleString()}</span><ChevronRight size={16}/>
-            </button>)}
+            </Button>)}
             {!library.jobs.some(item => item.references[0]?.id === paper.id) && <p className="muted">{t('historyEmpty')}</p>}
           </section></Tabs.Content>
           <Tabs.Content value="note"><Note key={paper.id} paper={paper} jobs={library.jobs} onError={setError} revisionSignal={noteSignal} preferredVersion={visibleVersion?.id}/></Tabs.Content>
@@ -926,24 +934,14 @@ function LanguageSettings({ language, busy, onChange, onError }) {
   const { t } = useLocale();
   const [run, saving] = useAction(onError);
   const current = language || { interface: 'zh', generation: null };
-  return <fieldset className="language-settings">
-    <legend>{t('languageSettings')}</legend>
-    <label>{t('interfaceLanguage')}
-      <select aria-label={t('interfaceLanguage')} value={current.interface} disabled={busy || saving}
-        onChange={event => run(() => onChange({ interface: event.target.value }))}>
-        <option value="zh">中文</option>
-        <option value="en">English</option>
-      </select>
-    </label>
-    <label>{t('generationLanguage')}
-      <select aria-label={t('generationLanguage')} value={current.generation || ''} disabled={busy || saving}
-        onChange={event => run(() => onChange({ generation: event.target.value || null }))}>
-        <option value="">{t('followInterface')}</option>
-        <option value="zh">中文</option>
-        <option value="en">English</option>
-      </select>
-    </label>
-  </fieldset>;
+  const languages = [['zh', '中文'], ['en', 'English']];
+  return <>
+    <PreferenceGroup label={t('interfaceLanguage')} name="interface" value={current.interface}
+      options={languages} disabled={busy || saving} onChange={value => run(() => onChange({ interface: value }))}/>
+    <PreferenceGroup label={t('generationLanguage')} name="generation" value={current.generation || 'interface'}
+      options={[['interface', t('followInterface')], ...languages]} disabled={busy || saving}
+      onChange={value => run(() => onChange({ generation: value === 'interface' ? null : value }))}/>
+  </>;
 }
 
 createRoot(document.getElementById('root')).render(<App/>);

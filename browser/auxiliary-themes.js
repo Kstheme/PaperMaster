@@ -1,3 +1,4 @@
+import { displayPreference } from './display-settings.js';
 import { captureSurface } from './design-evidence.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -53,9 +54,9 @@ for (const language of ['zh', 'en']) for (const theme of ['light', 'dark']) {
       const button = name => page.getByRole('button', { name, exact: true });
       const words = (zh, en) => language === 'zh' ? zh : en;
       await page.goto(app.url);
-      await page.getByLabel('界面语言').selectOption(language);
-      const selector = page.getByLabel(words('阅读主题', 'Reader theme'));
-      await selector.selectOption(theme);
+      await displayPreference(page, 'interface', language);
+
+      await displayPreference(page, 'theme', theme);
       await page.waitForFunction(theme => getComputedStyle(document.documentElement).colorScheme === theme, theme);
       const upload = page.getByLabel(words('选择本地 PDF', 'Choose a local PDF'));
       await assertReadable(upload);
@@ -103,9 +104,9 @@ for (const language of ['zh', 'en']) for (const theme of ['light', 'dark']) {
       await page.getByRole('tab', { name: words('主笔记', 'Main note') }).click();
       const note = page.getByLabel('Markdown', { exact: true });
       await note.fill('# Route notes');
-      await selector.selectOption(theme === 'light' ? 'dark' : 'light');
+      await displayPreference(page, 'theme', theme === 'light' ? 'dark' : 'light');
       assert.equal(await note.inputValue(), '# Route notes');
-      await selector.selectOption(theme);
+      await displayPreference(page, 'theme', theme);
       await assertReadable(note);
       if (language === 'zh' && theme === 'light') await captureSurface(page, 'note');
       await button(words('保存笔记', 'Save note')).click();

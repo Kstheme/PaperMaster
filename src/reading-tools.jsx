@@ -1,3 +1,5 @@
+import { DisclosureTrigger } from './disclosure-trigger.jsx';
+import { Button } from '@animate-ui/react/primitives/buttons/button';
 import { EvidenceCard } from './evidence-card.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
@@ -146,11 +148,11 @@ export function Followups({ job, library, open, onHide, intent, currentChapter, 
   return <aside className="followup-sidebar" id={'followups-' + job.id} aria-label={t('followups')} hidden={!open}>
     <header className="followup-header">
       <h3>{t('followups')}</h3>
-      <button type="button" onClick={onHide}>{t('collapseFollowup')}</button>
+      <Button type="button" onClick={onHide}>{t('collapseFollowup')}</Button>
     </header>
     <div className="actions">
-      <button type="button" onClick={newQuestion} disabled={busy}>{t('newFollowup')}</button>
-      {thread && <button type="button" onClick={deleteThread} disabled={busy || running(latest)}>{t('deleteFollowup')}</button>}
+      <Button type="button" onClick={newQuestion} disabled={busy}>{t('newFollowup')}</Button>
+      {thread && <Button type="button" onClick={deleteThread} disabled={busy || running(latest)}>{t('deleteFollowup')}</Button>}
     </div>
     {threads.length > 0 && <label>{t('followupHistory')}<select value={threadId ?? ''} onChange={event => {
       if (!event.target.value) newQuestion();
@@ -189,8 +191,8 @@ export function Followups({ job, library, open, onHide, intent, currentChapter, 
         <option value="observation">{t('readerObservation')}</option><option value="idea">{t('transferIdea')}</option>
       </select></label>
       <textarea aria-label={t('additionContent')} rows={2} maxLength={6000} value={draft.observation} onChange={event => setDraft({ ...draft, observation: event.target.value })}/>
-      <div className="actions"><button className="primary" disabled={busy}>{t('confirmSave')}</button>
-        <button type="button" disabled={busy} onClick={() => setDraft(null)}>{t('cancel')}</button></div>
+      <div className="actions"><Button className="primary" disabled={busy}>{t('confirmSave')}</Button>
+        <Button type="button" disabled={busy} onClick={() => setDraft(null)}>{t('cancel')}</Button></div>
     </form>}
     {message && <p role="status" className="message">{t(message)}</p>}
     </div>
@@ -206,8 +208,8 @@ export function Followups({ job, library, open, onHide, intent, currentChapter, 
         placeholder={t('followupPlaceholder')}/></label>
       <div className="input-row"><ConnectionPicker library={library} value={connection} onChange={setConnection} {...connectionLabels}/>
         <EffortField connection={chosen} catalog={catalog} value={effort} onChange={setEffort} inherit localize label={t('effort')}/></div>
-      <div className="actions"><button className="primary" disabled={!loaded || busy || incomplete || !connection || !position || !question.trim()}>
-        {t('sendFollowup')}</button></div>
+      <div className="actions"><Button className="primary" disabled={!loaded || busy || incomplete || !connection || !position || !question.trim()}>
+        {t('sendFollowup')}</Button></div>
     </form>
   </aside>;
 }
@@ -217,21 +219,21 @@ function Turn({ turn, busy, canRetry, onStop, onRetry, onContinue, onDraft }) {
   const answer = useRef(null);
   const complete = !turn.status || turn.status === 'completed';
   return <details className="followup-turn" id={'followup-turn-' + turn.id} open>
-    <summary>{turn.question}</summary>
+    <DisclosureTrigger>{turn.question}</DisclosureTrigger>
     {turn.model && <p className="muted">{turn.position.title} · {turn.model}</p>}
     {turn.answer && <div ref={answer}><Markdown>{turn.answer}</Markdown></div>}
     {complete ? <>
       <EvidenceCard><EvidenceLinks items={turn.evidence}/></EvidenceCard>
       <EffortInfo entry={turn} localize/>
       <div className="actions">
-        <button type="button" onMouseDown={event => event.preventDefault()} onClick={() => onDraft(answer.current)}>{t('excerptToNote')}</button>
-        <button type="button" onClick={onContinue}>{t('continueFollowup')}</button>
+        <Button type="button" onMouseDown={event => event.preventDefault()} onClick={() => onDraft(answer.current)}>{t('excerptToNote')}</Button>
+        <Button type="button" onClick={onContinue}>{t('continueFollowup')}</Button>
       </div>
     </> : <div className="actions">
       <p role="status" className="muted">{running(turn) ? t('draft.generating') : t('draft.incomplete')}</p>
       {running(turn)
-        ? <button type="button" disabled={busy} onClick={onStop}>{t('stopGeneration')}</button>
-        : <button type="button" disabled={busy || !canRetry} onClick={onRetry}>{t('retryFollowup')}</button>}
+        ? <Button type="button" disabled={busy} onClick={onStop}>{t('stopGeneration')}</Button>
+        : <Button type="button" disabled={busy || !canRetry} onClick={onRetry}>{t('retryFollowup')}</Button>}
       {turn.error && <p role="alert" className="muted">{turn.error}</p>}
     </div>}
   </details>;

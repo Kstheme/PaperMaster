@@ -1,3 +1,4 @@
+import { displayPreference } from './display-settings.js';
 import { captureSurface } from './design-evidence.js';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -56,12 +57,12 @@ test('Windows reader explores configured stages and reported experiments in both
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(url + '/?paper=' + id + '&job=' + jobId);
-    const language = page.getByLabel(/界面语言|Interface language/);
-    const theme = page.getByLabel(/阅读主题|Reader theme/);
+
+
     for (const locale of ['zh', 'en']) {
-      await language.selectOption(locale);
+      await displayPreference(page, 'interface', locale);
       for (const mode of ['light', 'dark']) {
-        await theme.selectOption(mode);
+        await displayPreference(page, 'theme', mode);
         await page.waitForFunction(mode => getComputedStyle(document.documentElement).colorScheme === mode, mode);
         await page.getByRole('tab', { name: 'Stages' }).click();
         const map = page.getByRole('region', { name: /论文架构图|Paper architecture/ });
@@ -97,7 +98,7 @@ test('Windows reader explores configured stages and reported experiments in both
         await assertReadable(delta);
         await assertReadable(grid.getByRole('cell', { name: '26', exact: true }));
         await page.getByText('News · Top 10', { exact: true }).waitFor();
-        await theme.selectOption(mode === 'dark' ? 'light' : 'dark');
+        await displayPreference(page, 'theme', mode === 'dark' ? 'light' : 'dark');
         await delta.waitFor();
         await captureSurface(page, 'experiments', page.locator('.experiment-table'));
         assert.equal(await dataset.inputValue(), 'News');

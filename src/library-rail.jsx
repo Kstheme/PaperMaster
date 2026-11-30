@@ -1,3 +1,4 @@
+import { Button } from '@animate-ui/react/primitives/buttons/button';
 import React, { useState, useRef, useLayoutEffect } from 'react';
 import { ChevronDown, FileText, Search } from 'lucide-react';
 import { useLocale } from './locale.jsx';
@@ -18,15 +19,15 @@ export function LibraryRail({ library, query, setQuery, foundPapers, selected, s
       <div className="rail-content">
         <div className="rail-heading" id="library-label">
           <span>{t('library')} · {library.papers.length}</span>
-          <button className="library-disclosure" type="button" aria-label={t('paperLibraryNav')} aria-controls="library-list"
-            aria-expanded={expanded} onClick={() => setExpanded(value => !value)}><ChevronDown size={16} aria-hidden="true"/></button>
+          <Button className="library-disclosure" type="button" aria-label={t('paperLibraryNav')} aria-controls="library-list"
+            aria-expanded={expanded} onClick={() => setExpanded(value => !value)}><ChevronDown size={16} aria-hidden="true"/></Button>
         </div>
         <div id="library-list" data-expanded={expanded}>
         <div className="library-search-field"><Search size={16} aria-hidden="true"/>
           <input className="library-search" aria-label={t('searchLibrary')} type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder={t('searchPlaceholder')}/>
         </div>
-        <nav aria-label={t('paperLibraryNav')}>{foundPapers.map(item => <button key={item.id} aria-current={item.id === selected ? 'page' : undefined} onClick={() => select(item.id)}>
-          <FileText size={15}/><span>{item.title}</span></button>)}</nav>
+        <nav aria-label={t('paperLibraryNav')}>{foundPapers.map(item => <Button key={item.id} aria-current={item.id === selected ? 'page' : undefined} onClick={() => select(item.id)}>
+          <FileText size={15}/><span>{item.title}</span></Button>)}</nav>
         {query.trim() && !foundPapers.length && <p className="rail-empty muted">{t('noMatch')}</p>}
         </div>
       </div>

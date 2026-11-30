@@ -1,3 +1,5 @@
+import { DisclosureTrigger } from './disclosure-trigger.jsx';
+import { Button } from '@animate-ui/react/primitives/buttons/button';
 import { QuantityBars } from './quantity-bars.jsx';
 import { SourceExcerpt } from './source-excerpt.jsx';
 import { EvidenceCard, EvidenceLinks } from './evidence-card.jsx';
@@ -80,7 +82,7 @@ function PinnedExcerpt({ paperId, repo, file, line }) {
 export function ReadingSources({ job }) {
   const { t } = useLocale();
   return job.interaction?.sources?.length > 0 && <details className="reading-sources">
-    <summary>{t('sourceCatalog')}</summary>
+    <DisclosureTrigger>{t('sourceCatalog')}</DisclosureTrigger>
     {job.interaction.sources.map(source => <SourcePreview key={source.id} source={source} job={job}/>)}
   </details>;
 }
@@ -96,7 +98,7 @@ export function RepositoryReading({ block, repo, onTool, initialStep }) {
     <EvidenceCard label={t('implementationNotes')}>
       {guide?.nodes?.length > 0 && <Markdown>{block.markdown}</Markdown>}
       <EvidenceLinks items={sources} implementation/>
-      {!!block.searched?.length && <details><summary>{t('filesConsulted')}</summary><ul>{block.searched.map(file => <li key={file}><code>{file}</code></li>)}</ul></details>}
+      {!!block.searched?.length && <details><DisclosureTrigger>{t('filesConsulted')}</DisclosureTrigger><ul>{block.searched.map(file => <li key={file}><code>{file}</code></li>)}</ul></details>}
     </EvidenceCard>
   </section>;
 }
@@ -110,7 +112,7 @@ function ComponentState({ name, record, job, onRetry, canRetry }) {
     {(!deep || !failed) && <h3>{figureName}</h3>}
     {failed ? <>
       <p>{((!deep || name.startsWith('formula')) && record.error) || t('componentFailed')}</p>
-      <button disabled={!canRetry} onClick={() => onRetry(name)}><RotateCcw size={15}/>{t('retryComponentNamed', { name: figureName })}</button>
+      <Button disabled={!canRetry} onClick={() => onRetry(name)}><RotateCcw size={15}/>{t('retryComponentNamed', { name: figureName })}</Button>
     </> : <p role="status" className="muted">{working(job) ? t('preparingComponent') : t('componentMissing')}</p>}
   </div>;
 }
@@ -144,32 +146,32 @@ function AnimatedGraph({ graph, name, repo, onTool, repository = false, evidence
     actions={<>
       <div className="reading-card-toolbar flow-controls">
         <div className="actions">
-          <button type="button" onClick={() => {
+          <Button type="button" onClick={() => {
             if (!playing && last) setIndex(0);
             setPlaying(!playing);
-          }}>{playing ? <Pause size={15}/> : <Play size={15}/>} {playing ? t('pauseDemo') : t('playFlow')}</button>
-          <button type="button" disabled={index === 0} onClick={() => select(order[index - 1].id)}>{t('previousStep')}</button>
-          <button type="button" disabled={last} onClick={() => select(order[index + 1].id)}>{t('nextStep')}</button>
+          }}>{playing ? <Pause size={15}/> : <Play size={15}/>} {playing ? t('pauseDemo') : t('playFlow')}</Button>
+          <Button type="button" disabled={index === 0} onClick={() => select(order[index - 1].id)}>{t('previousStep')}</Button>
+          <Button type="button" disabled={last} onClick={() => select(order[index + 1].id)}>{t('nextStep')}</Button>
         </div>
         <span className="flow-progress" aria-live={playing ? 'off' : 'polite'}>{index + 1} / {order.length} · {current.title}</span>
       </div>
       <FlowMap graph={graph} active={current} onSelect={select} playing={playing} repository={repository}/>
     </>}
     result={<div className="module-detail">
-      <details className="module-description" open key={current.id}><summary>{current.title}</summary><Markdown>{current.why}</Markdown></details>
+      <details className="module-description" open key={current.id}><DisclosureTrigger>{current.title}</DisclosureTrigger><Markdown>{current.why}</Markdown></details>
       <dl>{[[t('inputLabel'), current.input], [t('operationLabel'), current.operation], [t('outputLabel'), current.output]].map(([label, value]) =>
         <div key={label}><dt>{label}</dt><dd><Markdown>{value}</Markdown></dd></div>)}</dl>
     </div>}
     onEvidenceOpen={() => setPlaying(false)}
     evidence={<>
       {implementation}
-      {current.snippet && codeSource && codeSource === sources.find(item => item.kind === 'code') && <details key={current.id}><summary>{t('viewSnippet')}</summary><SourceExcerpt text={current.snippet} activeLine={codeSource?.from}/></details>}
+      {current.snippet && codeSource && codeSource === sources.find(item => item.kind === 'code') && <details key={current.id}><DisclosureTrigger>{t('viewSnippet')}</DisclosureTrigger><SourceExcerpt text={current.snippet} activeLine={codeSource?.from}/></details>}
       {evidence}
       {!implementation && !evidence && <p className="muted">{t('noStepEvidence')}</p>}
     </>}
-    save={onTool ? <div className="actions"><button type="button" onClick={() => onTool([current.title, current.operation].join('\n'),
+    save={onTool ? <div className="actions"><Button type="button" onClick={() => onTool([current.title, current.operation].join('\n'),
       { repoId: repo?.id, file: codeSource?.file,
-        repositoryStep: current.id })}>{t('askStep')}</button></div>
+        repositoryStep: current.id })}>{t('askStep')}</Button></div>
       : <p className="muted">{t('cannotAskStep')}</p>}/>;
 }
 
@@ -221,16 +223,16 @@ function FlowMap({ graph, active, onSelect, playing, repository }) {
         </svg>
         {graph.nodes.map(node => {
           const point = positions.get(node.id);
-          return <button key={node.id} title={node.title} className="flow-node" aria-pressed={node.id === active?.id}
-            style={{ left: point.x, top: point.y }} onClick={() => onSelect(node.id)}>{node.id === active.id && <Check size={14} aria-hidden="true"/>}<span>{node.title}</span></button>;
+          return <Button key={node.id} title={node.title} className="flow-node" aria-pressed={node.id === active?.id}
+            style={{ left: point.x, top: point.y }} onClick={() => onSelect(node.id)}>{node.id === active.id && <Check size={14} aria-hidden="true"/>}<span>{node.title}</span></Button>;
         })}
       </div>
     </div>
     <div className="flow-neighbors" aria-label={t('neighborModules')}>
       {[[incoming, repository ? t('previousRepoStep') : t('upstream'), 'from'], [outgoing, repository ? t('nextRepoStep') : t('downstream'), 'to']].map(([edges, label, field]) => edges.length > 0 &&
-        <div className="actions" key={label}><span>{label}</span>{edges.map((edge, index) => <button key={index}
+        <div className="actions" key={label}><span>{label}</span>{edges.map((edge, index) => <Button key={index}
           onClick={() => onSelect(edge[field])}>{graph.nodes.find(node => node.id === edge[field]).title}
-          {edge.label && <small>{edge.label}</small>}</button>)}</div>)}
+          {edge.label && <small>{edge.label}</small>}</Button>)}</div>)}
     </div>
   </>;
 }
@@ -293,11 +295,11 @@ function ExperimentTable({ table, name, evidence, onAsk }) {
         {difference !== null && <p>{t('metricDifference', { label: column.label, value: difference, unit: column.unit ? ' ' + column.unit : '' })}</p>}
         {difference === null && <p>{t('differenceNeedsData')}</p>}
       </div>}
-      <details><summary>{t('comparisonLimits')}</summary><Markdown>{table.limitation}</Markdown></details>
+      <details><DisclosureTrigger>{t('comparisonLimits')}</DisclosureTrigger><Markdown>{table.limitation}</Markdown></details>
       {table.omitted > 0 && <p className="muted">{t('omittedValues', { count: table.omitted })}</p>}
     </>}
     evidence={evidence || <p className="muted">{t('noComparisonEvidence')}</p>}
-    save={onAsk ? <div className="actions"><button type="button" className="figure-question" onClick={onAsk}>{t('askFigure')}</button></div>
+    save={onAsk ? <div className="actions"><Button type="button" className="figure-question" onClick={onAsk}>{t('askFigure')}</Button></div>
       : <p className="muted">{t('cannotAskComparison')}</p>}/>;
 }
 
@@ -318,7 +320,7 @@ function SourcePreview({ source, job }) {
     return () => { controller.abort(); if (url) URL.revokeObjectURL(url); };
   }, [open, source.id, source.image, jobId]);
   return <details className="source-preview" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary><BookOpen size={15}/>{t('sourceOriginal', { kind: source.type === 'table' ? t('sourceTable') : t('sourceFigure'), number: source.number, page: source.page })}</summary>
+    <DisclosureTrigger><BookOpen size={15}/>{t('sourceOriginal', { kind: source.type === 'table' ? t('sourceTable') : t('sourceFigure'), number: source.number, page: source.page })}</DisclosureTrigger>
     {open && <div>
       <EvidenceLinks items={[{ kind: 'paper', paperId: ref.id, versionId: ref.versionId, page: source.page, title: source.caption }]}/>
       {state.url ? <img src={state.url} alt={source.caption}/> : source.image !== false && <p role="status" className="muted">{t(state.failed ? 'figureUnavailable' : 'loadingLocalFigure')}</p>}

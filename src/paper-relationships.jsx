@@ -1,3 +1,4 @@
+import { Button } from '@animate-ui/react/primitives/buttons/button';
 import React, { useEffect, useState } from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import { api } from './api.js';
@@ -82,13 +83,13 @@ function RelationshipResults({ snapshot, labels }) {
         </div>
         <ul className="relationship-neighbors">
           {edges.map(edge => <li key={edge.candidate.paperId}>
-            <button type="button" className="relationship-node" data-kind={edge.kind} onClick={() => {
+            <Button type="button" className="relationship-node" data-kind={edge.kind} onClick={() => {
               document.getElementById(headingId(edge))?.focus();
             }}>
               <small>{labels[edge.kind]}</small>
               <strong>{edge.candidate.title}</strong>
               <span>{edge.candidate.version}</span>
-            </button>
+            </Button>
           </li>)}
         </ul>
       </div>
@@ -175,7 +176,7 @@ export function PaperRelationships({ paperId, connections, defaultConnection }) 
     <h2>{labels.title}</h2>
     {loadError && <div className="actions">
       <p role="alert" className="error">{loadError}</p>
-      <button type="button" onClick={() => setRefresh(value => value + 1)}>{labels.reload}</button>
+      <Button type="button" onClick={() => setRefresh(value => value + 1)}>{labels.reload}</Button>
     </div>}
     {actionError && <p role="alert" className="error">{actionError}</p>}
     {!data && !loadError && <p role="status">{labels.loading}</p>}
@@ -189,10 +190,10 @@ export function PaperRelationships({ paperId, connections, defaultConnection }) 
           value={peers[paper.paperId] || ''} label={paper.title + ' · ' + labels.version} latest={labels.latest}
           onChange={value => setPeers(previous => ({ ...previous, [paper.paperId]: value }))}/>)}
         {needsModelPicker && modelPicker}
-        {data.status === 'idle' && <button type="button" className="primary" disabled={busy || generating || !connection}
+        {data.status === 'idle' && <Button type="button" className="primary" disabled={busy || generating || !connection}
           onClick={() => act(() => api(path, { method: 'POST', json: { connectionId: connection, versionId: data.center.versionId } }))}>
           {labels.generate}
-        </button>}
+        </Button>}
       </div>
       {(data.canEnable || data.autoUpdate) && <label className="relationship-auto-update">
         <input type="checkbox" checked={data.autoUpdate} disabled={busy || (!data.autoUpdate && !connection)}
@@ -208,12 +209,12 @@ export function PaperRelationships({ paperId, connections, defaultConnection }) 
           <p role={status === 'failed' ? 'alert' : 'status'} className={status === 'failed' ? 'error' : 'muted'}>
             {paper.title} · {paper.version} · {labels[status]}
           </p>
-          {!queued && <button type="button" disabled={busy || !model} onClick={() =>
+          {!queued && <Button type="button" disabled={busy || !model} onClick={() =>
             act(() => api('papers/' + paper.paperId + '/relationships/update', {
               method: 'POST', json: { connectionId: model, versionId: paper.versionId, against: data.center },
             }))}>
             {status === 'failed' ? labels.retry : labels.update}
-          </button>}
+          </Button>}
         </div>;
       })}
     </>}

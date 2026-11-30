@@ -21,10 +21,9 @@
 | illustrations.jsx | Sample | ./markdown.jsx, ./reading-card.jsx, ./locale.jsx |
 | interaction-reader.jsx | ReadingFigure, FormulaSource, PinnedExcerpt, ReadingSources, RepositoryReading, ComponentState, AnimatedGraph, FlowMap, ExperimentTable, SourcePreview | ./evidence-card.jsx, ../server/evidence.js, ./demo-supplement.jsx, ../server/reading-figures.js, ../server/chapter-demo.js, ./api.js, ./formula-lab.jsx, ./markdown.jsx, ./reading-card.jsx, ./repository-workbench.jsx, ./locale.jsx |
 | interaction.css | 布局、状态与响应式规则 | — |
-| interface-motion.jsx | MotionTabsList, positionHighlight | — |
 | legacy-softmax.js | 数据或兼容适配 | — |
 | locale.jsx | translate, LocaleProvider, useLocale | — |
-| main.jsx | useLibrary, ImportPaper, CodexModelField, OpenCodeModelField, ProviderForm, ToolModelEditor, Connections, StartReading, ImagePreference, Note, RepositoryPanel, JobView, Exercise, App, PaperFacts, PinnedPdf, LanguageSettings | ./api.js, ./markdown.jsx, ./reader.jsx, ./interaction-reader.jsx, ./reading-tools.jsx, ./method-workspace.jsx, ./paper-relationships.jsx, ./workbench-fields.jsx, ./interface-motion.jsx, ./first-reading.jsx, ./zotero-import.jsx, ./guided-reading.jsx, ./zotero-note.jsx, ../server/reading-figures.js, ./locale.jsx, ./reader-theme.jsx, ./style.css, ./interaction.css, ./motion.css |
+| main.jsx | useLibrary, ImportPaper, CodexModelField, OpenCodeModelField, ProviderForm, ToolModelEditor, Connections, StartReading, ImagePreference, Note, RepositoryPanel, JobView, Exercise, App, PaperFacts, PinnedPdf, LanguageSettings | ./api.js, ./markdown.jsx, ./reader.jsx, ./interaction-reader.jsx, ./reading-tools.jsx, ./method-workspace.jsx, ./paper-relationships.jsx, ./workbench-fields.jsx, ./first-reading.jsx, ./zotero-import.jsx, ./guided-reading.jsx, ./zotero-note.jsx, ../server/reading-figures.js, ./locale.jsx, ./reader-theme.jsx, ./style.css, ./interaction.css, ./motion.css |
 | markdown.jsx | Markdown | ../server/reading-markdown.js |
 | method-groups.js | metaText, groupMethodRecords | ../server/normalize-key.js |
 | method-workspace.jsx | effectText, useMethodText, MethodWorkspace, TableEditor, BatchOutcomes, MetaMethodGroup, DeliverIdea, ResultCell, LegacyMethodTable, MethodEvidence, MethodOverview, ReviewedClaims, ExperimentReview, ClaimText, ClaimSources, FieldValue, FieldEdit, Candidate, RowEditor | ./api.js, ./method-groups.js, ./locale.jsx, ./workbench-fields.jsx, ../server/evidence.js, ../server/unverified-effect.js, ../server/method-claims.js |
@@ -36,7 +35,7 @@
 | reading-card.jsx | Region, ReadingCard | ./evidence-card.jsx, ./locale.jsx |
 | reading-highlights.js | markdownTextNodes, offsetOf, markdownTextIn, boundaryOffset, selectionAnchor, selectionBox, scrollToReadingOffset, clearReadingHighlights, paintReadingHighlights, wrapSpan | ../server/highlight-anchor.js |
 | reading-tools.jsx | Followups, Turn | ./evidence-card.jsx, ./api.js, ./markdown.jsx, ./locale.jsx, ./workbench-fields.jsx |
-| repository-workbench.jsx | RepositoryWorkbench, StepSelector, GeometrySample, QuizOptions | ./formula-lab.jsx, ../server/interaction-math.js, ../server/evidence.js, ./evidence-card.jsx, ./markdown.jsx, ./reading-card.jsx, ./demo-focus.jsx, ./interface-motion.jsx, ./locale.jsx |
+| repository-workbench.jsx | RepositoryWorkbench, StepSelector, GeometrySample, QuizOptions | ./formula-lab.jsx, ../server/interaction-math.js, ../server/evidence.js, ./evidence-card.jsx, ./markdown.jsx, ./reading-card.jsx, ./demo-focus.jsx, ./locale.jsx |
 | style.css | 布局、状态与响应式规则 | — |
 | workbench-fields.jsx | useAction, useConnectionChoice, ConnectionPicker, useCodexCatalog, useToolCatalog, EffortField, EffortInfo, paperMatches | ./api.js, ./locale.jsx |
 | zotero-import.jsx | ZoteroImport | ./api.js, ./locale.jsx, ./workbench-fields.jsx |
@@ -50,3 +49,5 @@
 | library-rail.jsx | main.jsx | 文献导航、窄屏展开和可键盘调整的分栏 |
 | source-excerpt.jsx | interaction-reader.jsx、repository-workbench.jsx | 固定源码行的阅读、定位与局部滚动 |
 | quantity-bars.jsx | formula-lab.jsx、interaction-reader.jsx | 同尺度读数、正负零轴和活动量标识 |
+
+按钮和标签页使用 @animate-ui/react。disclosure-trigger.jsx 复用 Button 的 asChild 协议保留原生折叠及键盘操作；reader-theme.jsx 提供主题订阅和可复用的偏好单选组。

@@ -1,7 +1,9 @@
+import { DisclosureTrigger } from './disclosure-trigger.jsx';
+import { Button } from '@animate-ui/react/primitives/buttons/button';
 import { formatReading } from './quantity-bars.jsx';
 import { SourceExcerpt } from './source-excerpt.jsx';
 import React, { useState } from 'react';
-import * as Tabs from '@radix-ui/react-tabs';
+import * as Tabs from '@animate-ui/react/primitives/radix-ui/tabs';
 import { ArrowUpRight, GitCommitHorizontal } from 'lucide-react';
 import { FormulaLab, Geometry } from './formula-lab.jsx';
 import { solveDemo } from '../server/interaction-math.js';
@@ -10,7 +12,6 @@ import { EvidenceLinks } from './evidence-card.jsx';
 import { Markdown } from './markdown.jsx';
 import { ReadingCard } from './reading-card.jsx';
 import { DemoFocus } from './demo-focus.jsx';
-import { MotionTabsList } from './interface-motion.jsx';
 import { useLocale } from './locale.jsx';
 
 export function RepositoryWorkbench({ guide, repo, onTool, initialStep, exploration, onExplorationChange }) {
@@ -58,8 +59,8 @@ export function RepositoryWorkbench({ guide, repo, onTool, initialStep, explorat
       {snippet && <SourceExcerpt text={snippet} activeLine={followCode?.from}/>}</>
       : <p className="muted">{t('implementationUnavailable')}</p>}
   </div>;
-  const followup = onTool && <button type="button" onClick={() => onTool([followTarget.title, followTarget.operation].filter(Boolean).join('\n'),
-    { repoId: repo?.id, file: followCode?.file, repositoryStep: followTarget.id })}>{t('askStep')}</button>;
+  const followup = onTool && <Button type="button" onClick={() => onTool([followTarget.title, followTarget.operation].filter(Boolean).join('\n'),
+    { repoId: repo?.id, file: followCode?.file, repositoryStep: followTarget.id })}>{t('askStep')}</Button>;
   return <DemoFocus expanded={expanded} onExpandedChange={setExpanded}><Tabs.Root value={view} onValueChange={mode => change({ mode })}>
     <ReadingCard className={'repository-workbench ' + (demo ? 'repository-geometry' : 'engineering-card')} label={guide.title} kicker={t('repoSteps')} title={guide.title}
       intro={<div className="repository-card-intro">
@@ -68,11 +69,11 @@ export function RepositoryWorkbench({ guide, repo, onTool, initialStep, explorat
           title={t('pinnedCommit', { commit: repo.commit })}><GitCommitHorizontal size={16} aria-hidden="true"/>{repo.commit.slice(0, 7)}<ArrowUpRight size={14} aria-hidden="true"/></a>}
       </div>}
       actions={<>
-        <MotionTabsList className="repository-views" value={view} aria-label={t('readingViews')}>
+        <Tabs.List className="repository-views" aria-label={t('readingViews')}>
           <Tabs.Trigger value="sample">{t('followSample')}</Tabs.Trigger>
           {canCompare && <Tabs.Trigger value="mapping">{t('formulaCode')}</Tabs.Trigger>}
           {canPractice && <Tabs.Trigger value="practice">{t('practiceFirst')}</Tabs.Trigger>}
-        </MotionTabsList>
+        </Tabs.List>
         {view !== 'practice' && <StepSelector nodes={guide.nodes} current={current} select={selectStep}/>}
       </>}
       result={<>
@@ -106,7 +107,7 @@ export function RepositoryWorkbench({ guide, repo, onTool, initialStep, explorat
               </div>
             </div>
           </div>
-          {sample && <details open={expanded || undefined} className="repository-demo-details"><summary>{t('checkWithSample')}</summary>{sample}</details>}
+          {sample && <details open={expanded || undefined} className="repository-demo-details"><DisclosureTrigger>{t('checkWithSample')}</DisclosureTrigger>{sample}</details>}
         </Tabs.Content>
         {canPractice && <Tabs.Content value="practice" className="repository-view">
           <div className={guide.reuse ? 'repository-pair' : undefined}>
@@ -126,7 +127,7 @@ export function RepositoryWorkbench({ guide, repo, onTool, initialStep, explorat
       showEvidenceInline={expanded}
       evidence={evidenceReady ? <>
         <EvidenceLinks items={evidenceItems} implementation/>
-        {showSnippet && <details open={expanded || undefined} key={evidenceStep.id}><summary>{t('viewStepSource')}</summary><SourceExcerpt text={snippet} activeLine={followCode?.from}/></details>}
+        {showSnippet && <details open={expanded || undefined} key={evidenceStep.id}><DisclosureTrigger>{t('viewStepSource')}</DisclosureTrigger><SourceExcerpt text={snippet} activeLine={followCode?.from}/></details>}
       </> : <p className="muted">{t('evidenceAfterAnswer')}</p>}
       save={followup || <p className="muted">{t('cannotAskStep')}</p>}/>
   </Tabs.Root></DemoFocus>;
@@ -135,8 +136,8 @@ export function RepositoryWorkbench({ guide, repo, onTool, initialStep, explorat
 function StepSelector({ nodes, current, select }) {
   const { t } = useLocale();
   return <nav className="repository-steps" aria-label={t('sampleSteps')}>
-    {nodes.map((node, index) => <button key={node.id} type="button" aria-pressed={current.id === node.id}
-      onClick={() => select(node.id)}><span aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>{node.title}</button>)}
+    {nodes.map((node, index) => <Button key={node.id} type="button" aria-pressed={current.id === node.id}
+      onClick={() => select(node.id)}><span aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>{node.title}</Button>)}
   </nav>;
 }
 
@@ -164,6 +165,6 @@ function GeometrySample({ demo, inputs, quantities, onChange }) {
 
 function QuizOptions({ options, guess, onGuess }) {
   return <div className="repository-choices">
-    {options.map(value => <button key={value} type="button" aria-pressed={value === guess} onClick={() => onGuess(value)}>{value}</button>)}
+    {options.map(value => <Button key={value} type="button" aria-pressed={value === guess} onClick={() => onGuess(value)}>{value}</Button>)}
   </div>;
 }

@@ -1,3 +1,4 @@
+import { Button } from '@animate-ui/react/primitives/buttons/button';
 import React, { useEffect, useRef } from 'react';
 import { api } from './api.js';
 import { useLocale } from './locale.jsx';
@@ -29,13 +30,13 @@ export function FirstReading({ step, onStep, paper, connections, onSkip, importP
     <div className="first-reading-lead">
       <h1>{t('guideTitle')}</h1>
       <p>{t('guideLead')}</p>
-      <div className="actions"><button type="button" onClick={onSkip}>{t('guideSkip')}</button></div>
+      <div className="actions"><Button type="button" onClick={onSkip}>{t('guideSkip')}</Button></div>
     </div>
     <ol className="first-reading-steps">
       {steps.map((label, index) => <li key={index}>
-        <button type="button" aria-current={step === index ? 'step' : undefined} onClick={() => onStep(index)}>
+        <Button type="button" aria-current={step === index ? 'step' : undefined} onClick={() => onStep(index)}>
           <span aria-hidden="true">{index + 1}</span>{label}
-        </button>
+        </Button>
       </li>)}
     </ol>
     {step === 0 && <>
@@ -44,7 +45,7 @@ export function FirstReading({ step, onStep, paper, connections, onSkip, importP
     </>}
     {step === 1 && <>
       {connected && <p className="first-reading-note" role="status">{t('guideConnected', { labels })}</p>}
-      {paper && connected && <div className="actions"><button className="primary" type="button" onClick={() => onStep(2)}>{t('guideStart')}</button></div>}
+      {paper && connected && <div className="actions"><Button className="primary" type="button" onClick={() => onStep(2)}>{t('guideStart')}</Button></div>}
       {!paper && <p className="first-reading-note">{t('guideNeedPaper')}</p>}
       {connectPanel}
     </>}
@@ -52,11 +53,11 @@ export function FirstReading({ step, onStep, paper, connections, onSkip, importP
       {!paper && <section className="panel">
         <h2>{t('guideStart')}</h2>
         <p>{t('guideImportFirst')}</p>
-        <div className="actions"><button type="button" onClick={() => onStep(0)}>{t('guideBackImport')}</button></div>
+        <div className="actions"><Button type="button" onClick={() => onStep(0)}>{t('guideBackImport')}</Button></div>
       </section>}
       {paper && !connected && <p className="first-reading-note" role="status">{t('guideNeedModel')}</p>}
       {paper && connected && <p className="first-reading-note">{t('guideChoose')}</p>}
-      {paper && !connected && <div className="actions"><button type="button" onClick={() => onStep(1)}>{t('guideBackConnect')}</button></div>}
+      {paper && !connected && <div className="actions"><Button type="button" onClick={() => onStep(1)}>{t('guideBackConnect')}</Button></div>}
       {paper && readingPanel}
     </>}
   </section>;

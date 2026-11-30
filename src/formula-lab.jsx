@@ -1,3 +1,5 @@
+import { DisclosureTrigger } from './disclosure-trigger.jsx';
+import { Button } from '@animate-ui/react/primitives/buttons/button';
 import { QuantityBars, formatReading } from './quantity-bars.jsx';
 import React, { useId, useMemo, useRef, useState } from 'react';
 import { Archive, RotateCcw } from 'lucide-react';
@@ -78,10 +80,10 @@ export function FormulaLab({ demo, jobId, component, onNote, evidence, implement
     actions={<>
       <div className="lab-scenarios">
         <div className="reading-card-toolbar">
-          {scenarios.length > 0 && <div className="actions" aria-label={t('tryScenarios')}>{scenarios.map((item, index) => <button key={index} type="button"
+          {scenarios.length > 0 && <div className="actions" aria-label={t('tryScenarios')}>{scenarios.map((item, index) => <Button key={index} type="button"
             aria-pressed={selectedScenario === index} onClick={() => { setScenario(index); setValues({ ...initialDemoValues(demo), ...item.values }); }}>
-            {item.label}</button>)}</div>}
-          <button type="button" onClick={() => { setValues(initialDemoValues(demo)); setSave({}); setScenario(null); }}><RotateCcw size={15}/>{t('resetValues')}</button>
+            {item.label}</Button>)}</div>}
+          <Button type="button" onClick={() => { setValues(initialDemoValues(demo)); setSave({}); setScenario(null); }}><RotateCcw size={15}/>{t('resetValues')}</Button>
         </div>
         {selectedScenario !== null && <p role="status">{scenarios[selectedScenario]?.observe}</p>}
       </div>
@@ -107,28 +109,28 @@ export function FormulaLab({ demo, jobId, component, onNote, evidence, implement
       {result && <dl className="lab-results">{demo.outputs.map(id => <div key={id} data-selected={selected === id}>
         <dt>{demo.steps.find(item => item.id === id)?.label || id}</dt><dd><output>{formatReading(result[id])}</output></dd>
       </div>)}</dl>}
-      <details open={expanded || undefined}><summary>{t('formulaSymbols')}</summary>
+      <details open={expanded || undefined}><DisclosureTrigger>{t('formulaSymbols')}</DisclosureTrigger>
         <Markdown>{'$$\n' + demo.latex.replace(/^\$+|\$+$/g, '') + '\n$$'}</Markdown>
         <dl className="lab-results">{demo.inputs.map(item => <div key={item.id}><dt>{item.label}</dt><dd>{item.id}</dd></div>)}</dl>
       </details>
       {result && <dl className="lab-substitutions">{demo.steps.map(step => <div key={step.id} data-selected={selected === step.id}>
-        <dt><button type="button" aria-pressed={selected === step.id} onClick={() => (onStepChange ?? setLocalStep)(step.id)}>
-          {step.label || step.id}</button></dt>
+        <dt><Button type="button" aria-pressed={selected === step.id} onClick={() => (onStepChange ?? setLocalStep)(step.id)}>
+          {step.label || step.id}</Button></dt>
         <dd>{step.id} = {substituteDemoExpression(step.expr, result, formatReading)} = <output>{formatReading(result[step.id])}</output></dd>
       </div>)}</dl>}
-      {demo.explanation && <details><summary>{t('outputChange')}</summary><Markdown>{demo.explanation}</Markdown></details>}
+      {demo.explanation && <details><DisclosureTrigger>{t('outputChange')}</DisclosureTrigger><Markdown>{demo.explanation}</Markdown></details>}
     </>}
     showEvidenceInline={expanded}
     evidence={expanded && implementation ? <>{implementation}{evidence}</> : evidence || (jobId ? <p className="muted">{t('noDemoEvidence')}</p> : null)}
     save={jobId && <>
       <div className="actions lab-note">
-        <button type="button" disabled={!result || save.busy} onClick={() => { setObserve(value => !value); setSave({}); }}><Archive size={15}/>{t('recordTrial')}</button>
-        {onAsk && <button type="button" onClick={onAsk}>{t('askFigure')}</button>}
+        <Button type="button" disabled={!result || save.busy} onClick={() => { setObserve(value => !value); setSave({}); }}><Archive size={15}/>{t('recordTrial')}</Button>
+        {onAsk && <Button type="button" onClick={onAsk}>{t('askFigure')}</Button>}
         {save.message && <p role="status">{save.message}</p>}
       </div>
       {observe && <form className="settings-form" onSubmit={submit}>
         <label>{t('yourObservation')}<textarea rows="2" maxLength={2500} value={observation} onChange={event => setObservation(event.target.value)}/></label>
-        <div><button className="primary" disabled={!result || save.busy}>{t('saveToMainNote')}</button></div>
+        <div><Button className="primary" disabled={!result || save.busy}>{t('saveToMainNote')}</Button></div>
         {save.error && <p className="error" role="alert">{save.error}</p>}
       </form>}
     </>}/>;

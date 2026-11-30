@@ -1,3 +1,4 @@
+import { Button } from '@animate-ui/react/primitives/buttons/button';
 import React from 'react';
 import { RepositoryWorkbench } from './repository-workbench.jsx';
 import { useLocale } from './locale.jsx';
@@ -24,7 +25,7 @@ export function DemoSupplement({ section, kind, repo, supplements }) {
     <p className="muted">{t('demoMaterialMissing')}</p>
     {supplements.picker}
     {error && <p role="alert">{t('demoSupplementFailed')} {error}</p>}
-    <button type="button" disabled={pending} onClick={() => supplements.request(section, kind)}>
-      {t(pending ? 'demoSupplementPending' : error ? 'demoSupplementRetry' : 'demoSupplement')}</button>
+    <Button type="button" disabled={pending} onClick={() => supplements.request(section, kind)}>
+      {t(pending ? 'demoSupplementPending' : error ? 'demoSupplementRetry' : 'demoSupplement')}</Button>
   </div>;
 }

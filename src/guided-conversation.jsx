@@ -1,3 +1,5 @@
+import { DisclosureTrigger } from './disclosure-trigger.jsx';
+import { Button } from '@animate-ui/react/primitives/buttons/button';
 import { formatReading } from './quantity-bars.jsx';
 import { EvidenceCard, EvidenceLinks } from './evidence-card.jsx';
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -44,7 +46,7 @@ function QuestionMessage({ target, depth = 0, evidence = target.evidence, showPr
     {showPrompt && <div className="guided-chat-prompt" lang={language}><Markdown>{target.prompt[language]}</Markdown></div>}
     {target.answerLanguage === 'en' && <p className="guided-chat-instruction">{t('guided.answerInEnglish')}</p>}
     <details className="guided-chat-disclosure">
-      <summary>{copy[language].details}</summary>
+      <DisclosureTrigger>{copy[language].details}</DisclosureTrigger>
       <div lang={other}><Markdown>{target.prompt[other]}</Markdown></div>
       <p><strong>{t('guided.passCriteria')}</strong> · {target.rubric}</p>
     </details>
@@ -75,7 +77,7 @@ function SavedDemo({ state, question }) {
   const demo = useMemo(() => readChapterDemo(question?.simulation, t), [question?.simulation, t]);
   const names = new Map([...(demo?.inputs ?? []), ...(demo?.steps ?? [])].map(item => [item.id, item.label || item.id]));
   return <details className="guided-chat-disclosure">
-    <summary>{labels.savedDemo}</summary>
+    <DisclosureTrigger>{labels.savedDemo}</DisclosureTrigger>
     <p>{labels.step} · {names.get(state.step) ?? state.step} · {labels[state.mode]}</p>
     <p>{labels.scenario} · {state.scenario === null ? labels.custom : demo?.scenarios?.[state.scenario]?.label ?? state.scenario + 1}</p>
     {['values', 'readings'].filter(key => state[key]).map(key => <div key={key}>
@@ -112,7 +114,7 @@ function Exchange({ attempt, questions, creditedQuestionId }) {
         {primary.english && <> · {t('guided.english.' + primary.english.status)}</>}
       </p>}
       {assessments.length > 0 && <details className="guided-chat-disclosure">
-        <summary>{copy[language].judgment}</summary>
+        <DisclosureTrigger>{copy[language].judgment}</DisclosureTrigger>
         {assessments.map(item => <Assessment key={item.targetId} item={item}
           attemptTarget={creditedQuestionId ?? attempt.targetId} questions={questions}/>)}
       </details>}
@@ -129,7 +131,7 @@ function ConversationHistory({ attempts, questions, steps }) {
   if (!attempts.length) return null;
   return <details className="guided-chat-disclosure guided-chat-previous"
     onToggle={event => setExpanded(event.currentTarget.open)}>
-    <summary>{copy[language].past(attempts.length)}</summary>
+    <DisclosureTrigger>{copy[language].past(attempts.length)}</DisclosureTrigger>
     {expanded && attempts.map((attempt, index) => <React.Fragment key={attempt.id}>
       {steps.has(attempt.targetId) && attempts[index - 1]?.targetId !== attempt.targetId &&
         <QuestionMessage target={steps.get(attempt.targetId)} depth={attempt.depth}/>}
@@ -167,10 +169,10 @@ function ReplyBox({ job, library, latest, command, busy, repair, englishOnly, ve
   }
 
   if (verified || repairFinished) return <footer className="guided-chat-footer guided-chat-complete">
-    <button type="button" className="primary" disabled={busy} onClick={() => command(repairFinished ? 'return' : 'continue')}>
+    <Button type="button" className="primary" disabled={busy} onClick={() => command(repairFinished ? 'return' : 'continue')}>
       {repairFinished ? t('guided.return') : totals.nextPosition ? labels.next :
-      job.guidedReport ? labels.done : t('guided.continue')}<ArrowRight size={16} aria-hidden="true"/></button>
-    {repairFinished && <button type="button" disabled={busy} onClick={() => command('defer')}>{t('guided.defer')}</button>}
+      job.guidedReport ? labels.done : t('guided.continue')}<ArrowRight size={16} aria-hidden="true"/></Button>
+    {repairFinished && <Button type="button" disabled={busy} onClick={() => command('defer')}>{t('guided.defer')}</Button>}
   </footer>;
 
   const answerLabel = t(englishOnly ? 'guided.answerEnglishOnly' : 'guided.answer');
@@ -191,27 +193,27 @@ function ReplyBox({ job, library, latest, command, busy, repair, englishOnly, ve
         <EffortField connection={connection} catalog={catalog} value={effort} onChange={setEffort} inherit localize label={t('effort')}/>
       </div>}
       <div className="guided-reply-bar">
-        <button type="button" className="guided-chat-model-toggle" aria-label={labels.settings}
+        <Button type="button" className="guided-chat-model-toggle" aria-label={labels.settings}
           aria-expanded={settings} aria-controls="guided-chat-model" disabled={busy || running}
           title={connection ? labels.settings : labels.noModel} onClick={() => setSettings(open => !open)}>
           <SlidersHorizontal size={14} aria-hidden="true"/>
           <span>{connection?.model || connection?.label || t('chooseConnection')}</span><ChevronDown size={13} aria-hidden="true"/>
-        </button>
+        </Button>
         <div className="guided-reply-submit">
           {!running && <small>{labels.shortcut}</small>}
-          {running ? <button className="primary" type="button" disabled={busy} onClick={() => command('stop')}>
-            <Square size={14} aria-hidden="true"/>{t('guided.stop')}</button> :
-            <button className="primary" type="submit" disabled={!canSend}>
-              <ArrowUp size={17} aria-hidden="true"/>{t(turn.canSupplement ? 'guided.supplement' : 'guided.submit')}</button>}
+          {running ? <Button className="primary" type="button" disabled={busy} onClick={() => command('stop')}>
+            <Square size={14} aria-hidden="true"/>{t('guided.stop')}</Button> :
+            <Button className="primary" type="submit" disabled={!canSend}>
+              <ArrowUp size={17} aria-hidden="true"/>{t(turn.canSupplement ? 'guided.supplement' : 'guided.submit')}</Button>}
         </div>
       </div>
     </form>
     {!running && <div className="guided-chat-options">
-      {retryable && <button type="button" disabled={busy || !connectionId}
-        onClick={() => command('retry', { connectionId, effort })}><RotateCw size={13} aria-hidden="true"/>{t('guided.retryFeedback')}</button>}
-      {turn.canRepair && <button type="button" disabled={busy} onClick={() => command('repair')}>{t('guided.openRepair')}</button>}
-      {repair && <button type="button" disabled={busy} onClick={() => command('return')}>{t('guided.return')}</button>}
-      <button type="button" disabled={busy} onClick={() => command('defer')}>{t('guided.defer')}</button>
+      {retryable && <Button type="button" disabled={busy || !connectionId}
+        onClick={() => command('retry', { connectionId, effort })}><RotateCw size={13} aria-hidden="true"/>{t('guided.retryFeedback')}</Button>}
+      {turn.canRepair && <Button type="button" disabled={busy} onClick={() => command('repair')}>{t('guided.openRepair')}</Button>}
+      {repair && <Button type="button" disabled={busy} onClick={() => command('return')}>{t('guided.return')}</Button>}
+      <Button type="button" disabled={busy} onClick={() => command('defer')}>{t('guided.defer')}</Button>
     </div>}
   </footer>;
 }
@@ -276,9 +278,9 @@ export function GuidedConversation({ job, library, busy, command, onReport }) {
 
   if (!target) return <section id="guided-core-question" tabIndex={-1} className="guided-chat-empty">
     <h2>{t(totals.masteredAll ? 'guided.masteredScope' : 'guided.noCurrentQuestion')}</h2>
-    {totals.nextPosition && <button type="button" className="primary" disabled={busy}
-      onClick={() => command('resume')}>{t('guided.continue')}<ArrowRight size={16} aria-hidden="true"/></button>}
-    {job.guidedReport && onReport && <button type="button" onClick={onReport}>{labels.done}</button>}
+    {totals.nextPosition && <Button type="button" className="primary" disabled={busy}
+      onClick={() => command('resume')}>{t('guided.continue')}<ArrowRight size={16} aria-hidden="true"/></Button>}
+    {job.guidedReport && onReport && <Button type="button" onClick={onReport}>{labels.done}</Button>}
     <ConversationHistory attempts={earlier} {...{ questions, steps }}/>
   </section>;
 
@@ -291,7 +293,7 @@ export function GuidedConversation({ job, library, busy, command, onReport }) {
       <div className="guided-question-bar">
         <Markdown>{target.prompt[language]}</Markdown>
         {demoView && <div className="guided-pane-switch">{['demo', 'dialogue'].map(name =>
-          <button type="button" key={name} aria-pressed={pane === name} onClick={() => setPane(name)}>{labels[name]}</button>)}</div>}
+          <Button type="button" key={name} aria-pressed={pane === name} onClick={() => setPane(name)}>{labels[name]}</Button>)}</div>}
       </div>
       <div className="guided-question-body">
         {demoView && <div className="guided-demo-scroll">{demoView}</div>}

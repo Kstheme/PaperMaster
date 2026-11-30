@@ -1,3 +1,4 @@
+import { displayPreference } from './display-settings.js';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -68,8 +69,8 @@ test('a saved third-paper formula and its original PDF through reading history',
       }
     };
     await page.goto(app.url);
-    await page.getByLabel(/界面语言|Interface language/).selectOption('en');
-    await page.getByLabel('Reader theme').selectOption('light');
+    await displayPreference(page, 'interface', 'en');
+    await displayPreference(page, 'theme', 'light');
     await button(title).click();
     await page.getByRole('tab', { name: 'Reading history' }).click();
     await page.getByRole('button', { name: /Deep read/ }).click();

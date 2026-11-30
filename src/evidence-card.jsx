@@ -1,3 +1,4 @@
+import { Button } from '@animate-ui/react/primitives/buttons/button';
 import React, { useId, useRef, useState } from 'react';
 import { BookOpenCheck, FileCode2, ScrollText } from 'lucide-react';
 import { createPortal } from 'react-dom';
@@ -11,14 +12,14 @@ export function EvidenceCard({ label, children, onOpen }) {
   const [open, setOpen] = useState(false);
   const heading = label || t('cardEvidence');
   return <>
-    <button className="evidence-trigger" type="button" aria-haspopup="dialog" onClick={() => {
+    <Button className="evidence-trigger" type="button" aria-haspopup="dialog" onClick={() => {
       onOpen?.();
       setOpen(true);
       dialog.current.showModal();
-    }}><BookOpenCheck size={16} aria-hidden="true"/>{heading}</button>
+    }}><BookOpenCheck size={16} aria-hidden="true"/>{heading}</Button>
     {createPortal(<dialog className="evidence-dialog" ref={dialog} aria-labelledby={title} onClose={() => setOpen(false)}>
       {open && <>
-        <header><h3 id={title}>{heading}</h3><button type="button" autoFocus onClick={() => dialog.current.close()}>{t('close')}</button></header>
+        <header><h3 id={title}>{heading}</h3><Button type="button" autoFocus onClick={() => dialog.current.close()}>{t('close')}</Button></header>
         {children}
       </>}
     </dialog>, document.body)}

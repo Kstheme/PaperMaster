@@ -1,3 +1,4 @@
+import { Button } from '@animate-ui/react/primitives/buttons/button';
 import React, { useState } from 'react';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { Markdown } from './markdown.jsx';
@@ -12,8 +13,8 @@ export function Sample({ steps }) {
   return <ReadingCard className="sample-trace engineering-card" label={t('sampleTrace')} kicker={t('teachingDemo')} title={step.title}
     actions={<div className="reading-card-toolbar">
       <div className="actions">
-        <button type="button" disabled={position === 0} onClick={() => setPosition(position - 1)}><ArrowLeft size={14}/>{t('previousStep')}</button>
-        <button type="button" disabled={position === steps.length - 1} onClick={() => setPosition(position + 1)}>{t('nextStep')}<ArrowRight size={14}/></button>
+        <Button type="button" disabled={position === 0} onClick={() => setPosition(position - 1)}><ArrowLeft size={14}/>{t('previousStep')}</Button>
+        <Button type="button" disabled={position === steps.length - 1} onClick={() => setPosition(position + 1)}>{t('nextStep')}<ArrowRight size={14}/></Button>
       </div>
       <span className="muted">{position + 1} / {steps.length}</span>
     </div>}
