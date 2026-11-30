@@ -17,6 +17,18 @@ const record = value => value !== null && typeof value === 'object' && !Array.is
 
 export function guidedDemoState(question, targetId, state) {
   const demo = readChapterDemo(question.simulation, key => key);
+  return verifyState(question, targetId, demo, state);
+}
+
+export function guidedObservations(question, targetId, observations) {
+  if (observations === undefined) return;
+  if (!Array.isArray(observations)) invalid();
+  const demo = readChapterDemo(question.simulation, key => key);
+  if (!demo && observations.length) invalid();
+  return observations.map(state => verifyState(question, targetId, demo, state));
+}
+
+function verifyState(question, targetId, demo, state) {
   if (!demo && state === undefined) return;
   if (!demo || !record(state) || state.questionId !== question.id || state.targetId !== targetId) invalid();
   const { step, scenario, mode, values } = state;
