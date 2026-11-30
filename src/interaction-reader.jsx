@@ -13,7 +13,7 @@ const working = job => ['queued', 'running'].includes(job.status);
 export function ReadingFigure({ name, job, repo, onRetry, busy, onNote, onTool }) {
   const { t } = useLocale();
   const record = job.interaction.components[name];
-  const data = record?.data;
+  const data = record?.status === 'ready' ? record.data : undefined;
   const source = record?.source ? <SourcePreview source={record.source} jobId={job.id}/> : null;
   const ask = () => onTool([data.title, data.latex, data.claim, record.source?.caption].filter(Boolean).join('\n'), { component: name });
   const figureName = t('figure.' + name);
@@ -22,7 +22,7 @@ export function ReadingFigure({ name, job, repo, onRetry, busy, onNote, onTool }
       : name.startsWith('graph') ? <AnimatedGraph graph={data} name={figureName} repo={repo} onTool={onTool} evidence={source}/>
         : name.startsWith('formula') ? <FormulaLab demo={data} jobId={job.id} component={name} onNote={onNote} evidence={source} onAsk={onTool && ask}/>
           : <ExperimentTable table={data} name={figureName} evidence={source} onAsk={onTool && ask}/>}
-    {record?.source && !data && <SourcePreview source={record.source} jobId={job.id}/>}
+    {job.mode !== 'deep' && record?.source && !data && <SourcePreview source={record.source} jobId={job.id}/>}
   </div>;
 }
 
@@ -52,10 +52,12 @@ export function RepositoryReading({ block, repo, onTool, initialStep }) {
 function ComponentState({ name, record, job, onRetry, canRetry }) {
   const { t } = useLocale();
   const figureName = t('figure.' + name);
+  const deep = job.mode === 'deep';
+  const failed = record?.status === 'failed' && !(deep && working(job) && job.onlyComponent === name);
   return <div className="component-state">
-    <h3>{figureName}</h3>
-    {record?.status === 'failed' ? <>
-      <p>{record.error}</p>
+    {(!deep || !failed) && <h3>{figureName}</h3>}
+    {failed ? <>
+      <p>{deep ? t('componentFailed') : record.error}</p>
       <button disabled={!canRetry} onClick={() => onRetry(name)}><RotateCcw size={15}/>{t('retryComponentNamed', { name: figureName })}</button>
     </> : <p role="status" className="muted">{working(job) ? t('preparingComponent') : t('componentMissing')}</p>}
   </div>;
