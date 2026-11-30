@@ -2,7 +2,7 @@ import { AppError } from './errors.js';
 import { array, bad, markGuidance, parseDemo, required, text, unique } from './interaction-schema.js';
 import { demoOperations } from './interaction-math.js';
 import { prepareSource, sourcesIn } from './interaction-source.js';
-import { components } from './reading-figures.js';
+import { components, figureChapter } from './reading-figures.js';
 import { numberedExcerpt } from './evidence.js';
 import { repositoryContext } from './repository-reading.js';
 import { isRenderableMath } from './stream-markdown.js';
@@ -65,9 +65,9 @@ function readTable(value, material) {
     limitation: required(value.limitation, '适用条件或限制', 600), columns, rows, omitted };
 }
 
-export const formulaPrompt = `Return {title,latex,objective,prediction,explanation,domain,inputs:[{id,label,min,max,value,step}],steps:[{id,label,expr}],outputs,marks,bars,curve:{input,output}}. Include module only when the demo corresponds to a supplied graph node. Use LaTeX without dollar delimiters. Explain the teaching conditions and what the reader should predict. Outputs and bars reference computed IDs. Use only applicable plots.
+export const formulaPrompt = `Return {title,latex,objective,prediction,explanation,domain,inputs:[{id,label,min,max,value,step}],steps:[{id,label,expr}],outputs,marks,bars,curve:{input,output}}. Include module only when the demo corresponds to a supplied graph node. Use LaTeX without dollar delimiters. Explain the teaching conditions and what the reader should predict. Outputs and bars reference computed IDs. Use only applicable plots. When the paper gives a scalar response as a function of an independent variable, use curve.input for that variable and curve.output for the computed response. Represent other adjustable formula parameters as separate inputs held fixed across the sweep. Choose a meaningful finite interval and ask the reader to predict and check a point on the curve.
 ${markGuidance}
-Expressions are numbers, defined IDs, vector/matrix literals or [operation,...arguments]. Supported operations: ${demoOperations}. Use add,sub,mul,div for arithmetic. softmax takes one vector, index is zero-based, dot/project/distance take two vectors, area takes one rectangle, and intersection/enclosure take two rectangles. Include the important intermediate values. Check operand order and the initial inputs. Do not execute code or call tools.`;
+Expressions are numbers, defined IDs, vector/matrix literals or [operation,...arguments]. Supported operations: ${demoOperations}. Use add,sub,mul,div for arithmetic. log is the natural logarithm (positive operand), softmax takes one vector, index is zero-based, dot/project/distance take two vectors, area takes one rectangle, and intersection/enclosure take two rectangles. Include the important intermediate values. Check operand order and the initial inputs. Do not execute code or call tools.`;
 
 const shapes = {
   graph: '输出 {"intro":"方法总览","nodes":[{"id":"模块 id","stage":0,"title":"名称","why":"设计目的","input":"输入","operation":"关键操作","output":"输出"}],"edges":[{"from":"模块id","to":"模块id","label":"粒度合适的数据名称"}],"focus":"要深入理解的模块id","sources":{"main":"主结果来源id","ablation":"关键消融或组件对照来源id"}}。建议 4–7 个节点，stage 为 0–5 的从左向右层级，同层可分支。没有模型架构时按实际算法或过程组织。为两个实验组件分别选择最合适的表格，避免重复；实验组件对照也可来自直接验证核心方法的定量对照。',
@@ -88,6 +88,7 @@ function buildInteractionPrompt(key, material, sources, graph, source, excerpt, 
   const prioritized = kind === 'formula'
     ? material.pages.filter(page => /\b(?:algorithm|equation|method|propose|loss|attention)\b/i.test(page)).slice(0, 9)
     : material.pages.slice(0, 10);
+  const chapter = kind === 'formula' && job.sections?.find(section => section.key === figureChapter(job, key));
   const english = job.generationLanguage === 'en';
   return [
     english
@@ -100,6 +101,9 @@ function buildInteractionPrompt(key, material, sources, graph, source, excerpt, 
     ] : []),
     english ? 'Component: ' + key : '组件：' + key + ' · ' + (job.interaction.components[key]?.question ?? components[key]),
     english ? englishShapes[kind] : shapes[kind],
+    ...(chapter && chapter.markdown ? [
+      'Use the reading question and example conditions around [[FIGURE:' + key + ']] in the supplied chapter. Verify them against the paper when choosing inputs, constants and the selected point.',
+    ] : []),
     ...(english ? [
       key === 'graphDetail' && 'Explain the internal flow of one mechanism from the overview graph.',
       key === 'graph' && 'Explain the original architecture or main method and identify the novel modules.',
@@ -117,7 +121,7 @@ function buildInteractionPrompt(key, material, sources, graph, source, excerpt, 
       key === 'formula2' ? '选择不同的公式或计算阶段，避免重复第一组变量关系。两组可以对应不同模块，或同一模块内不同运算。' : '',
       '标识必须以英文字母开头，只含英文字母、数字和下划线，最多 32 字符。每个标识只定义一次，先定义后引用。如材料不足以生成该组件，返回 {"unavailable":"说明缺少的材料或关系"}。',
     ]),
-    JSON.stringify({ paper, ...(graph && { graph }), ...(key === 'graph' && { sources }),
+    JSON.stringify({ paper, ...(chapter?.markdown && { chapter: chapter.markdown.slice(0, 12000) }), ...(graph && { graph }), ...(key === 'graph' && { sources }),
       ...(implementation.length && { implementation }),
       ...(repo && kind === 'graph' && { repository: repo.map(({name, content}) => ({name, content: content.slice(0, 3400)})) }),
       ...(key === 'formula2' && { firstDemo: job.interaction.components.formula?.data && {
