@@ -238,7 +238,52 @@ test('Windows reader preserves theme, submitted demos, retries and supplements t
     const field = reopened.getByRole('spinbutton', { name: graph.geometry.inputs[0].label });
     await reopened.setViewportSize({ width: 1600, height: 1000 });
     await field.fill('259');
-    await button(graph.geometry.steps.at(-1).label).click();
+    const diagram = reopened.locator('.geometry svg');
+    const plotted = await diagram.elementHandle();
+    const substitutions = reopened.locator('.lab-substitutions');
+    for (const reducedMotion of ['no-preference', 'reduce']) {
+      await reopened.emulateMedia({ reducedMotion });
+      for (const index of [1, 2]) {
+        const step = substitutions.getByRole('button').nth(index);
+        await step.scrollIntoViewIfNeeded();
+        await step.focus();
+        const scrollOffsets = () => step.evaluate(el => {
+          const offsets = [];
+          for (; el; el = el.parentElement) offsets.push(el.scrollTop);
+          return offsets;
+        });
+        const before = await scrollOffsets();
+        // Sample the visible explanation while Motion can use either JS or native animation.
+        const frame = await step.evaluateHandle(el => {
+          const sample = {};
+          el.addEventListener('click', () => {
+            const explanation = el.closest('dt').nextElementSibling;
+            const start = performance.now();
+            let moved = false;
+            function observe() {
+              const style = getComputedStyle(explanation);
+              const y = new DOMMatrixReadOnly(style.transform === 'none' ? undefined : style.transform).m42;
+              moved ||= y > 0 || Number(style.opacity) < 1;
+              if (performance.now() - start < 300) requestAnimationFrame(observe);
+              else Object.assign(sample, { moved, settled: y === 0 && Number(style.opacity) === 1 });
+            }
+            requestAnimationFrame(observe);
+          }, { once: true });
+          return sample;
+        });
+        await step.press('Enter');
+        await reopened.waitForFunction(sample => 'settled' in sample, frame);
+        assert.deepEqual(await frame.jsonValue(), { moved: reducedMotion === 'no-preference', settled: true });
+        await frame.dispose();
+        assert.equal(await step.getAttribute('aria-pressed'), 'true');
+        assert.ok(await step.evaluate(el => el === document.activeElement));
+        assert.deepEqual(await scrollOffsets(), before);
+        assert.ok(await plotted.evaluate(el => el.isConnected));
+        assert.equal(await field.inputValue(), '259');
+        assert.equal(await reopened.locator('.lab-results output').innerText(), '101');
+        assert.equal(await answer.inputValue(), quote);
+      }
+    }
     await button('Expand focus workspace').click();
     const visibleInViewport = locator => locator.evaluate(el => {
       const r = el.getBoundingClientRect();
