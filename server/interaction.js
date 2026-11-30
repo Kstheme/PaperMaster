@@ -78,7 +78,7 @@ function readTable(value, material) {
     limitation: required(value.limitation, '适用条件或限制', 600), columns, rows, omitted };
 }
 
-export const formulaPrompt = `Return {title,latex,objective,prediction,explanation,domain,inputs:[{id,label,min,max,value,step}],steps:[{id,label,expr}],outputs,marks,bars,curve:{input,output}}. Include module only when the demo corresponds to a supplied graph node. Use LaTeX without dollar delimiters. Explain the teaching conditions and what the reader should predict. Outputs and bars reference computed IDs. Use only applicable plots. When the paper gives a scalar response as a function of an independent variable, use curve.input for that variable and curve.output for the computed response. Represent other adjustable formula parameters as separate inputs held fixed across the sweep. Choose a meaningful finite interval and ask the reader to predict and check a point on the curve.
+export const formulaPrompt = `Return {title,latex,objective,prediction,explanation,domain,inputs:[{id,label,min,max,value,step}],steps:[{id,label,expr}],outputs, optional construction, optional marks, optional bars, optional curve:{input,output}}. Include module only when the demo corresponds to a supplied graph node. Use LaTeX without dollar delimiters. Explain the teaching conditions and what the reader should predict. Every input, construction object and step needs a distinct ID matching /^[A-Za-z][A-Za-z0-9_]{0,31}$/. Use 1–10 finite numeric inputs with min < max, positive step and in-range value; 1–40 ordered steps; outputs is an array of 1–10 step ID strings, bars also contains only step ID strings. To display a constructed point use a step with expr equal to its ID. A string expression is only a previously defined ID, never algebra or LaTeX. A scalar difference uses ["sub","u","v"]; vectors use ["minus","u","v"], ["plus","u","v"], or ["scale","u",0.5]. Use construction itself to draw dependent objects. Include the paths needed to see the relationship as construction objects. A mark is optional and references input or step IDs. Initial points and readouts must all be defined and visible inside ±domain. Use only applicable plots. When the paper gives a scalar response as a function of an independent variable, use curve.input for that variable and curve.output for the computed response. Represent other adjustable formula parameters as separate inputs held fixed across the sweep. Choose a meaningful finite interval and ask the reader to predict and check a point on the curve.
 ${markGuidance}
 Expressions are numbers, defined IDs, vector/matrix literals or [operation,...arguments]. Supported operations: ${demoOperations}. Use add,sub,mul,div for arithmetic. log is the natural logarithm (positive operand), softmax takes one vector, index is zero-based, dot/project/distance take two vectors, area takes one rectangle, and intersection/enclosure take two rectangles. Include the important intermediate values. Check operand order and the initial inputs. Do not execute code or call tools.`;
 
@@ -102,7 +102,7 @@ function buildInteractionPrompt(key, material, sources, graph, source, excerpt, 
   const prioritized = selectedPage ? [material.pages[selectedPage - 1]] : kind === 'formula'
     ? material.pages.filter(page => /\b(?:algorithm|equation|method|propose|loss|attention)\b/i.test(page)).slice(0, 9)
     : material.pages.slice(0, 10);
-  const chapter = kind === 'formula' && job.sections?.find(section => section.key === figureChapter(job, key));
+  const chapter = (kind === 'formula' || selectedPage) && job.sections?.find(section => section.key === figureChapter(job, key));
   const english = job.generationLanguage === 'en';
   return [
     english
@@ -148,7 +148,7 @@ function buildInteractionPrompt(key, material, sources, graph, source, excerpt, 
       } }),
       ...(source && { source, imageAttached: images.length > 0 }),
       ...(excerpt ? { layout: excerpt.slice(0, 27000).split('\n').map((line, index) => `${index + 1}: ${line}`).join('\n') }
-        : { material: (kind === 'graph' ? prioritized.map((page, i) => '[Page ' + (i + 1) + ']\n' + page) : prioritized).join('\n\n').slice(0, 47000) }) }),
+        : { material: (kind === 'graph' ? prioritized.map((page, i) => '[Page ' + (selectedPage || i + 1) + ']\n' + page) : prioritized).join('\n\n').slice(0, 47000) }) }),
   ].filter(Boolean).join('\n\n');
 }
 
