@@ -9,11 +9,7 @@ export const required = (value, name, max) => {
   if (!result) throw bad('模型未提供' + name + '。');
   return result;
 };
-<<<<<<< HEAD
-export const markGuidance = 'marks: [{type:"point|vector|segment|rectangle",value,to,label}]. Points, vectors and segment endpoints require two coordinates, rectangles require [left,bottom,right,top]. For Cartesian dragging use drag:["xInput","yInput"]. For a paper-supported 2D coordinate transform, define the before vector with ["vec",xInput,yInput], compute the after vector from it using the paper relationship (e.g. matvec takes matrix then vector), and plot both as labeled vector marks. Bind drag only to the before vector. Choose domain to show both tips over the teaching range. To rotate a vector computed with ["polar",positiveConstantRadius,angleId], use angleInput:angleId instead of drag.';
-=======
-export const markGuidance = 'marks: [{type:"point|vector|segment|rectangle",value,to,label}]. Points, vectors and segment endpoints require two coordinates, rectangles require [left,bottom,right,top]. For Cartesian dragging use drag:["xInput","yInput"]. To rotate a vector computed with ["polar",positiveConstantRadius,angleId], use angleInput:angleId instead of drag. ' + constructionGuidance;
->>>>>>> 6b26e6f68aa61267be5761c168e131b846d51021
+export const markGuidance = 'marks: [{type:"point|vector|segment|rectangle",value,to,label}]. Points, vectors and segment endpoints require two coordinates, rectangles require [left,bottom,right,top]. For Cartesian dragging use drag:["xInput","yInput"]. For a paper-supported 2D coordinate transform, define the before vector with ["vec",xInput,yInput], compute the after vector from it using the paper relationship (e.g. matvec takes matrix then vector), and plot both as labeled vector marks. Bind drag only to the before vector. Choose domain to show both tips over the teaching range. To rotate a vector computed with ["polar",positiveConstantRadius,angleId], use angleInput:angleId instead of drag. ' + constructionGuidance;
 
 const idPattern = /^[a-z][a-z0-9_]{0,31}$/i;
 export const array = (value, min, max, label) => {

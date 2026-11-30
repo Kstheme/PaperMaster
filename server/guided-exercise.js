@@ -65,17 +65,11 @@ function attemptPrompt(job, attempt, targets, source, answer, fragments) {
       : 'At the maximum repair depth return repair as null. If the active result does not pass, return example as a Markdown string with a complete worked example on a different case, so the reader can retry the original independently.',
     'Return example as null unless a complete worked example was requested. A repair answer can assess only its active repair target.',
     'The answer includes the reader’s preceding fragments when supplementing. Assess only those reader words. For repair decisions, count any previously passed understanding or English dimension indicated on the target. Return repair as null when all required dimensions have now passed.',
-<<<<<<< HEAD
-    'The ordered observations are the snapshots the reader chose to cite. demoState captures the controls at submission. Use them to interpret references in the corresponding answer fragment. Changing controls or producing a reading earns no understanding or academic English credit.',
+    'The ordered observations are the snapshots the reader chose to cite. demoState captures the controls at submission. Use them to interpret references in the corresponding answer fragment. When a snapshot records a problem, use its reason and surviving readings to assess the explanation. Changing controls or producing a reading earns no understanding or academic English credit.',
     'Grade observation sufficiency separately from the explanation in understanding. For each target with observationInputs, include observation: {"kind":"singleComparison|multiVariable|explanation","variable":"input id for singleComparison only","status":"sufficient|insufficient|notRequired","citations":[1,2],"feedback":"specific finding or what to record next"}. Choose kind from the question and rubric, not the number of controls. Index only the active target’s explicitly recorded observations, starting at 1 across fragments oldest first (the top-level observations repeat the latest fragment). Other targets have no cited observations. Never count demoState, answer text or a duplicate setting as another experiment.',
     'For singleComparison select the best pair that isolates the requested variable. If only confounded observations exist, cite the pair and identify other inputs that changed. For multiVariable evaluate the requested joint settings, readings or failure reasons; allow intended changes. For explanation use notRequired when reasoning alone answers the question. If a case is required, identify the specific missing case. Explain the reasoning verdict separately in markdown. An observation-only gap calls for a supplement; base repair and example on reasoning and English only.',
     JSON.stringify({ ...source, targetId, depth, answer, targets, observations: attempt.observations, demoState: attempt.demoState,
       ...(fragments.length > 1 && { fragments: fragments.map(({ answer, observations, demoState }) => ({ answer, observations, demoState })) }) }),
-=======
-    'Use the demo state accompanying each answer only to interpret references in that fragment. When it records a problem, use that reason and the surviving readings to assess the explanation of the undefined construction. Changing controls or producing a reading earns no understanding or academic English credit.',
-    JSON.stringify({ ...source, targetId, depth, answer, targets, demoState: attempt.demoState,
-      ...(fragments.length > 1 && { fragments: fragments.map(({ answer, demoState }) => ({ answer, demoState })) }) }),
->>>>>>> 6b26e6f68aa61267be5761c168e131b846d51021
   ].join('\n\n');
 }
 
