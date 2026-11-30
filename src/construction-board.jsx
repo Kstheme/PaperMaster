@@ -49,8 +49,17 @@ export default function ConstructionBoard({ demo, result, problem, onDrag }) {
         latest.current.onDrag({ [x]: px, [y]: py });
       });
     }
+    // Recording an observation or scrolling a nested pane can reposition the board
+    // within JSXGraph's one-second pointer origin cache.
+    const element = host.current;
+    const refreshPointerOrigin = () => { board.positionAccessLast = 0; };
+    element.addEventListener('pointerdown', refreshPointerOrigin, true);
     scene.current = { board, objects };
-    return () => { scene.current = null; JXG.JSXGraph.freeBoard(board); };
+    return () => {
+      element.removeEventListener('pointerdown', refreshPointerOrigin, true);
+      scene.current = null;
+      JXG.JSXGraph.freeBoard(board);
+    };
   }, [demo]);
 
   useLayoutEffect(() => {
