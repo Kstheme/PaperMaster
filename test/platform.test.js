@@ -2193,12 +2193,13 @@ test('deep reading streams a mixed chapter and retries just its invalid card', a
   assert.equal((await call(path)).draft.markdown, mathReady.draft.markdown);
   const invalidFormula = '$$\n\\unknownMacro\n$$';
   const invalidTable = '| Broken | Table |\n| --- | --- |\n| Missing cell |';
-  chapter.delta(encode([' 4 |', marker, following, invalidFormula, invalidTable, 'Last paragraph.'].join('\n\n')));
+  const lastParagraph = 'The method costs $50 per run.';
+  chapter.delta(encode([' 4 |', marker, following, invalidFormula, invalidTable, lastParagraph].join('\n\n')));
   const inline = await snapshot(job => job.draft?.markdown.includes(following));
   assert.equal(inline.draft.markdown, [introduction.trim(), formula, table, marker, following].join('\n\n'));
   assert.equal(inline.interaction.components.graphDetail, undefined);
   chapter.delta('"');
-  await snapshot(job => job.draft?.markdown.endsWith('Last paragraph.'));
+  await snapshot(job => job.draft?.markdown.endsWith(lastParagraph));
   chapter.delta(',"summary":"A mixed chapter"}');
   chapter.finish();
 
@@ -2208,7 +2209,7 @@ test('deep reading streams a mixed chapter and retries just its invalid card', a
   assert.equal(pending.draft, undefined);
   assert.equal(pending.interaction.components.graphDetail.data, undefined);
   const text = pending.sections.find(section => section.key === 'mechanism').markdown;
-  assert.equal(text, [inline.draft.markdown, 'Last paragraph.'].join('\n\n'));
+  assert.equal(text, [inline.draft.markdown, lastParagraph].join('\n\n'));
   card.delta('[]}');
   card.finish();
   const failed = await snapshot(job => job.status === 'completed');

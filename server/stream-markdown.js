@@ -41,8 +41,8 @@ function validNodes(node, markdown) {
   }
   if (node.type === 'inlineMath') return isRenderableMath(node.value, false);
   if (node.type === 'text') {
-    // Delimiters left in prose by the Markdown parser are incomplete math.
-    return !/(?:^|[^\\])(?:\\\\)*(?:\$|\\[()[\]])/.test(sourceOf(node, markdown));
+    // An unmatched delimiter may begin unfinished math or a literal currency amount.
+    return !/(?:^|[^\\])(?:\\\\)*(?:\$(?!\d+(?:[,.]\d+)*(?=$|[\s.,;:!?)]))|\\[()[\]])/.test(sourceOf(node, markdown));
   }
   if (node.type === 'table') {
     const [header, ...rows] = node.children;
