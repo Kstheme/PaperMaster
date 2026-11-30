@@ -1,10 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
 import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
 import { createApp } from '../server/http.js';
 import { locateHighlight } from '../server/highlight-anchor.js';
 import { openLibrary } from '../server/library.js';
@@ -33,6 +35,163 @@ function pdf(title, text) {
   value += `xref\n0 7\n0000000000 65535 f \n${offsets.join('')}trailer\n<< /Size 7 /Root 1 0 R /Info 6 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return Buffer.from(value);
 }
+
+test('Zotero personal-library imports persist exact PDF provenance and reuse versions', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'papermaster-zotero-test-'));
+  const path = join(directory, '测试 #100%.pdf');
+  const latestPath = join(directory, 'Latest.pdf');
+  const excerpt = 'The fixture has enough readable text to exercise the same PDF extraction and reading pipeline used by direct uploads.';
+  const originalPdf = pdf('Earlier draft', 'arXiv:2412.12345v1\n' + excerpt);
+  const latestPdf = pdf('Later draft', 'arXiv:2412.12345v2\n' + excerpt);
+  await Promise.all([writeFile(path, originalPdf), writeFile(latestPath, latestPdf)]);
+  const libraryId = 42;
+  let serverId = 'ZoteroFixture';
+  let connection = 'ready';
+  const entry = (key, data, library = { type: 'user', id: libraryId }) => ({ key, version: 7, library, data });
+  const item = entry('PAPER001', { itemType: 'journalArticle', title: 'Zotero title' });
+  const other = entry('PAPER002', { itemType: 'journalArticle', title: 'Another Zotero entry' });
+  const attachment = (key, parent, data = {}) => entry(key, {
+    itemType: 'attachment', parentItem: parent, title: key, contentType: 'application/pdf', linkMode: 'imported_file', ...data,
+  });
+  const earlier = attachment('FILE0001', item.key, { filename: 'Earlier.pdf' });
+  const latest = attachment('FILE0002', item.key, { linkMode: 'linked_file' });
+  const missing = attachment('FILE0003', item.key);
+  const otherCopy = attachment('FILE0004', other.key, { filename: 'Copy.pdf' });
+  const link = attachment('FILE0005', item.key, { linkMode: 'linked_url' });
+  const html = attachment('FILE0006', item.key, { contentType: 'text/html' });
+  const external = attachment('FILE0007', item.key);
+  let movingAttachment = false;
+  const files = {
+    [earlier.key]: pathToFileURL(path).href, [latest.key]: pathToFileURL(latestPath).href,
+    [missing.key]: pathToFileURL(join(directory, 'missing.pdf')).href, [otherCopy.key]: pathToFileURL(path).href,
+    [external.key]: 'https://example.invalid/untrusted.pdf',
+  };
+  const entries = [item, other, earlier, latest, missing, otherCopy, link, html, external];
+  const upstreamRequests = [];
+  const zotero = createServer((req, res) => {
+    const url = new URL(req.url, 'http://127.0.0.1');
+    upstreamRequests.push({ method: req.method, path: url.pathname, headers: req.headers });
+    if (connection === 'disabled') { res.writeHead(403).end(); return; }
+    res.setHeader('Zotero-Server-ID', serverId);
+    const [key, child] = url.pathname.slice('/api/users/0/items/'.length).split('/');
+    const respond = value => res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(value));
+    if (key === 'top') {
+      const firstPage = url.searchParams.get('start') === '0';
+      res.setHeader('Total-Results', '3');
+      return respond(firstPage ? [item, entry('GROUP001', item.data, { type: 'group', id: 6 })] : [other]);
+    }
+    if (child === 'children') return respond([earlier, latest, missing, otherCopy, link, html, external]);
+    if (child === 'file' && files[key]) {
+      if (key === latest.key && movingAttachment) latest.data.parentItem = other.key;
+      return res.writeHead(302, { Location: files[key] }).end();
+    }
+    const record = entries.find(value => value.key === key);
+    if (record) return respond(record);
+    res.writeHead(404).end();
+  });
+  await new Promise(resolve => zotero.listen(0, '127.0.0.1', resolve));
+  let app;
+  t.after(async () => {
+    await app?.close();
+    await new Promise(resolve => zotero.close(resolve));
+    await rm(directory, { recursive: true, force: true, maxRetries: 3 });
+  });
+  const zoteroFetch = (target, options) => {
+    const url = new URL(target);
+    assert.equal(url.origin, 'http://127.0.0.1:23119');
+    if (connection === 'offline') return Promise.reject(new Error('offline'));
+    url.port = String(zotero.address().port);
+    return fetch(url, options);
+  };
+  async function start() {
+    app = await createApp({ directory: join(directory, 'library'), zoteroFetch });
+    return (await (await fetch(app.url + '/api/session')).json()).token;
+  }
+  let token = await start();
+  const call = (route, options = {}) => fetch(app.url + '/api/' + route, {
+    ...options, headers: { 'X-PaperMaster-Session': token, ...options.headers },
+  });
+  async function importAttachment(attachmentKey, itemKey = item.key, expectedServer = serverId) {
+    return call('zotero/import', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ serverId: expectedServer, libraryId, itemKey, attachmentKey }) });
+  }
+  async function result(response, status) {
+    const data = await response.json();
+    assert.equal(response.status, status, JSON.stringify(data));
+    return data;
+  }
+
+  assert.equal((await fetch(app.url + '/api/zotero/items')).status, 403);
+  const firstPage = await result(await call('zotero/items?q=title'), 200);
+  assert.deepEqual(firstPage.items.map(({ key }) => key), [item.key]);
+  assert.equal(firstPage.serverId, serverId);
+  const nextPage = await result(await call('zotero/items?start=' + firstPage.nextStart), 200);
+  assert.deepEqual(nextPage.items.map(({ key }) => key), [other.key]);
+  const children = await result(await call(`zotero/items/${item.key}/attachments?serverId=${serverId}&libraryId=${libraryId}`), 200);
+  assert.deepEqual(children.map(({ key }) => key), [earlier.key, latest.key, missing.key, link.key, external.key]);
+  assert.equal(children.find(value => value.key === link.key).localFile, false);
+
+  const manual = await result(await call('papers?name=Earlier.pdf', {
+    method: 'POST', headers: { 'Content-Type': 'application/pdf' }, body: originalPdf,
+  }), 201);
+  for (const invalid of [missing, link, external]) {
+    assert.equal((await result(await importAttachment(invalid.key), 422)).code, 'zotero_file_unavailable');
+  }
+  assert.equal((await result(await importAttachment(otherCopy.key), 409)).code, 'zotero_selection_changed');
+  assert.equal((await result(await importAttachment(earlier.key, item.key, 'OldInstance'), 409)).code, 'zotero_selection_changed');
+  movingAttachment = true;
+  assert.equal((await result(await importAttachment(latest.key), 409)).code, 'zotero_selection_changed');
+  movingAttachment = false;
+  latest.data.parentItem = item.key;
+  assert.deepEqual((await result(await call('library'), 200)).papers, [manual]);
+
+  const concurrent = await Promise.all([importAttachment(latest.key), importAttachment(latest.key)]);
+  assert.deepEqual(concurrent.map(response => response.status).sort(), [200, 201]);
+  const latestResults = await Promise.all(concurrent.map(response => response.json()));
+  const currentVersion = latestResults[0].versionId;
+  assert.equal(latestResults[1].versionId, currentVersion);
+  assert.equal(latestResults[0].paper.title, manual.title);
+  const original = await result(await importAttachment(earlier.key), 200);
+  assert.equal(original.reused, true);
+  assert.equal(original.paper.id, manual.id);
+  assert.equal(original.versionId, manual.versionId);
+  assert.equal(original.paper.versionId, currentVersion);
+  assert.deepEqual(Buffer.from(await (await call(`papers/${manual.id}/pdf/${original.versionId}`)).arrayBuffer()), originalPdf);
+
+  await result(await importAttachment(earlier.key), 200);
+  await result(await importAttachment(otherCopy.key, other.key), 200);
+  serverId = 'NewInstance';
+  await result(await importAttachment(earlier.key), 200);
+  await app.close();
+  app = null;
+  token = await start();
+  const { papers } = await result(await call('library'), 200);
+  assert.equal(papers.length, 1);
+  assert.equal(papers[0].versions.length, 2);
+  const first = papers[0].versions.find(value => value.id === original.versionId);
+  const second = papers[0].versions.find(value => value.id === currentVersion);
+  assert.equal(first.hash, createHash('sha256').update(originalPdf).digest('hex'));
+  assert.deepEqual(first.zoteroSources, [
+    { serverId: 'ZoteroFixture', libraryId, itemKey: item.key, attachmentKey: earlier.key },
+    { serverId: 'ZoteroFixture', libraryId, itemKey: other.key, attachmentKey: otherCopy.key },
+    { serverId: 'NewInstance', libraryId, itemKey: item.key, attachmentKey: earlier.key },
+  ]);
+  assert.deepEqual(second.zoteroSources, [
+    { serverId: 'ZoteroFixture', libraryId, itemKey: item.key, attachmentKey: latest.key },
+  ]);
+  // If Zotero replaces the contents behind a previously imported key, bind those bytes separately.
+  await writeFile(path, latestPdf);
+  const replaced = await result(await importAttachment(earlier.key), 200);
+  assert.equal(replaced.versionId, currentVersion);
+  assert.deepEqual(replaced.paper.versions.find(value => value.id === first.id).zoteroSources, first.zoteroSources);
+  assert.equal(replaced.paper.versions.find(value => value.id === second.id).zoteroSources.at(-1).attachmentKey, earlier.key);
+  connection = 'disabled';
+  assert.equal((await result(await call('zotero/items'), 503)).code, 'zotero_disabled');
+  connection = 'offline';
+  assert.equal((await result(await call('zotero/items'), 503)).code, 'zotero_offline');
+  assert.ok(upstreamRequests.every(({ method, path, headers }) =>
+    method === 'GET' && path.startsWith('/api/users/0/items/') && headers['zotero-api-version'] === '3'));
+});
 
 function fixtureStream(url, data) {
   const piece = JSON.stringify(data);
