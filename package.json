@@ -39,7 +39,8 @@
     "start": "node bin/papermaster.js",
     "build": "vite build",
     "prepack": "npm run build",
-    "test": "node --test"
+    "test": "node --test",
+    "test:reader-theme": "npm run build && node --test browser/reader-theme.js"
   },
   "dependencies": {
     "@radix-ui/react-slider": "^1.3.0",
@@ -63,6 +64,7 @@
     "unified": "^11.0.5"
   },
   "devDependencies": {
+    "playwright-core": "^1.61.1",
     "vite": "^7.0.0"
   }
 }

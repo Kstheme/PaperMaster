@@ -17,6 +17,7 @@ import { GuidedReading } from './guided-reading.jsx';
 import { ZoteroNote } from './zotero-note.jsx';
 import { figureChapter, figureKeys } from '../server/reading-figures.js';
 import { LocaleProvider, translate, useLocale } from './locale.jsx';
+import { ThemeSelector } from './reader-theme.jsx';
 import './style.css';
 import './interaction.css';
 import './motion.css';
@@ -751,6 +752,7 @@ function App() {
     <header className="topbar">
       <div className="brand"><span><BookOpen size={19} aria-hidden="true"/></span>PaperMaster</div>
       <nav className="actions topbar-actions" aria-label={t('workspaceTools')}>
+        <ThemeSelector/>
         <LanguageSettings language={library.language} busy={busy} onError={setError} onChange={async patch => {
           setLanguage(await api('settings/language', { method: 'PUT', json: patch }));
         }}/>
