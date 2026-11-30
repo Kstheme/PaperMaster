@@ -176,9 +176,14 @@ test('Geometry, vector transforms and Softmax through the Windows library and re
         async function checkMap(x, y, k) {
           const expected = [[x, y], [x + k * y, -y]];
           assert.deepEqual(await plot.locator('output').allTextContents(), expected.map(v => '[' + v.join(', ') + ']'));
-          const curveMarker = page.locator('.lab-curve circle');
-          const markerX = Number(await curveMarker.getAttribute('cx'));
-          assert.ok(Math.abs(markerX - (12 + 256 * (k + 3) / 6)) < 0.01);
+          const curveMarker = page.locator('.lab-curve .MafsView circle');
+          const markerError = await curveMarker.evaluate((marker, [k, horizontal]) => {
+            const line = marker.closest('svg').querySelector('polyline');
+            const expected = new DOMPoint(k, horizontal).matrixTransform(line.getScreenCTM());
+            const bounds = marker.getBoundingClientRect();
+            return Math.hypot(expected.x - bounds.x - bounds.width / 2, expected.y - bounds.y - bounds.height / 2);
+          }, [k, x + k * y]);
+          assert.ok(markerError < 1, 'Curve marker matches the shear parameter and horizontal output');
           const ends = await plot.locator('line[aria-label]').evaluateAll(lines =>
             lines.map(el => [el.x2.baseVal.value, -el.y2.baseVal.value]));
           ends.forEach((point, i) => point.forEach((v, axis) =>

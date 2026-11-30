@@ -42,7 +42,7 @@
     "test": "node --test",
     "test:explorers": "npm run build && node --test browser/explorers.js browser/graph-playback.js",
     "test:reader-theme": "npm run build && node --test --test-concurrency=1 browser/reader-theme.js browser/auxiliary-themes.js",
-    "test:teaching-samples": "npm run build && node --test --test-concurrency=1 browser/teaching-samples.js browser/reader-theme.js",
+    "test:teaching-samples": "npm run build && node --test --test-concurrency=1 browser/teaching-samples.js browser/parameter-curve.js browser/reader-theme.js",
     "test:question-demos": "npm run build && node --test browser/question-demos.js",
     "test:paper-reuse": "npm run build && node --test browser/paper-reuse.js"
   },

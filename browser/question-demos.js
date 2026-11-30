@@ -55,6 +55,7 @@ test('import, stream a chapter, and operate a late source-backed demo in the dee
     let output;
     if (name === 'formulaoverview1') {
       assert.ok(prompt.includes(question) && prompt.includes(quote));
+      assert.ok(JSON.parse(prompt.split('\n\n').at(-1)).chapter.includes(marker(1)));
       await finishDemo.promise;
       output = { ...demo, missingMaterial: missingCode };
     } else if (name === 'formulaoverview7') {

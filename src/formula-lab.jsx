@@ -12,6 +12,7 @@ import { ReadingCard } from './reading-card.jsx';
 import { useLocale } from './locale.jsx';
 
 const VectorDiagram = React.lazy(() => import('./vector-diagram.jsx'));
+const ParameterCurve = React.lazy(() => import('./parameter-curve.jsx'));
 
 const palette = Array.from({ length: 6 }, (_, i) => 'var(--chart-' + (i + 1) + ')');
 
@@ -96,7 +97,9 @@ export function FormulaLab({ demo, jobId, component, onNote, evidence, implement
           {demo.marks.length > 0 && <Geometry demo={demo} result={result} activeValues={activeValues} onDrag={delta => {
             setScenario(null); setValues({ ...values, ...delta });
           }}/>}
-          {result && <MiniCharts demo={demo} values={values} result={result} activeValues={activeValues}/>}
+          {result && <DemoBars demo={demo} result={result} activeValues={activeValues}/>}
+          {demo.curve && <React.Suspense fallback={null}><ParameterCurve demo={demo} values={values} result={result}
+            activeValues={activeValues} onSelect={setInput}/></React.Suspense>}
         </div>
         <div className="lab-inputs">
           {demo.inputs.map(input => <div className="lab-input" key={input.id} data-related={quantities.includes(input.id)}>
@@ -252,7 +255,7 @@ function GeometryMarks({ demo, result, onDrag, activeValues }) {
   </figure>;
 }
 
-function MiniCharts({ demo, values, result, activeValues }) {
+function DemoBars({ demo, result, activeValues }) {
   const { t } = useLocale();
   const bars = demo.bars.flatMap(id => {
     const value = result[id];
@@ -260,30 +263,5 @@ function MiniCharts({ demo, values, result, activeValues }) {
     return Array.isArray(value) ? value.map((item, index) => ({ id, name: name + ' ' + (index + 1), value: item }))
       : [{ id, name, value }];
   }).filter(item => Number.isFinite(item.value));
-  const input = demo.inputs.find(item => item.id === demo.curve?.input);
-  const curve = useMemo(() => {
-    if (!input) return null;
-    const sweep = Array.from({ length: 65 }, (_, index) => {
-      try { return solveDemo(demo, { ...values, [input.id]: input.min + (input.max - input.min) * index / 64 })[demo.curve.output]; }
-      catch { return null; }
-    });
-    const valid = sweep.filter(Number.isFinite);
-    if (!valid.length) return null;
-    const min = Math.min(...valid);
-    const span = Math.max(Math.max(...valid) - min, .001);
-    const ordinate = value => 108 - (value - min) / span * 90;
-    const path = sweep.map((value, i) => Number.isFinite(value)
-      ? (Number.isFinite(sweep[i - 1]) ? 'L' : 'M') + (12 + i * 4) + ' ' + ordinate(value) : '').join(' ');
-    return { path, ordinate };
-  }, [demo, input, values]);
-  const marker = curve && { x: 12 + 256 * (values[input.id] - input.min) / (input.max - input.min),
-    y: curve.ordinate(result[demo.curve.output]) };
-  return <>
-    <QuantityBars rows={bars} activeValues={activeValues} label={t('computedResult')}/>
-    {curve && <svg className="lab-curve" viewBox="0 0 280 120" role="img" aria-label={t('outputCurve', { label: input.label })}>
-      <path d="M12 12 V108 H268" stroke="var(--line-strong)" fill="none"/>
-      <path d={curve.path} stroke="var(--chart-1)" strokeWidth={activeValues.includes(demo.curve.output) ? 3 : 2} fill="none"/>
-      {Number.isFinite(marker?.y) && <circle cx={marker.x} cy={marker.y} r="4" fill="var(--chart-2)"/>}
-    </svg>}
-  </>;
+  return <QuantityBars rows={bars} activeValues={activeValues} label={t('computedResult')}/>;
 }

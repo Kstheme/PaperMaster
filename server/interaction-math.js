@@ -23,6 +23,7 @@ const scalar = fn => binary((a, b) => {
 const operations = {
   add: scalar((a, b) => a + b), sub: scalar((a, b) => a - b), mul: scalar((a, b) => a * b),
   div: scalar((a, b) => a / b), pow: scalar(Math.pow), min: scalar(Math.min), max: scalar(Math.max),
+  log: unary(a => finite(a) ? Math.log(a) : NaN),
   exp: unary(a => finite(a) ? Math.exp(a) : NaN),
   sqrt: unary(a => finite(a) ? Math.sqrt(a) : NaN), abs: unary(a => finite(a) ? Math.abs(a) : NaN),
   polar: binary((radius, degrees) => finite(radius) && finite(degrees)
