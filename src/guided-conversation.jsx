@@ -13,6 +13,8 @@ import './guided-conversation.css';
 
 const copy = {
   zh: {
+    explanation: '解释', sufficient: '观察充分', insufficient: '观察不足', notRequired: '无需引用观察',
+    reuse: '补答会沿用此前回答引用的观察。你也可以记录新的观察。',
     record: '记录这次观察', observation: '观察', remove: '移除', savedDemo: '作答时的演示', step: '步骤', scenario: '场景', custom: '自由调参', inline: '正文', expanded: '专注工作台', values: '输入', readings: '读数',
     demo: '演示', dialogue: '对话', tutor: '阅读导师', you: '你', details: '题目详情', judgment: '查看判定详情', settings: '回答模型',
     past: count => '对话记录 · ' + count + ' 次作答', shared: '这次作答也验证了当前题', next: '下一题', done: '查看学习报告',
@@ -21,6 +23,8 @@ const copy = {
     question: (index, total) => '本模块第 ' + index + ' / ' + total + ' 题', related: '同时评估的核心题',
   },
   en: {
+    explanation: 'Explanation', sufficient: 'Sufficient observations', insufficient: 'Insufficient observations', notRequired: 'Observations optional',
+    reuse: 'Your supplement includes the observations cited in earlier answer fragments. You can record more here.',
     record: 'Record this observation', observation: 'Observation', remove: 'Remove', savedDemo: 'Demo at submission', step: 'Step', scenario: 'Scenario', custom: 'Custom inputs', inline: 'Inline', expanded: 'Focus workspace', values: 'Inputs', readings: 'Readings',
     demo: 'Demo', dialogue: 'Dialogue', tutor: 'Reading tutor', you: 'You', details: 'Question details', judgment: 'Assessment details', settings: 'Answer model',
     past: count => 'Conversation history · ' + count + (count === 1 ? ' answer' : ' answers'), shared: 'This earlier answer also supports the current question', next: 'Next question', done: 'View learning report',
@@ -54,12 +58,21 @@ function QuestionMessage({ target, depth = 0, evidence = target.evidence, showPr
   </TutorMessage>;
 }
 
+function ObservationVerdict({ item }) {
+  const { language } = useLocale();
+  const labels = copy[language];
+  return <p><strong>{labels[item.status]}</strong> · {item.feedback}
+    {item.citations?.length > 0 && <> ({item.citations.map(i => labels.observation + ' ' + i).join(', ')})</>}
+  </p>;
+}
+
 function Assessment({ item, attemptTarget, questions }) {
   const { t, language } = useLocale();
   const { targetId, understanding, english } = item;
   if (!understanding) return null;
   return <div className="guided-chat-assessment">
     {targetId !== attemptTarget && questions.has(targetId) && <p>{copy[language].related} · {questions.get(targetId).prompt[language]}</p>}
+    {targetId !== attemptTarget && item.observation && <ObservationVerdict item={item.observation}/>}
     <strong>{t('guided.understanding.' + understanding.status)}</strong>
     {[['met', 'guided.met'], ['missing', 'guided.gaps'], ['excerpts', 'guided.answerEvidence']].map(([field, label]) =>
       understanding[field]?.length > 0 && <div key={field}>
@@ -90,7 +103,7 @@ function SavedDemo({ state, question, label }) {
   </details>;
 }
 
-function Exchange({ attempt, questions, creditedQuestionId }) {
+function Exchange({ attempt, questions, creditedQuestionId, citationCounts }) {
   const { t, language } = useLocale();
   const { result, draft, status } = attempt;
   const assessments = (result?.assessments ?? []).filter(item =>
@@ -102,7 +115,7 @@ function Exchange({ attempt, questions, creditedQuestionId }) {
       <span className="guided-chat-author">{copy[language].you}</span>
       <p>{attempt.answer}</p>
       {attempt.observations?.map((state, index) => <SavedDemo key={index} state={state} question={questions.get(attempt.questionId)}
-        label={copy[language].observation + ' ' + (index + 1)}/>)}
+        label={copy[language].observation + ' ' + ((citationCounts.get(attempt.supplementsAttemptId) ?? 0) + index + 1)}/>)}
       {attempt.demoState && <SavedDemo state={attempt.demoState} question={questions.get(attempt.questionId)}/>}
     </div>
     <TutorMessage>
@@ -110,9 +123,10 @@ function Exchange({ attempt, questions, creditedQuestionId }) {
       {status !== 'completed' && <p className="guided-chat-instruction" role="status">{t('guided.feedback.' + status)}</p>}
       {attempt.error && status === 'failed' && <p>{attempt.error}</p>}
       {markdown && <Markdown>{markdown}</Markdown>}
+      {primary?.observation && <ObservationVerdict item={primary.observation}/>}
       {primary && <p className="guided-chat-verdict">
         {primary.understanding.status === 'passed' && <Check size={15} aria-hidden="true"/>}
-        {t('guided.understanding.' + primary.understanding.status)}
+        {primary.observation && copy[language].explanation + ' · '}{t('guided.understanding.' + primary.understanding.status)}
         {primary.english && <> · {t('guided.english.' + primary.english.status)}</>}
       </p>}
       {assessments.length > 0 && <details className="guided-chat-disclosure">
@@ -127,7 +141,7 @@ function Exchange({ attempt, questions, creditedQuestionId }) {
   </>;
 }
 
-function ConversationHistory({ attempts, questions, steps }) {
+function ConversationHistory({ attempts, questions, steps, citationCounts }) {
   const { language } = useLocale();
   const [expanded, setExpanded] = useState(false);
   if (!attempts.length) return null;
@@ -137,7 +151,7 @@ function ConversationHistory({ attempts, questions, steps }) {
     {expanded && attempts.map((attempt, index) => <React.Fragment key={attempt.id}>
       {steps.has(attempt.targetId) && attempts[index - 1]?.targetId !== attempt.targetId &&
         <QuestionMessage target={steps.get(attempt.targetId)} depth={attempt.depth}/>}
-      <Exchange attempt={attempt} questions={questions}/>
+      <Exchange attempt={attempt} questions={questions} citationCounts={citationCounts}/>
     </React.Fragment>)}
   </details>;
 }
@@ -257,6 +271,11 @@ export function GuidedConversation({ job, library, busy, command, onReport }) {
   const target = repair || question;
   const attempts = state?.attempts ?? [];
   const latest = target && attempts.findLast(item => item.targetId === target.id);
+  const citationCounts = new Map();
+  for (const attempt of attempts) {
+    citationCounts.set(attempt.id, (citationCounts.get(attempt.supplementsAttemptId) ?? 0) + (attempt.observations?.length ?? 0));
+  }
+  const priorCount = job.guidedTurn.canSupplement ? citationCounts.get(latest.id) : 0;
   const questions = new Map(plan.modules.flatMap(item => item.questions.map(q => [q.id, { ...q, evidence: item.evidence }])));
   const record = question && state?.questions?.[question.id];
   const credits = new Set(repair ? [] : [record?.understoodAttemptId, record?.englishAttemptId, record?.verifiedAttemptId].filter(Boolean));
@@ -294,7 +313,7 @@ export function GuidedConversation({ job, library, busy, command, onReport }) {
     {totals.nextPosition && <Button type="button" className="primary" disabled={busy}
       onClick={() => command('resume')}>{t('guided.continue')}<ArrowRight size={16} aria-hidden="true"/></Button>}
     {job.guidedReport && onReport && <Button type="button" onClick={onReport}>{labels.done}</Button>}
-    <ConversationHistory attempts={earlier} {...{ questions, steps }}/>
+    <ConversationHistory attempts={earlier} {...{ questions, steps, citationCounts }}/>
   </section>;
 
   function render({ demoView, command, pane, setPane, observations, record, remove }) {
@@ -312,20 +331,21 @@ export function GuidedConversation({ job, library, busy, command, onReport }) {
         {demoView && <div className="guided-demo-scroll">{demoView}</div>}
         <div ref={scroll} className="guided-chat-scroll" role="region" tabIndex={0} aria-label={t('mode.guided')}
           onScroll={event => { const node = event.currentTarget; atBottom.current = node.scrollHeight - node.clientHeight - node.scrollTop < 32; }}>
-          <ConversationHistory key={target.id} attempts={earlier} {...{ questions, steps }}/>
+          <ConversationHistory key={target.id} attempts={earlier} {...{ questions, steps, citationCounts }}/>
           <QuestionMessage target={target} evidence={repair ? repair.evidence : module.evidence} showPrompt={false} depth={repair ? state.repairStack.length : 0}/>
           {!repair && totals.englishPending.includes(question.id) && <p className="guided-chat-verdict" role="status">{t('guided.englishPending')}</p>}
-          {history.map(attempt => <Exchange key={attempt.id} attempt={attempt} questions={questions}
+          {history.map(attempt => <Exchange key={attempt.id} attempt={attempt} questions={questions} citationCounts={citationCounts}
             creditedQuestionId={attempt.targetId === target.id ? undefined : question.id}/>)}
         </div>
       </div>
       <ReplyBox key={job.id} {...{ job, library, latest, busy, repair }} command={command}
         observationControls={demoView && <div className="guided-observations">
+          {priorCount > 0 && <p>{labels.reuse}</p>}
           <Button type="button" disabled={busy || latest?.status === 'running'} onClick={record}>{labels.record}</Button>
           {observations.map((state, index) => <div key={index}>
-            <SavedDemo state={state} question={question} label={labels.observation + ' ' + (index + 1)}/>
+            <SavedDemo state={state} question={question} label={labels.observation + ' ' + (priorCount + index + 1)}/>
             <Button type="button" disabled={busy || latest?.status === 'running'} onClick={() => remove(index)}
-              aria-label={labels.remove + ' ' + labels.observation + ' ' + (index + 1)}>{labels.remove}</Button>
+              aria-label={labels.remove + ' ' + labels.observation + ' ' + (priorCount + index + 1)}>{labels.remove}</Button>
           </div>)}
         </div>}
         answer={drafts[target.id] ?? ''} setAnswer={value => setDraft(target.id, value)}

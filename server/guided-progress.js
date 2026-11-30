@@ -41,10 +41,13 @@ export function guidedTurn(job) {
   const independent = !repairs.length && latest && (latest.id === state.questions?.[question.id]?.independentAfterAttemptId ||
     (previous?.depth > 0 && previous.questionId === question.id));
   const assessment = latest?.result?.assessments?.find(item => item.targetId === targetId);
+  const observation = assessment?.observation;
+  const canExtendEvidence = observation?.status === 'insufficient' ||
+    (observation?.status === 'sufficient' && assessment.understanding?.status === 'unverified');
   const nextRepair = latest?.result?.repair;
   return {
     position: question ? position : null, targetId, afterAttemptId: latest?.id ?? null,
-    canSupplement: assessment?.understanding?.status === 'partial' && !independent,
+    canSupplement: (assessment?.understanding?.status === 'partial' || canExtendEvidence) && !independent,
     canRepair: Boolean(nextRepair && repairs.length < maxRepairDepth && !attempts.some(item => item.targetId === nextRepair.id)),
     canAddPrerequisite: repairs.length === maxRepairDepth && previous?.targetId === targetId && Boolean(previous.result?.example),
   };
@@ -76,7 +79,7 @@ export function guidedProgress(plan, state) {
       const record = questions[question.id] ??= {};
       record.latestAssessmentAttemptId = attempt.id;
       const { status, excerpts } = assessment.understanding ?? {};
-      if (status === 'passed' && excerpts?.length && excerpts.every(text => text && answer.includes(text))) {
+      if (assessment.observation?.status !== 'insufficient' && status === 'passed' && excerpts?.length && excerpts.every(text => text && answer.includes(text))) {
         record.understoodAttemptId ??= attempt.id;
       }
       const english = assessment.english;
@@ -164,7 +167,8 @@ export function createGuidedReport(job, progress) {
       const record = progress.questions[question.id];
       const lookup = id => assessmentFor(state?.attempts ?? [], id, question.id);
       const latest = lookup(record?.latestAssessmentAttemptId ?? record?.verifiedAttemptId);
-      const contentAssessment = lookup(record?.understoodAttemptId) ?? (latest?.understanding?.status === 'passed' ? undefined : latest);
+      const contentAssessment = lookup(record?.understoodAttemptId) ??
+        (latest?.understanding?.status !== 'passed' || latest?.observation?.status === 'insufficient' ? latest : undefined);
       const understanding = contentAssessment?.understanding;
       const languageAssessment = lookup(record?.englishAttemptId) ?? (latest?.english?.status === 'passed' ? undefined : latest);
       const english = languageAssessment?.english;
@@ -176,6 +180,7 @@ export function createGuidedReport(job, progress) {
         question.prompt[language],
         '**' + labels.criteria + '** · ' + inline(module.passCriteria),
         '**' + labels.rubric + '** · ' + inline(question.rubric),
+        ...(latest?.observation?.status === 'insufficient' ? [inline(latest.observation.feedback)] : []),
         ...(understanding?.excerpts.length ? [
           '**' + labels.excerpts + '**\n\n' + understanding.excerpts.map(quote => '> ' + inline(quote)).join('\n>\n'),
         ] : []),
