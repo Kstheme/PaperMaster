@@ -84,7 +84,9 @@
 .lab-bars { padding: 0; margin: 8px 0 0; list-style: none; display: grid; gap: 7px; }
 .lab-bars li { display: grid; grid-template-columns: minmax(70px,.9fr) minmax(44px,1.1fr) auto; align-items: center; gap: 7px; font-size: 12px; }
 .lab-bars i { display: block; height: 6px; min-width: 0; border-radius: 1px; }
-.lab-curve { width: 100%; display: block; padding-top: 10px; }
+.lab-curve { margin: 0; }
+.lab-curve .MafsView { --mafs-bg: var(--inset); --mafs-fg: var(--text); --mafs-line-color: var(--diagram-grid); cursor: crosshair; }
+.lab-curve figcaption { color: var(--text); font-size: 13px; font-variant-numeric: tabular-nums; }
 .lab-note { margin-top: 12px; }
 .component-state { padding: 13px 17px; border: 1px dashed var(--line-strong); border-radius: 8px; background: var(--surface); }
 .component-state p { margin: 3px 0 7px; }
