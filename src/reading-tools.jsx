@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
 import { Markdown } from './markdown.jsx';
 import { useLocale } from './locale.jsx';
-import { ConnectionPicker, EffortField, EffortInfo, EvidenceLinks, useAction, useCodexCatalog, useConnectionChoice } from './workbench-fields.jsx';
+import { ConnectionPicker, EffortField, EffortInfo, EvidenceLinks, modelTool, useAction, useToolCatalog, useConnectionChoice } from './workbench-fields.jsx';
 
 const running = turn => turn?.status === 'running';
 
@@ -23,7 +23,7 @@ export function Followups({ job, library, open, onHide, intent, currentChapter, 
   const turns = useRef(null);
   const appliedLink = useRef(false);
   const chosen = library.connections.find(item => item.id === connection);
-  const catalog = useCodexCatalog(open && chosen?.provider === 'codex');
+  const catalog = useToolCatalog(open ? modelTool(chosen?.provider) : undefined);
   const { t } = useLocale();
   const connectionLabels = { label: t('connection'), placeholder: t('chooseConnection'), localModel: t('localModel') };
   const path = 'jobs/' + job.id + '/followups';

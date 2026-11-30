@@ -35,9 +35,9 @@ const contentTypes = {
   '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml',
   '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf',
 };
-export async function createApp({ directory, port = 0, remoteFetch, vault = credentialVault(), codex, zoteroFetch }) {
+export async function createApp({ directory, port = 0, remoteFetch, vault = credentialVault(), codex, openCodeConnect, zoteroFetch }) {
   const library = await openLibrary(directory);
-  const models = modelServices(library, vault, remoteFetch, codex);
+  const models = modelServices(library, vault, remoteFetch, codex, openCodeConnect);
   const shutdown = new AbortController();
   const relationships = paperRelationships(library, models, shutdown.signal);
   const reader = createReadingService(library, models, relationships.readingCompleted);
@@ -253,6 +253,9 @@ async function route(req, res, url, { library, reader, models, followups, highli
     if (id === 'codex' && action === 'models' && !member && method === 'GET') {
       return json(res, { models: await models.listCodexModels(url.searchParams.has('refresh')) });
     }
+    if (id === 'opencode' && action === 'models' && !member && method === 'GET') {
+      return json(res, await models.listOpenCodeModels());
+    }
     if (id === 'default' && method === 'PUT') {
       const connection = get('connections', (await body(req)).connectionId);
       return json(res, library.put('settings', { id: 'default', connectionId: connection.id }));
@@ -271,13 +274,7 @@ async function route(req, res, url, { library, reader, models, followups, highli
     }
     if (id && !action && method === 'PATCH') {
       const { model, effort } = await body(req);
-      return json(res, await serialized(async () => {
-        const connection = get('connections', id);
-        if (connection.provider !== 'codex') throw new AppError('此入口仅用于切换 Codex 模型。');
-        const nextModel = model === '' ? '' : requiredText(model, '模型名', 180);
-        const next = { ...connection, model: nextModel };
-        return library.put('connections', { ...next, effort: await models.resolveEffort(next, effort) });
-      }));
+      return json(res, await serialized(() => models.changeModel(get('connections', id), { model, effort })));
     }
   }
   if (resource === 'jobs') {

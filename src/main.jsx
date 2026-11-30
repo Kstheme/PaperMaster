@@ -9,7 +9,7 @@ import { ReadingFigure, ReadingSources } from './interaction-reader.jsx';
 import { Followups } from './reading-tools.jsx';
 import { MethodWorkspace } from './method-workspace.jsx';
 import { PaperRelationships, RelatedPapersTabLabel } from './paper-relationships.jsx';
-import { ConnectionPicker, EffortField, paperMatches, useAction, useCodexCatalog, useConnectionChoice } from './workbench-fields.jsx';
+import { ConnectionPicker, EffortField, modelTool, paperMatches, useAction, useCodexCatalog, useConnectionChoice, useToolCatalog } from './workbench-fields.jsx';
 import { MotionTabsList, positionHighlight } from './interface-motion.jsx';
 import { FirstReading, firstReadingSkipped, rememberFirstReading } from './first-reading.jsx';
 import { ZoteroImport } from './zotero-import.jsx';
@@ -89,15 +89,31 @@ function CodexModelField({ catalog, value, onChange }) {
   </label>;
 }
 
-function ProviderForm({ library, catalog, onSaved }) {
-  const [provider, setProvider] = useState('codex');
-  const [codexModel, setCodexModel] = useState('');
+function OpenCodeModelField({ catalog, value, onChange, refresh }) {
+  const { t } = useLocale();
+  return <>
+    <label>{t('modelName')}<select name="model" value={value} required onChange={event => onChange(event.target.value)}>
+      <option value="" disabled>{catalog.loading ? t('openCodeLoading') : t('chooseConnectionModel')}</option>
+      {catalog.models.map(item => <option key={item.id} value={item.id}>{item.label} · {item.id}</option>)}
+      {value && !catalog.models.some(item => item.id === value) && <option value={value} disabled>{value}{t('configuredSuffix')}</option>}
+    </select></label>
+    <div className="actions">
+      <span className="muted" role="status">{catalog.error || (catalog.version && t('openCodeVersion', catalog))}</span>
+      <button type="button" disabled={catalog.loading} onClick={refresh}>{t('refreshModelList')}</button>
+    </div>
+  </>;
+}
+
+function ProviderForm({ library, catalog, openCodeCatalog, refreshOpenCode, provider, setProvider, onSaved }) {
+  const [toolModel, setToolModel] = useState('');
   const [effort, setEffort] = useState('default');
   const [feedback, setFeedback] = useState('');
   const [run, busy] = useAction(setFeedback);
   const [keyMode, setKeyMode] = useState('key');
   const { language, t } = useLocale();
   const definition = library.providers[provider];
+  const tool = modelTool(provider);
+  const changeModel = value => { setToolModel(value); setEffort('default'); };
   return <section className="panel">
     <h2>{t('modelConnection')}</h2>
     <form className="settings-form" onSubmit={event => {
@@ -108,24 +124,25 @@ function ProviderForm({ library, catalog, onSaved }) {
       run(async () => {
         const connection = await api('connections', { method: 'POST', json: config });
         form.reset();
-        setCodexModel('');
-        setEffort('default');
+        changeModel('');
         await onSaved(connection);
         setFeedback('connectionAdded');
       });
     }}>
-      <label>{t('accessMethod')}<select name="provider" value={provider} onChange={event => setProvider(event.target.value)}>
+      <label>{t('accessMethod')}<select name="provider" value={provider} onChange={event => { setProvider(event.target.value); changeModel(''); setFeedback(''); }}>
         {Object.entries(library.providers).map(([id]) => <option key={id} value={id}>{t('provider.' + id)}</option>)}
       </select></label>
       <label>{t('connectionName')}<input name="label" placeholder={t('provider.' + provider)}/></label>
-      {provider === 'codex' ? <CodexModelField catalog={catalog} value={codexModel} onChange={setCodexModel}/>
+      {provider === 'codex' ? <CodexModelField catalog={catalog} value={toolModel} onChange={setToolModel}/>
+        : provider === 'opencode' ? <OpenCodeModelField catalog={openCodeCatalog} value={toolModel} onChange={changeModel} refresh={refreshOpenCode}/>
         : <label>{t('modelName')}<input name="model" required placeholder={t('modelNamePlaceholder')}/></label>}
-      {provider === 'codex' && <>
-        <EffortField connection={{ provider, model: codexModel }} catalog={catalog} value={effort} onChange={setEffort} localize label={t('defaultEffortLabel')}/>
-        <p className="muted">{t('codexCliHint')} <code>codex login</code>{language === 'en' ? '.' : '。'}</p>
+      {tool && <>
+        <EffortField connection={{ provider, model: toolModel }} catalog={tool === 'codex' ? catalog : openCodeCatalog} value={effort} onChange={setEffort} localize label={t('defaultEffortLabel')}/>
+        {tool === 'codex' ? <p className="muted">{t('codexCliHint')} <code>codex login</code>{language === 'en' ? '.' : '。'}</p>
+          : <p className="muted">{t('openCodeHint')}</p>}
       </>}
       {provider === 'compatible' && <label>Base URL<input name="base" type="url" required placeholder="https://example.com/v1"/></label>}
-      {provider !== 'codex' && <>
+      {!tool && <>
         <label>{t('credentialSource')}<select value={keyMode} onChange={event => setKeyMode(event.target.value)}>
           <option value="key">{t('systemCredential')}</option><option value="env">{t('envVar')}</option>
         </select></label>
@@ -133,17 +150,19 @@ function ProviderForm({ library, catalog, onSaved }) {
           ? <label>API Key<input type="password" autoComplete="off" name="key" required/></label>
           : <label>{t('envVarName')}<input key={provider} name="env" defaultValue={definition?.env} required/></label>}
       </>}
-      <div className="actions"><button className="primary" disabled={busy || !definition}>{t('addConnection')}</button></div>
+      <div className="actions"><button className="primary" disabled={busy || !definition ||
+        (tool === 'opencode' && !openCodeCatalog.models.some(item => item.id === toolModel))}>{t('addConnection')}</button></div>
     </form>
     {feedback && <p role="status" className="message">{t(feedback)}</p>}
   </section>;
 }
 
-function CodexModelEditor({ connection, catalog, onSaved, onError }) {
+function ToolModelEditor({ connection, catalog, refresh, onSaved, onError }) {
   const [model, setModel] = useState(connection.model || '');
   const [effort, setEffort] = useState(connection.effort || 'default');
   const [run, busy] = useAction(onError);
   const { t } = useLocale();
+  const isOpenCode = connection.provider === 'opencode';
   return <form className="codex-model-editor" onSubmit={event => {
     event.preventDefault();
     run(async () => {
@@ -151,9 +170,12 @@ function CodexModelEditor({ connection, catalog, onSaved, onError }) {
       await onSaved(updated);
     });
   }}>
-    <CodexModelField catalog={catalog} value={model} onChange={setModel}/>
+    {isOpenCode ? <OpenCodeModelField catalog={catalog} value={model} refresh={refresh}
+      onChange={value => { setModel(value); setEffort('default'); }}/>
+      : <CodexModelField catalog={catalog} value={model} onChange={setModel}/>}
     <EffortField connection={{ ...connection, model }} catalog={catalog} value={effort} onChange={setEffort} localize label={t('defaultEffortLabel')}/>
-    <button disabled={busy || (model.trim() === (connection.model || '') && effort === (connection.effort || 'default'))}>{t('saveModelSettings')}</button>
+    <button disabled={busy || (isOpenCode && !catalog.models.some(item => item.id === model)) ||
+      (model.trim() === (connection.model || '') && effort === (connection.effort || 'default'))}>{t('saveModelSettings')}</button>
   </form>;
 }
 
@@ -161,7 +183,12 @@ function Connections({ library, onSaved, onUpdated, onError }) {
   const [run, busy] = useAction(onError);
   const [probe, setProbe] = useState(null);
   const [revision, setRevision] = useState(0);
+  const [openCodeRevision, setOpenCodeRevision] = useState(0);
+  const [provider, setProvider] = useState('codex');
   const catalog = useCodexCatalog(true, revision);
+  const openCodeCatalog = useToolCatalog(provider === 'opencode' || library.connections.some(item => item.provider === 'opencode')
+    ? 'opencode' : undefined, openCodeRevision);
+  const refreshOpenCode = () => setOpenCodeRevision(value => value + 1);
   const { t } = useLocale();
   const catalogMessage = catalog.empty ? t('codexNoModels') : catalog.error;
   return <>
@@ -170,7 +197,8 @@ function Connections({ library, onSaved, onUpdated, onError }) {
       <button onClick={() => setRevision(value => value + 1)}>{t('refreshModelList')}</button>
     </div>}
     <div className="two-panels">
-      <ProviderForm library={library} catalog={catalog} onSaved={onSaved}/>
+      <ProviderForm library={library} catalog={catalog} openCodeCatalog={openCodeCatalog} refreshOpenCode={refreshOpenCode}
+        provider={provider} setProvider={setProvider} onSaved={onSaved}/>
     <section className="panel">
       <h2>{t('addedConnections')}</h2>
       {library.connections.length === 0 && <p className="muted">{t('addConnectionHint')}</p>}
@@ -188,7 +216,8 @@ function Connections({ library, onSaved, onUpdated, onError }) {
                 ? (limit?.usedPercent != null
                   ? { key: 'chatgptSignedIn', label: connection.label, percent: limit.usedPercent }
                   : { key: 'chatgptUsageUnknown', label: connection.label })
-                : { key: 'modelResponded', label: connection.label, model: report.model });
+                : { key: report.mode === 'opencode' ? 'openCodeReady' : 'modelResponded',
+                  label: connection.label, model: report.model, version: report.version });
             } catch (error) { setProbe(null); throw error; }
           })}>{t('checkConnection')}</button>
           <button disabled={busy || connection.id === library.defaultConnection} onClick={() => run(async () => {
@@ -205,8 +234,8 @@ function Connections({ library, onSaved, onUpdated, onError }) {
             });
           }}>{t('deleteConnection')}</button>
         </div>
-        {connection.provider === 'codex' && <CodexModelEditor key={connection.model} connection={connection}
-          catalog={catalog} onSaved={onUpdated} onError={onError}/>}
+        {modelTool(connection.provider) && <ToolModelEditor key={connection.model} connection={connection}
+          catalog={connection.provider === 'codex' ? catalog : openCodeCatalog} refresh={refreshOpenCode} onSaved={onUpdated} onError={onError}/>}
       </li>)}</ul>
       <p className="muted" role="status">{probe ? t(probe.key, probe) : ''}</p>
     </section>
@@ -224,7 +253,7 @@ function StartReading({ paper, initialVersionId, library, connection, setConnect
   const [sendImages, setSendImages] = useState(true);
   const [effort, setEffort] = useState('connection');
   const chosenConnection = library.connections.find(item => item.id === connection);
-  const catalog = useCodexCatalog(Boolean(mode && chosenConnection?.provider === 'codex'));
+  const catalog = useToolCatalog(mode ? modelTool(chosenConnection?.provider) : undefined);
   const [run, busy] = useAction(onError);
   const [repoRun, repoBusy] = useAction(onError);
   const { t } = useLocale();
@@ -459,7 +488,7 @@ function JobView({ job, paper, library, onJob, onError, onNote }) {
     : ['skim', 'deep', 'guided'].includes(job.mode) && !(job.formatVersion >= 4));
   const repo = paper.repos.find(item => item.id === job.repoId);
   const resumeModel = library.connections.find(item => item.id === resumeConnection);
-  const catalog = useCodexCatalog(canResume && resumeModel?.provider === 'codex');
+  const catalog = useToolCatalog(canResume ? modelTool(resumeModel?.provider) : undefined);
   const { t } = useLocale();
   const connectionLabels = { label: t('connection'), placeholder: t('chooseConnection'), localModel: t('localModel') };
   const overviewId = 'repo-overview-' + job.id;
@@ -553,7 +582,7 @@ function Exercise({ job, library, onError }) {
   const [connection, setConnection] = useConnectionChoice(library, job.connectionId);
   const [effort, setEffort] = useState('connection');
   const model = library.connections.find(item => item.id === connection);
-  const catalog = useCodexCatalog(model?.provider === 'codex');
+  const catalog = useToolCatalog(modelTool(model?.provider));
   const [run, busy] = useAction(onError);
   const root = `jobs/${job.id}`;
   const reload = useCallback(async () => {
