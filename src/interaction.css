@@ -265,6 +265,7 @@
 .reading-card-save { border-top: 1px solid var(--line); padding-top: var(--space-3); }
 .lab-stage { padding: var(--space-4); background: var(--background); border-radius: var(--radius-panel); align-items: center; }
 .lab-inputs { align-content: start; }
+.lab-input[data-related=true] { box-shadow: inset 3px 0 var(--signal); }
 .lab-input input[type=range] { padding: 0; cursor: pointer; accent-color: var(--accent); }
 .lab-results [data-selected=true] dt, .lab-bars [data-selected=true] output { color: var(--signal); font-weight: 700; text-decoration: underline; text-underline-offset: .22em; }
 .lab-substitutions > div[data-selected=true] { background: var(--signal-tint); }

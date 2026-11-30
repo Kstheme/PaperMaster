@@ -1,0 +1,10 @@
+.branch-canvas { height: clamp(220px, 32vh, 360px); border: 1px solid var(--line); border-radius: var(--radius-panel); background: var(--inset); }
+.demo-focus[data-expanded="true"] .branch-canvas { height: clamp(320px, 62vh, 680px); }
+.branch-module { pointer-events: auto; width: 160px; min-height: 52px; overflow-wrap: anywhere; border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); }
+.branch-neighbor .branch-module { border: 2px solid var(--accent); }
+.branch-module[aria-pressed="true"] { background: var(--accent); color: var(--surface); box-shadow: 0 0 0 3px var(--surface); }
+.branch-canvas .react-flow__handle { background: var(--accent); border-color: var(--surface); }
+.branch-list, .branch-link { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; margin-block: .5rem; }
+.branch-list select { max-width: 100%; }
+.branch-controls { margin-bottom: .5rem; }
+.branch-link details { min-width: 0; overflow-wrap: anywhere; }
