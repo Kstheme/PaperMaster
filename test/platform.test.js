@@ -11,11 +11,20 @@ import { createApp } from '../server/http.js';
 import { AppError } from '../server/errors.js';
 import { locateHighlight } from '../server/highlight-anchor.js';
 import { openLibrary } from '../server/library.js';
-import { arxivLink, githubLink } from '../server/import.js';
+import { advertisedRepository, arxivLink, githubLink } from '../server/import.js';
 import { legacySoftmaxDemo } from '../src/legacy-softmax.js';
 import { groupMethodRecords } from '../src/method-groups.js';
 
 import { pdf } from './fixtures/pdf.js';
+
+test('paper-only discovery requires an unambiguous implementation availability statement', () => {
+  const url = 'https://github.com/example/model';
+  const notice = 'Our architecture is available for download here:\n' + url;
+  assert.equal(advertisedRepository(notice), url);
+  assert.equal(advertisedRepository('We compare against ' + url), undefined);
+  assert.equal(advertisedRepository(notice + '/issues/2'), undefined);
+  assert.equal(advertisedRepository(notice + '\nOur code is available at ' + url + '-v2'), undefined);
+});
 
 test('Zotero personal-library imports persist exact PDF provenance and reuse versions', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'papermaster-zotero-test-'));
