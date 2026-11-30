@@ -24,20 +24,21 @@ test('Windows reader switches themes in place during exploration and streamed fe
     page.setDefaultTimeout(10000);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    const quote = 'The largest score ranks first.';
+    const quote = 'The two angles add to a full turn.';
     await page.setContent('<svg width="120" height="48"><rect width="120" height="48" fill="#f32d75"/></svg><p>Figure 1: Score legend</p><p>' + quote + '</p>');
     const pdf = await page.pdf({ printBackground: true });
     const id = randomUUID(), versionId = randomUUID(), connectionId = randomUUID();
-    const question = { id: randomUUID(), prompt: { zh: '哪个分数排第一？', en: 'Which score ranks first?' },
-      answerLanguage: 'any', rubric: 'Explain ordering.' };
+    const question = { id: randomUUID(), prompt: { zh: '为什么回填 101°？', en: 'Why return 101°?' },
+      answerLanguage: 'any', rubric: 'Relate the two angles to a full turn.' };
     const evidence = [{ kind: 'paper', page: 1, quote }];
-    const module = { id: randomUUID(), title: 'Ordering', objective: 'Rank the candidates', topics: ['idea'],
+    const module = { id: randomUUID(), title: 'Angles', objective: 'Explain the angle conversion', topics: ['idea'],
       passCriteria: question.rubric, questions: [question], evidence };
     const source = { id: 'figure-1-1', page: 1, type: 'figure', number: 1, caption: 'Score legend' };
     const section = { key: 'ranking', title: '分数 · Scores', markdown: 'Compare 分数 $s_i$ with `score[i]`.', simulation: 'softmax' };
     const reading = { id: randomUUID(), references: [{ id, versionId }], connectionId, status: 'completed', mode: 'deep',
       sections: [section], formatVersion: 4, interaction: { sources: [source], components: {} } };
     const { graph, context: { repo } } = geometryFixture('angle');
+    question.simulation = graph.geometry;
     const repository = { key: 'angle', title: 'Angle study', searched: [], evidence: [], markdown: 'Inspect the angle.', walkthrough: graph };
     const repoJob = { ...reading, id: randomUUID(), mode: 'repo', repoId: repo.id, interaction: undefined,
       sections: [{ ...section, simulation: undefined, repository }] };
@@ -60,9 +61,9 @@ test('Windows reader switches themes in place during exploration and streamed fe
     let calls = 0;
     app = await createApp({ directory, vault: { get: async () => 'fixture' }, remoteFetch: async () => {
       calls++;
-      const beginning = '{"markdown":"Checking the order.';
-      const result = JSON.stringify({ markdown: 'Checking the order.\n\nThe ranking is correct.', assessments: [{
-        targetId: question.id, understanding: { status: 'passed', met: ['Ordering'], missing: [], excerpts: [quote] },
+      const beginning = '{"markdown":"Checking the angles.';
+      const result = JSON.stringify({ markdown: 'Checking the angles.\n\nThe conversion is correct.', assessments: [{
+        targetId: question.id, understanding: { status: 'passed', met: ['Angle conversion'], missing: [], excerpts: [quote] },
         evidence, english: null,
       }], repair: null, example: null });
       return new Response(new ReadableStream({ start(controller) {
@@ -171,24 +172,84 @@ test('Windows reader switches themes in place during exploration and streamed fe
     const reopened = await context.newPage();
     reopened.setDefaultTimeout(10000);
     reopened.on('pageerror', error => errors.push(error.message));
-    await reopened.goto(link(guided));
+    await reopened.goto(app.url);
+    await reopened.getByRole('button', { name: 'Scores', exact: true }).click();
+    await reopened.getByRole('tab', { name: 'Reading history' }).click();
+    await reopened.getByRole('button', { name: /Guided deep read/ }).click();
     const selector = reopened.getByRole('combobox', { name: 'Reader theme' });
     assert.equal(await selector.inputValue(), 'dark');
     await scheme(reopened, 'dark');
     const answer = reopened.getByRole('textbox', { name: 'Your answer' });
     await answer.fill(quote);
+    const button = name => reopened.getByRole('button', { name, exact: true });
+    const field = reopened.getByRole('spinbutton', { name: graph.geometry.inputs[0].label });
+    await reopened.setViewportSize({ width: 1600, height: 1000 });
+    await field.fill('259');
+    await button(graph.geometry.steps.at(-1).label).click();
+    await button('Expand focus workspace').click();
+    const visibleInViewport = locator => locator.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= innerHeight;
+    });
+    for (const locale of ['zh', 'en']) {
+      await reopened.getByLabel(/界面语言|Interface language/).selectOption(locale);
+      for (const theme of ['light', 'dark']) {
+        await reopened.getByLabel(/阅读主题|Reader theme/).selectOption(theme);
+        await scheme(reopened, theme);
+        const composer = reopened.getByRole('textbox', { name: /Your answer|你的回答/ });
+        assert.ok(await visibleInViewport(composer));
+        assert.equal(await composer.inputValue(), quote);
+        assert.ok(await visibleInViewport(reopened.getByText(question.prompt[locale], { exact: true })));
+        assert.equal(await field.inputValue(), '259');
+        await field.fill('221');
+        await reopened.getByRole('slider').press('ArrowLeft');
+        await button(/Return to inline demo|收回到正文/).press('Enter');
+        assert.equal(await field.inputValue(), '220');
+        assert.equal(await reopened.locator('.lab-results output').innerText(), '140');
+        assert.equal(await composer.inputValue(), quote);
+        assert.ok(await reopened.getByRole('button', { name: /Submit answer|提交作答/ }).isEnabled());
+        await field.fill('259');
+        await button(/Expand focus workspace|展开专注工作台/).press('Enter');
+      }
+    }
+    await reopened.setViewportSize({ width: 580, height: 900 });
+    await button('Dialogue').click();
+    assert.equal(await field.isVisible(), false);
+    assert.ok(await visibleInViewport(answer));
+    await button('Learning route').click();
+    await button('Conversation').click();
+    await button('Reading follow-up').click();
+    const sideQuestion = reopened.getByRole('complementary', { name: 'Reading follow-up' }).getByRole('textbox').last();
+    await sideQuestion.fill('Where is this discussed?');
+    await button('Hide sidebar').click();
+    await button('Reading follow-up').click();
+    assert.equal(await sideQuestion.inputValue(), 'Where is this discussed?');
+    await button('Hide sidebar').click();
+    await button('Demo').click();
+    assert.equal(await field.inputValue(), '259');
+    assert.equal(await button(graph.geometry.steps.at(-1).label).getAttribute('aria-pressed'), 'true');
+    assert.equal(await button('Return to inline demo').getAttribute('aria-expanded'), 'true');
+    assert.equal(await answer.inputValue(), quote);
+    assert.equal(calls, 0);
     await selector.selectOption('system');
     await scheme(reopened, 'light');
     assert.equal(await answer.inputValue(), quote);
     await reopened.emulateMedia({ colorScheme: 'dark' });
     await scheme(reopened, 'dark');
+    const submission = reopened.waitForRequest(req => req.url().endsWith('/guided-exercise') && req.method() === 'POST');
     await reopened.getByRole('button', { name: 'Submit answer' }).click();
-    await reopened.getByText('Checking the order.', { exact: true }).waitFor();
+    const { demoState } = (await submission).postDataJSON();
+    assert.deepEqual([demoState.questionId, demoState.targetId, demoState.values.raw, demoState.readings.inner,
+      demoState.step, demoState.mode], [question.id, question.id, 259, 101, 'inner', 'expanded']);
+    await reopened.getByText('Checking the angles.', { exact: true }).waitFor();
     await selector.selectOption('light');
     await scheme(reopened, 'light');
     await reopened.getByText(question.prompt.en, { exact: true }).waitFor();
+    await button('Demo').click();
+    await field.fill('220');
+    await button('Dialogue').click();
     finishFeedback();
-    await reopened.getByText('The ranking is correct.', { exact: true }).waitFor();
+    await reopened.getByText('The conversion is correct.', { exact: true }).waitFor();
     assert.equal(calls, 1);
 
     await reopened.goto(app.url + '/?paper=' + id + '&pdf=' + versionId);
