@@ -3,7 +3,7 @@ import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, ArrowUp, BookOpen, Check, ChevronDown, RotateCw, SlidersHorizontal, Square } from 'lucide-react';
 import { useLocale } from './locale.jsx';
 import { readChapterDemo } from './chapter-demo.js';
-import { FormulaWorkbenchView, useFormulaSession } from './formula-lab.jsx';
+import { formatReading, FormulaWorkbenchView, useFormulaSession } from './formula-lab.jsx';
 import { Markdown } from './markdown.jsx';
 import { ConnectionPicker, EffortField, modelTool, useConnectionChoice, useToolCatalog } from './workbench-fields.jsx';
 import './guided-conversation.css';
@@ -80,7 +80,7 @@ function SavedDemo({ state, question }) {
     {['values', 'readings'].filter(key => state[key]).map(key => <div key={key}>
       <strong>{labels[key]}</strong>
       <dl>{Object.entries(state[key]).map(([id, value]) => <div key={id}>
-        <dt>{names.get(id) ?? id}</dt><dd>{JSON.stringify(value)}</dd>
+        <dt>{names.get(id) ?? id}</dt><dd>{formatReading(value)}</dd>
       </div>)}</dl>
     </div>)}
     {state.problem && <p>{state.problem}</p>}
