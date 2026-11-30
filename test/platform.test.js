@@ -2772,7 +2772,8 @@ test('deep-read generation language follows the interface unless overridden', as
     prompts.push(JSON.parse(options.body).input);
     return fixtureStream(url, { summary: 'kept', takeaways: ['one'], markdown: 'stored reading body' });
   };
-  const app = await createApp({ directory, remoteFetch });
+  const vault = { async set() {}, async get() { return 'fixture-key'; } };
+  const app = await createApp({ directory, remoteFetch, vault });
   t.after(async () => { await app.close(); await rm(directory, { recursive: true, force: true, maxRetries: 3 }); });
   const token = (await (await fetch(app.url + '/api/session')).json()).token;
   async function call(path, { method = 'GET', json, status = 200 } = {}) {
@@ -3078,7 +3079,8 @@ test('follow-ups and method candidates follow the generation language without re
     }
     return fixtureStream(url, { summary: 'kept', takeaways: ['one'], markdown: 'stored reading body' });
   };
-  const app = await createApp({ directory, remoteFetch });
+  const vault = { async set() {}, async get() { return 'fixture-key'; } };
+  const app = await createApp({ directory, remoteFetch, vault });
   t.after(async () => { await app.close(); await rm(directory, { recursive: true, force: true, maxRetries: 3 }); });
   const token = (await (await fetch(app.url + '/api/session')).json()).token;
   async function call(path, { method = 'GET', json, status = 200 } = {}) {
