@@ -193,6 +193,240 @@ test('Zotero personal-library imports persist exact PDF provenance and reuse ver
     method === 'GET' && path.startsWith('/api/users/0/items/') && headers['zotero-api-version'] === '3'));
 });
 
+test('Zotero note return previews, writes, recovers, and reconfirms through the local API', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'papermaster-zotero-note-'));
+  const filename = join(directory, 'fixture.pdf');
+  const bytes = pdf('Zotero note fixture', 'arXiv:2412.12345v1\n' +
+    'This fixture has enough readable text to test page evidence and Zotero note return through the local PaperMaster HTTP app.');
+  await writeFile(filename, bytes);
+  const source = { serverId: 'ZoteroFixture', libraryId: 42, itemKey: 'PAPER001', attachmentKey: 'FILE0001' };
+  const library = { type: 'user', id: source.libraryId };
+  const parent = { key: source.itemKey, version: 1, library, data: { itemType: 'journalArticle', title: 'The Zotero parent' } };
+  const attachment = { key: source.attachmentKey, version: 2, library,
+    data: { itemType: 'attachment', contentType: 'application/pdf', linkMode: 'linked_file', parentItem: parent.key } };
+  const notes = new Map();
+  const authorization = 'testkey'.padEnd(32, 'x');
+  let authorizations = 0;
+  let permitted = false;
+  let deny = false;
+  let remember = false;
+  let changedDuringAuth;
+  let changedOnWrite;
+  let lostResponse = false;
+  let libraryVersion = 2;
+  let serverId = source.serverId;
+  const writes = [];
+  const zoteroFetch = async (target, options) => {
+    const url = new URL(target);
+    assert.equal(url.origin, 'http://127.0.0.1:23119');
+    assert.equal(options.redirect, 'manual');
+    assert.equal(options.headers['Zotero-API-Version'], '3');
+    assert.equal(options.headers['Zotero-Server-ID'], source.serverId);
+    const headers = { 'Zotero-Server-ID': serverId };
+    const json = (value, status = 200) => Response.json(value, { status, headers });
+    if (serverId !== source.serverId) return json({}, 412);
+    const root = '/api/users/0/items';
+    if (options.method === 'GET') {
+      assert.equal(options.headers['Zotero-API-Key'], undefined);
+      if (url.pathname === root && url.searchParams.get('itemKey') === parent.key) {
+        headers['Last-Modified-Version'] = String(libraryVersion);
+        return json(parent.data.deleted ? [] : [parent]);
+      }
+      if (url.pathname === root + '/' + parent.key) return json(parent);
+      if (url.pathname === root + '/' + attachment.key) return json(attachment);
+      if (url.pathname.endsWith('/file')) return new Response(null, {
+        status: 302, headers: { ...headers, Location: pathToFileURL(filename).href },
+      });
+      const entry = notes.get(url.pathname.split('/').at(-1));
+      return entry ? json(entry) : json({}, 404);
+    }
+    assert.equal(options.method, 'POST');
+    if (url.pathname === '/api/local/authorize') {
+      authorizations++;
+      assert.deepEqual(JSON.parse(options.body), { appName: 'PaperMaster' });
+      if (deny) return json({ denied: true }, 403);
+      await changedDuringAuth?.();
+      permitted = true;
+      return json({ key: authorization, remember });
+    }
+    assert.equal(url.pathname, root);
+    assert.equal(options.headers['Zotero-API-Key'], authorization);
+    if (!permitted) return json({}, 401);
+    if (!remember) permitted = false;
+    const [submitted] = JSON.parse(options.body);
+    writes.push(submitted);
+    await changedOnWrite?.(submitted.key);
+    if (Number(options.headers['If-Unmodified-Since-Version']) !== libraryVersion) return json({}, 412);
+    const current = notes.get(submitted.key);
+    if (submitted.version !== (current?.version ?? 0)) return json({ failed: { 0: { code: 412 } } });
+    if (current) assert.deepEqual(Object.keys(submitted).sort(), ['key', 'note', 'version']);
+    else {
+      assert.match(submitted.key, /^[23456789A-NP-Z]{8}$/);
+      assert.equal(submitted.parentItem, parent.key);
+      assert.equal(submitted.itemType, 'note');
+    }
+    const saved = { key: submitted.key, library, version: ++libraryVersion,
+      data: { ...current?.data, itemType: 'note', parentItem: parent.key, note: `<div data-schema-version="9">${submitted.note}</div>` } };
+    notes.set(saved.key, saved);
+    if (lostResponse) throw new Error('Response lost after save');
+    return json({ successful: { 0: saved }, unchanged: {}, failed: {} });
+  };
+  let app;
+  let session;
+  async function start() {
+    app = await createApp({ directory: join(directory, 'library'), zoteroFetch });
+    session = (await (await fetch(app.url + '/api/session')).json()).token;
+  }
+  t.after(async () => {
+    await app?.close();
+    await rm(directory, { recursive: true, force: true, maxRetries: 3 });
+  });
+  await start();
+  async function call(path, method = 'GET', input, status = 200) {
+    const response = await fetch(app.url + '/api/' + path, { method,
+      headers: { 'X-PaperMaster-Session': session, ...(input && { 'Content-Type': 'application/json' }) },
+      body: input && JSON.stringify(input) });
+    const text = await response.text();
+    assert.equal(response.status, status, text);
+    assert.ok(!text.includes(authorization));
+    return JSON.parse(text);
+  }
+  const { paper, versionId } = await call('zotero/import', 'POST', source, 201);
+  const notePath = `papers/${paper.id}/note`;
+  const returnPath = `papers/${paper.id}/zotero-note`;
+  const selection = { source, versionId };
+  const preview = () => call(returnPath + '/preview', 'POST', selection);
+  const confirm = (draft, status = 200) => call(returnPath + '/confirm', 'POST', { ...selection, token: draft.token }, status);
+  const originalMarkdown = '# Main note\n\n' +
+    `[Evidence](/?paper=${paper.id}&pdf=${versionId}&page=1)\n\n` +
+    `[Out of range](/?paper=${paper.id}&pdf=${versionId}&page=2)\n\n` +
+    '[Pinned evidence](https://arxiv.org/pdf/2412.12345v1#page=1)\n\n' +
+    '[Different version](https://arxiv.org/pdf/2412.12345v2#page=1)\n\n' +
+    '[Unverified Zotero link](zotero://open-pdf/library/items/OTHERPDF?page=1)\n\n' +
+    '![Remote image](https://example.invalid/image.png)\n\n' +
+    '<script>bad()</script>';
+  async function edit(markdown) {
+    const { revision } = await call(notePath);
+    return call(notePath, 'PUT', { revision, markdown });
+  }
+  await edit(originalMarkdown);
+  assert.equal((await confirm({}, 400)).code, 'zotero_preview_required');
+  assert.equal((await call(returnPath + '/preview', 'POST', { ...selection,
+    source: { ...source, attachmentKey: 'BADFILE1' } }, 409)).code, 'zotero_selection_changed');
+  const first = await preview();
+  assert.equal(first.operation, 'create');
+  assert.equal(first.target.title, parent.data.title);
+  assert.deepEqual(first.pages, [1]);
+  assert.match(first.html, /<a href="zotero:\/\/open-pdf\/library\/items\/FILE0001\?page=1">Evidence<\/a>/);
+  assert.match(first.html, /FILE0001\?page=1">Pinned evidence/);
+  assert.match(first.html, /href="https:\/\/arxiv\.org\/pdf\/2412\.12345v2#page=1"/);
+  assert.doesNotMatch(first.html, /page=2|OTHERPDF|<script|<img/);
+  assert.equal(authorizations, 0);
+  assert.equal(writes.length, 0);
+  deny = true;
+  assert.equal((await confirm(first, 403)).code, 'zotero_write_denied');
+  assert.equal(writes.length, 0);
+  deny = false;
+  changedDuringAuth = () => writeFile(filename, Buffer.concat([bytes, Buffer.from('\n% changed')]));
+  const unlinked = await confirm(first);
+  assert.equal(unlinked.status, 'review');
+  assert.equal(unlinked.preview.operation, 'create');
+  assert.equal(unlinked.preview.pdfMatches, false);
+  assert.deepEqual(unlinked.preview.pages, []);
+  assert.doesNotMatch(unlinked.preview.html, /zotero:\/\//);
+  assert.equal(writes.length, 0);
+  changedDuringAuth = undefined;
+  await writeFile(filename, bytes);
+
+  lostResponse = true;
+  assert.equal((await confirm(await preview(), 503)).code, 'zotero_offline');
+  assert.equal(notes.size, 1);
+  const [key] = notes.keys();
+  await app.close();
+  app = null;
+  await start();
+  lostResponse = false;
+  const recovered = await preview();
+  assert.equal(recovered.operation, 'unchanged');
+  assert.equal((await confirm(recovered)).noteKey, key);
+  assert.equal(writes.length, 1);
+
+  await edit(originalMarkdown + '\n\nNew PaperMaster content.');
+  assert.equal((await confirm(recovered)).status, 'review');
+  const updated = await preview();
+  assert.equal(updated.operation, 'update');
+  remember = true;
+  assert.equal((await confirm(updated)).noteKey, key);
+  assert.equal(notes.size, 1);
+  assert.equal(writes.length, 2);
+  permitted = false;
+  const authorizationCount = authorizations;
+  const current = notes.get(key);
+  function remoteEdit(html) {
+    current.data.note = html;
+    current.version = ++libraryVersion;
+  }
+  const unchanged = await preview();
+  remoteEdit('<p onclick="alert(1)">Zotero edit</p><img src="https://example.invalid/a"><script>bad()</script>');
+  const conflict = await confirm(unchanged);
+  assert.equal(conflict.status, 'review');
+  assert.equal(conflict.preview.operation, 'conflict');
+  assert.equal(conflict.preview.existingHtml, '<p>Zotero edit</p>');
+  assert.match(conflict.preview.html, /New PaperMaster content/);
+  assert.match(current.data.note, /Zotero edit/);
+  assert.equal(writes.length, 2);
+
+  changedOnWrite = () => remoteEdit('<p>Concurrent edit at write time</p>');
+  const raced = await confirm(conflict.preview);
+  assert.equal(raced.status, 'review');
+  assert.match(raced.preview.existingHtml, /Concurrent edit at write time/);
+  assert.match(current.data.note, /Concurrent edit at write time/);
+  assert.equal(authorizations, authorizationCount + 1);
+  changedOnWrite = undefined;
+  assert.equal((await confirm(raced.preview)).noteKey, key);
+  assert.equal(authorizations, authorizationCount + 1);
+  // Clear the app's remembered key so the following confirmation triggers the simulated desktop dialog.
+  await app.close();
+  app = null;
+  await start();
+  remember = false;
+
+  await edit('Another PaperMaster revision');
+  const beforeMove = await preview();
+  const moved = notes.get(key);
+  changedDuringAuth = () => {
+    moved.data.parentItem = 'PAPER002';
+    moved.version = ++libraryVersion;
+  };
+  const movedReview = await confirm(beforeMove);
+  assert.equal(movedReview.status, 'review');
+  assert.equal(movedReview.preview.operation, 'moved');
+  assert.equal(movedReview.preview.target.previousParent, 'PAPER002');
+  assert.equal(notes.size, 1);
+  changedDuringAuth = undefined;
+  const replacement = await confirm(movedReview.preview);
+  assert.notEqual(replacement.noteKey, key);
+  assert.equal(notes.get(key).data.parentItem, 'PAPER002');
+
+  const beforeDelete = await preview();
+  notes.delete(replacement.noteKey);
+  libraryVersion++;
+  const deletedReview = await confirm(beforeDelete);
+  assert.equal(deletedReview.status, 'review');
+  assert.equal(deletedReview.preview.operation, 'deleted');
+  assert.equal(notes.size, 1);
+  assert.notEqual((await confirm(deletedReview.preview)).noteKey, replacement.noteKey);
+  assert.equal(notes.size, 2);
+
+  const beforeProfileChange = await preview();
+  serverId = 'OtherInstance';
+  assert.equal((await confirm(beforeProfileChange, 409)).code, 'zotero_selection_changed');
+  serverId = source.serverId;
+  parent.data.deleted = true;
+  assert.equal((await confirm(beforeProfileChange, 409)).code, 'zotero_selection_changed');
+  assert.equal(notes.size, 2);
+});
+
 function fixtureStream(url, data) {
   const piece = JSON.stringify(data);
   let events;

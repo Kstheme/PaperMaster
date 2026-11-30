@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
 const tables = ['papers', 'jobs', 'connections', 'settings', 'followups', 'repoTraces',
-  'methodTables', 'methodDrafts', 'deliveries', 'highlights', 'paperRelationships'];
+  'methodTables', 'methodDrafts', 'deliveries', 'highlights', 'paperRelationships', 'zoteroNotes'];
 
 export async function openLibrary(directory) {
   await mkdir(directory, { recursive: true, mode: 0o700 });
