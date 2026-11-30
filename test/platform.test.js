@@ -1340,6 +1340,156 @@ test('skim reveals a resumable draft before model completion and replaces it in 
   assert.equal(graphCalls, 1);
 });
 
+test('deep reading streams a mixed chapter and retries just its invalid card', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'papermaster-deep-stream-'));
+  const calls = [];
+  const streams = new Map();
+  const node = { why: 'Explain the score', input: 'Input', operation: 'Compute a score', output: 'Score' };
+  const graph = { title: 'Scoring flow', intro: 'Compare the scores.', nodes: [
+    { ...node, id: 'first', title: 'Score' }, { ...node, id: 'second', title: 'Select' },
+  ], edges: [{ from: 'first', to: 'second' }] };
+  function controlled(key, signal) {
+    return new Response(new ReadableStream({
+      start(controller) {
+        const send = event => controller.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(event) + '\n\n'));
+        streams.set(key, {
+          delta: delta => send({ type: 'response.output_text.delta', delta }),
+          finish() {
+            send({ type: 'response.completed' });
+            controller.close();
+          },
+          signal,
+        });
+        signal.addEventListener('abort', () => controller.error(signal.reason), { once: true });
+      },
+    }));
+  }
+  const remoteFetch = async (url, { signal, body }) => {
+    const prompt = JSON.parse(body).input;
+    const component = /组件：(\w+) ·/.exec(prompt)?.[1];
+    const chapter = /当前小节：([^。]+)/.exec(prompt)?.[1];
+    calls.push(component || chapter);
+    if (component === 'graphDetail') return controlled('card-' + calls.filter(key => key === component).length, signal);
+    if (component === 'graph') return fixtureStream(url, { unavailable: 'No overview graph' });
+    if (component?.startsWith('formula')) {
+      const scale = component === 'formula' ? 2 : 3;
+      return fixtureStream(url, {
+        title: 'Score multiplier ' + scale, latex: 'y=' + scale + 'x', objective: 'Vary the score',
+        prediction: 'Predict the output', explanation: 'The input is scaled.',
+        inputs: [{ id: 'x', label: 'Input', min: 0, max: 2, value: 1, step: .1 }],
+        steps: [{ id: 'y', expr: ['mul', 'x', scale] }], outputs: ['y'], bars: ['y'],
+      });
+    }
+    if (chapter === '方法与关键公式') {
+      return controlled('chapter-' + calls.filter(key => key === chapter).length, signal);
+    }
+    return fixtureStream(url, { markdown: 'A completed chapter.' });
+  };
+  const vault = { async set() {}, async get() { return 'fixture-key'; } };
+  let app = await createApp({ directory, remoteFetch, vault });
+  t.after(async () => { await app.close(); await rm(directory, { recursive: true, force: true, maxRetries: 3 }); });
+  let headers = await sessionHeaders(app);
+  async function call(path, { json, expected = 200, pdfBytes } = {}) {
+    const response = await fetch(app.url + '/api/' + path, {
+      method: json || pdfBytes ? 'POST' : 'GET',
+      headers: { ...headers, ...(json && { 'content-type': 'application/json' }),
+        ...(pdfBytes && { 'content-type': 'application/pdf' }) },
+      body: json ? JSON.stringify(json) : pdfBytes,
+    });
+    const value = await response.json();
+    assert.equal(response.status, expected, path + ' ' + JSON.stringify(value));
+    return value;
+  }
+  async function until(read, matches) {
+    for (let i = 0; i < 100; i++) {
+      const value = await read();
+      if (matches(value)) return value;
+      await delay(20);
+    }
+    assert.fail('Timed out waiting for the deep reading snapshot');
+  }
+  const paper = await call('papers?name=deep.pdf', { expected: 201,
+    pdfBytes: pdf('Deep stream', 'This article compares bounded scoring algorithms on a candidate selection task.\nThe experiment compares scores under a fixed budget and reports accuracy for each method.') });
+  const connection = await call('connections', { json: { provider: 'openai', model: 'fixture', key: 'fixture-key' }, expected: 201 });
+  const { id } = await call('jobs', { json: {
+    mode: 'deep', papers: [{ id: paper.id }], connectionId: connection.id, interactive: true,
+  }, expected: 202 });
+  const path = 'jobs/' + id;
+  const snapshot = matches => until(() => call(path), matches);
+  const nextStream = key => until(() => streams.get(key), Boolean);
+  const encode = text => JSON.stringify(text).slice(1, -1);
+  const introduction = 'My first paragraph.\n\n';
+  const opening = introduction + 'The scoring function.\n\n$$\n';
+  const first = await nextStream('chapter-1');
+  first.delta('{"markdown":"' + encode(opening + 'y=\\frac{'));
+  const early = await snapshot(job => job.draft?.markdown.includes('The scoring function.'));
+  assert.equal(early.draft.markdown, opening.split('\n\n').slice(0, 2).join('\n\n'));
+  assert.deepEqual(early.sections.map(section => section.key), ['overview']);
+  assert.equal(early.status, 'running');
+  await app.close();
+  app = await createApp({ directory, vault, remoteFetch });
+  headers = await sessionHeaders(app);
+  const interrupted = await call(path);
+  assert.equal(interrupted.status, 'interrupted');
+  assert.equal(first.signal.aborted, true);
+  assert.deepEqual(interrupted.draft, early.draft);
+  assert.equal(streams.size, 1);
+  await call(path + '/resume', { json: {}, expected: 202 });
+
+  const chapter = await nextStream('chapter-2');
+  const formula = '$$\ny=\\frac{1}{2}\n$$';
+  const table = '| Method | Score |\n| --- | ---: |\n| Baseline | 4 |';
+  const marker = '[[FIGURE:graphDetail]]';
+  const following = 'Prose after the card.';
+  chapter.delta('{"markdown":"' + encode(introduction + formula + '\n\n| Method | Score |\n| ---'));
+  const mathReady = await snapshot(job => job.draft?.markdown.includes(formula));
+  assert.equal(mathReady.draft.markdown, introduction + formula);
+  chapter.delta(encode(' | ---: |\n| Baseline |'));
+  assert.equal((await call(path)).draft.markdown, mathReady.draft.markdown);
+  const invalidFormula = '$$\n\\unknownMacro\n$$';
+  const invalidTable = '| Broken | Table |\n| --- | --- |\n| Missing cell |';
+  chapter.delta(encode([' 4 |', marker, following, invalidFormula, invalidTable, 'Last paragraph.'].join('\n\n')));
+  const inline = await snapshot(job => job.draft?.markdown.includes(following));
+  assert.equal(inline.draft.markdown, [introduction.trim(), formula, table, marker, following].join('\n\n'));
+  assert.equal(inline.interaction.components.graphDetail, undefined);
+  chapter.delta('"');
+  await snapshot(job => job.draft?.markdown.endsWith('Last paragraph.'));
+  chapter.delta(',"summary":"A mixed chapter"}');
+  chapter.finish();
+
+  const card = await nextStream('card-1');
+  card.delta('{"title":"Partial card","nodes":');
+  const pending = await snapshot(job => job.interaction.components.graphDetail?.status === 'running');
+  assert.equal(pending.draft, undefined);
+  assert.equal(pending.interaction.components.graphDetail.data, undefined);
+  const text = pending.sections.find(section => section.key === 'mechanism').markdown;
+  assert.equal(text, [inline.draft.markdown, 'Last paragraph.'].join('\n\n'));
+  card.delta('[]}');
+  card.finish();
+  const failed = await snapshot(job => job.status === 'completed');
+  assert.equal(failed.interaction.components.graphDetail.status, 'failed');
+  assert.equal(failed.interaction.components.graphDetail.data, undefined);
+  assert.equal(failed.interaction.components.graph.status, 'failed');
+  assert.equal(failed.interaction.components.formula.status, 'ready');
+  const readyCards = Object.entries(failed.interaction.components).filter(([, value]) => value.status === 'ready');
+  const beforeRetry = calls.length;
+
+  await call(path + '/component/graphDetail', { json: {}, expected: 202 });
+  const retry = await nextStream('card-2');
+  const retrying = await snapshot(job => job.interaction.components.graphDetail?.status === 'running');
+  assert.deepEqual(retrying.sections, failed.sections);
+  retry.delta(JSON.stringify(graph));
+  retry.finish();
+  const completed = await snapshot(job => job.status === 'completed');
+  assert.deepEqual(completed.sections, failed.sections);
+  assert.equal(completed.interaction.components.graphDetail.status, 'ready');
+  assert.deepEqual(calls.slice(beforeRetry), ['graphDetail']);
+  for (const [key, state] of readyCards) assert.deepEqual(completed.interaction.components[key], state);
+  const note = await call(path + '/note');
+  assert.equal(note.markdown.split(following).length, 2);
+  assert.equal(note.markdown.split('Score multiplier 2').length, 2);
+});
+
 test('deep-read generation language follows the interface unless overridden', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'papermaster-language-'));
   const prompts = [];

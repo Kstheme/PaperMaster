@@ -1,6 +1,6 @@
 // The draft is a preview of one top-level JSON string. The caller still
 // validates the full model response before accepting the result.
-export function observeJsonText(field, onText) {
+export function observeJsonText(field, onText, { notifyOnClose = false } = {}) {
   let buffer = '';
   let offset;
   let previous = '';
@@ -38,10 +38,11 @@ export function observeJsonText(field, onText) {
     // Hold a split JSON escape until it is complete, including Unicode escapes.
     const encoded = /^(?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[\da-fA-F]{4}))*/.exec(buffer.slice(offset, offset + 210_001))[0];
     const text = JSON.parse('"' + encoded + '"').slice(0, 35_000).replace(/[\uD800-\uDBFF]$/, '');
-    finished = buffer[offset + encoded.length] === '"' || text.length >= 35_000 || encoded.length >= 210_000;
-    if (text.trim() && text !== previous) {
+    const complete = buffer[offset + encoded.length] === '"';
+    finished = complete || text.length >= 35_000 || encoded.length >= 210_000;
+    if (text.trim() && (text !== previous || (notifyOnClose && complete))) {
       previous = text;
-      onText(text);
+      onText(text, { complete });
     }
   };
 }

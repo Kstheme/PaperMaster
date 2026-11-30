@@ -286,7 +286,7 @@ function Chapter({ item, figures, renderFigure, repo, onTool, initialStep, bodyR
       <ul>{item.takeaways.map((point, index) => <li key={index}><Markdown>{point}</Markdown></li>)}</ul>
     </aside>}
     <div className="chapter-body" ref={bodyRef}>
-      {readingFigureParts(before, keys).map((part, index) => part.key
+      {readingFigureParts(before, keys, !item.draftStatus || !figures).map((part, index) => part.key
         ? <React.Fragment key={part.key}>{part.key === item.repository?.key
           ? <RepositoryReading block={item.repository} repo={repo} onTool={onTool} initialStep={initialStep}/> : renderFigure(part.key)}</React.Fragment>
         : <ChapterMarkdown key={index}>{part.markdown}</ChapterMarkdown>)}

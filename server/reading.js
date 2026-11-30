@@ -11,6 +11,7 @@ import { readingRepositoryBlock } from './draw2think-reading.js';
 import { readLanguage } from './language.js';
 import { choosePrompt } from './prompt-language.js';
 import { observeJsonText } from './json-text-draft.js';
+import { observeRenderableMarkdown, renderableStreamMarkdown } from './stream-markdown.js';
 
 const legacyDeep = [
   ['overview', '问题和方法全貌', '说明研究问题、约束和核心贡献，给出完整方法的输入、步骤和输出。'],
@@ -73,7 +74,10 @@ function readingPlan(job) {
   const chapters = stepsFor(job).map(([key, title, goal]) => ({ key, title, goal }));
   const figures = keys.map(key => ({ key, title: components[key], figure: true }));
   if (job.formatVersion < 4) return [...figures, ...chapters];
-  return chapters.flatMap(chapter => [...figures.filter(figure => figureChapter(job.mode, figure.key) === chapter.key), chapter]);
+  return chapters.flatMap(chapter => {
+    const cards = figures.filter(figure => figureChapter(job.mode, figure.key) === chapter.key);
+    return job.mode === 'deep' ? [chapter, ...cards] : [...cards, chapter];
+  });
 }
 
 export function createReadingService(library, models) {
@@ -306,16 +310,30 @@ export function createReadingService(library, models) {
           job = update(job, { sections: [...job.sections, ...chapters] });
           continue;
         }
-        const onDelta = job.mode === 'skim' ? observeJsonText('markdown', markdown => {
+        const deepStream = job.mode === 'deep';
+        const saveDraft = markdown => {
           signal.throwIfAborted();
+          if (!markdown || (job.draft?.key === key && job.draft.markdown === markdown)) return;
           job = update(job, { draft: { key, title, markdown } });
-        }) : undefined;
+        };
+        const onDelta = deepStream ? observeRenderableMarkdown(saveDraft)
+          : job.mode === 'skim' ? observeJsonText('markdown', saveDraft) : undefined;
         const result = await models.generate(connection, buildPrompt(job, texts, job.integratedRepo ? null : repo, key, title, goal), {
           signal, onDelta,
           maxTokens: key === 'evidence' ? 4200 : 3400,
         });
         run.controller.signal.throwIfAborted();
         const section = parseSection(result.text, key, title);
+        if (deepStream) {
+          const finalize = markdown => renderableStreamMarkdown(markdown, { complete: true });
+          section.markdown = finalize(section.markdown);
+          if (section.summary) section.summary = finalize(section.summary) || undefined;
+          if (section.takeaways) section.takeaways = section.takeaways.map(finalize).filter(Boolean);
+          const cards = figureKeys(job).filter(name => figureChapter(job.mode, name) === key);
+          if (!readingFigureParts(section.markdown, cards, false).some(part => part.markdown)) {
+            throw new AppError('模型未返回可用内容。可重试当前小节。', 502, 'invalid_model_output');
+          }
+        }
         const block = job.repositoryStudy?.find(item => item.key === repositoryFigure[key]);
         if (block) {
           if (!readingFigureParts(section.markdown, [block.key], false).some(part => part.key)) {
@@ -438,7 +456,9 @@ function buildPrompt(job, texts, repo, key, title, goal) {
       'Write in English. Keep a technical term in its usual form when translating it would be less precise. When you include formulas, use Markdown $ or $$. Do not invent evidence, page numbers, or citations. Separate claims in the paper, experimental results, and teaching inferences. Mark anything the materials do not provide. Label teaching samples as demonstrations. Return one JSON object only, without a code fence.',
       '使用中文，保留关键英文术语。给出公式时使用 Markdown 的 $ 或 $$。不虚构证据，不造页码或引文。区分论文陈述、实验结果与教学推断。未提供的内容标明缺失。教学样本注明为演示。只输出一个 JSON 对象，不要用代码围栏。'),
     job.mode === 'skim' ? '先输出 markdown 字段，让读者尽快开始阅读。然后输出 summary 和 takeaways。'
-      : '',
+      : job.mode === 'deep' ? choosePrompt(language,
+        'Output markdown first, then summary and takeaways. Separate paragraphs and tables with blank lines. Put display math on its own lines between matching $$ delimiters. Give each table a header, alignment separator, and complete rows with matching column counts. Escape literal dollar signs.',
+        '先输出 markdown 字段，再输出 summary 和 takeaways。段落和表格的前后留空行。独立公式用各占一行的成对 $$ 包围。表格包含表头、分隔线和列数一致的完整数据行。对字面美元符号使用转义。') : '',
     key === 'questions' || key === 'feedback' ? '一次处理一个学习目标，反馈点到必要的推理步骤。'
       : choosePrompt(language,
         'Write this as a web chapter. Do not repeat the chapter title or the summary in the body. First state the specific question this chapter should make clear, then group the body under 2–4 third-level headings. Keep each paragraph to 1–3 sentences and leave a blank line between paragraphs. A short list or compact table is fine for comparisons in the same group. About 200–450 words is enough. When a formula, experimental number, or comparison needs more room, open another group and keep the details the materials support. Prefer a shorter chapter when the materials do not support more. Do not add an opening pleasantry or repeat other chapters.',
