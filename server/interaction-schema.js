@@ -1,5 +1,6 @@
 import { AppError } from './errors.js';
-import { solveDemo } from './interaction-math.js';
+import { calculateDemo, solveDemo } from './interaction-math.js';
+import { constructionGuidance, parseConstruction } from './construction.js';
 
 export const bad = message => new AppError(message, 422, 'interactive_content');
 export const text = (value, max = 500) => typeof value === 'string' ? value.trim().slice(0, max) : '';
@@ -8,7 +9,11 @@ export const required = (value, name, max) => {
   if (!result) throw bad('模型未提供' + name + '。');
   return result;
 };
+<<<<<<< HEAD
 export const markGuidance = 'marks: [{type:"point|vector|segment|rectangle",value,to,label}]. Points, vectors and segment endpoints require two coordinates, rectangles require [left,bottom,right,top]. For Cartesian dragging use drag:["xInput","yInput"]. For a paper-supported 2D coordinate transform, define the before vector with ["vec",xInput,yInput], compute the after vector from it using the paper relationship (e.g. matvec takes matrix then vector), and plot both as labeled vector marks. Bind drag only to the before vector. Choose domain to show both tips over the teaching range. To rotate a vector computed with ["polar",positiveConstantRadius,angleId], use angleInput:angleId instead of drag.';
+=======
+export const markGuidance = 'marks: [{type:"point|vector|segment|rectangle",value,to,label}]. Points, vectors and segment endpoints require two coordinates, rectangles require [left,bottom,right,top]. For Cartesian dragging use drag:["xInput","yInput"]. To rotate a vector computed with ["polar",positiveConstantRadius,angleId], use angleInput:angleId instead of drag. ' + constructionGuidance;
+>>>>>>> 6b26e6f68aa61267be5761c168e131b846d51021
 
 const idPattern = /^[a-z][a-z0-9_]{0,31}$/i;
 export const array = (value, min, max, label) => {
@@ -35,6 +40,7 @@ export function parseDemo(value, graph) {
     id: item?.id, expr: item?.expr, label: text(item?.label, 66),
   }));
   const ids = unique([...inputs, ...steps], '演算变量');
+  const construction = value.construction === undefined ? undefined : parseConstruction(value.construction, inputs, ids, bad);
   const inputIds = new Set(inputs.map(item => item.id));
   const computed = new Set(steps.map(item => item.id));
   const outputs = array(value.outputs, 1, 10, '演算结果');
@@ -57,7 +63,7 @@ export function parseDemo(value, graph) {
   const demo = { title: required(value.title, '演算标题', 120), latex: required(value.latex, '原理公式', 1000),
     objective: required(value.objective, '演算目标', 550), prediction: required(value.prediction, '预测提示', 350),
     explanation: required(value.explanation, '结论解释', 750), ...(graph?.nodes.some(node => node.id === value.module) && { module: value.module }),
-    inputs, steps, outputs, marks, bars, curve,
+    inputs, steps, outputs, marks, bars, curve, ...(construction && { construction }),
     domain: Number.isFinite(value.domain) ? Math.min(10000, Math.max(.5, Math.abs(value.domain))) : 5 };
   let initial;
   try { initial = solveDemo(demo); }
@@ -74,14 +80,14 @@ export function parseDemo(value, graph) {
       throw bad(`图形 ${mark.label || mark.value} 的变量必须是 ${dimension} 维数值向量。`);
     }
   }
-  if (!marks.length && !bars.length && !curve) throw bad('演算没有可观察的图形。');
+  if (!marks.length && !bars.length && !curve && !construction) throw bad('演算没有可观察的图形。');
   const scenarios = (Array.isArray(value.scenarios) ? value.scenarios : []).slice(0, 3).flatMap(item => {
     if (!item || !item.values || !text(item.label, 50) || !text(item.observe, 220)) return [];
     const values = Object.fromEntries(inputs.filter(input => Object.hasOwn(item.values, input.id))
       .map(input => [input.id, item.values[input.id]]));
     if (!Object.keys(values).length) return [];
-    try { solveDemo(demo, values); }
-    catch { return []; }
+    // A construction preset may intentionally illustrate a non-unique solution.
+    if (!calculateDemo(demo, values).readings) return [];
     return [{ label: text(item.label, 50), observe: text(item.observe, 220), values }];
   });
   return { ...demo, scenarios };
