@@ -67,6 +67,9 @@
 .guided-chat-disclosure { margin-top: 9px; color: var(--muted); font-size: .86rem; }
 .guided-chat-disclosure > summary { cursor: pointer; width: fit-content; }
 .guided-chat-disclosure[open] > summary { margin-bottom: 8px; }
+.guided-chat-learner .guided-chat-disclosure { overflow-wrap: anywhere; }
+.guided-chat-learner .guided-chat-disclosure dl { margin: 4px 0 8px; }
+.guided-chat-learner .guided-chat-disclosure dd { margin-inline-start: 1em; font-variant-numeric: tabular-nums; }
 .guided-chat-disclosure .guided-chat-tutor, .guided-chat-assessment { color: var(--text); }
 .guided-chat-assessment + .guided-chat-assessment { padding-top: 10px; border-top: 1px solid var(--line); }
 .guided-chat-assessment ul { margin: 3px 0 9px; padding-inline-start: 1.3em; }

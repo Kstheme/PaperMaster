@@ -7,11 +7,12 @@ import { test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { createApp } from '../server/http.js';
 import { openLibrary } from '../server/library.js';
+import { solveDemo } from '../server/interaction-math.js';
 
 import { geometryFixture } from '../test/fixtures/geometry.mjs';
 import { assertReadable } from './contrast.js';
 
-test('Windows reader switches themes in place during exploration and streamed feedback', async () => {
+test('Windows reader preserves theme, submitted demos, retries and supplements through restart', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'papermaster-theme-'));
   const launch = colorScheme => chromium.launchPersistentContext(join(directory, 'browser-profile'), {
     channel: process.env.PAPERMASTER_BROWSER_CHANNEL || 'msedge', colorScheme, reducedMotion: 'reduce',
@@ -47,11 +48,15 @@ test('Windows reader switches themes in place during exploration and streamed fe
       guidedPlan: { paper: { paperId: id, versionId, title: 'Scores', version: 'v1' }, modules: [module], missing: [] },
       guidedPosition: { moduleId: module.id, questionId: question.id }, guidedExercise: { questions: {}, attempts: [], repairStack: [] } };
     const library = await openLibrary(directory);
+    const legacyAttempt = { id: randomUUID(), targetId: question.id, questionId: question.id, depth: 0,
+      answer: quote, connectionId, status: 'running', created: '2026-11-29T12:00:00Z' };
+    const legacy = { ...guided, id: randomUUID(), guidedExercise: { ...guided.guidedExercise, attempts: [legacyAttempt] } };
     try {
       library.put('papers', { id, title: 'Scores', versionId, versions: [{ id: versionId, name: 'Scores.pdf', pages: 1 }], repos: [repo] });
       library.put('connections', { id: connectionId, provider: 'openai', credential: 'vault', label: 'Test model', model: 'fixture' });
       for (const job of [skim, reading, repoJob]) library.put('jobs', job);
       library.put('jobs', guided);
+      library.put('jobs', legacy);
       await mkdir(library.path(id, ''));
       await writeFile(library.path(id, versionId + '.pdf'), pdf);
       await writeFile(library.path(id, versionId + '.json'), JSON.stringify([quote]));
@@ -59,23 +64,28 @@ test('Windows reader switches themes in place during exploration and streamed fe
 
     let finishFeedback;
     let calls = 0;
-    app = await createApp({ directory, vault: { get: async () => 'fixture' }, remoteFetch: async () => {
+    const prompts = [];
+    const options = { directory, vault: { get: async () => 'fixture' }, remoteFetch: async (url, init) => {
       calls++;
+      prompts.push(JSON.parse(JSON.parse(init.body).input.split('\n\n').at(-1)));
+      const partial = calls === 2;
       const beginning = '{"markdown":"Checking the angles.';
       const result = JSON.stringify({ markdown: 'Checking the angles.\n\nThe conversion is correct.', assessments: [{
-        targetId: question.id, understanding: { status: 'passed', met: ['Angle conversion'], missing: [], excerpts: [quote] },
+        targetId: question.id, understanding: { status: partial ? 'partial' : 'passed', met: ['Angle conversion'], missing: partial ? ['Reason'] : [], excerpts: [quote] },
         evidence, english: null,
-      }], repair: null, example: null });
+      }], repair: partial ? { markdown: 'Explain the subtraction.', prompt: question.prompt, rubric: question.rubric, answerLanguage: 'any' } : null, example: null });
       return new Response(new ReadableStream({ start(controller) {
         const send = event => controller.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(event) + '\n\n'));
         send({ type: 'response.output_text.delta', delta: beginning + '\\n\\n' });
         finishFeedback = () => {
-          send({ type: 'response.output_text.delta', delta: result.slice(beginning.length + 4) });
+          send({ type: 'response.output_text.delta', delta: calls === 1 ? 'incomplete' : result.slice(beginning.length + 4) });
           send({ type: 'response.completed' });
           controller.close();
         };
+        if (calls > 1) finishFeedback();
       } }), { headers: { 'content-type': 'text/event-stream' } });
-    } });
+    } };
+    app = await createApp(options);
     const link = job => app.url + '/?paper=' + id + '&job=' + job.id;
     const scheme = (page, value) => page.waitForFunction(value =>
       getComputedStyle(document.documentElement).colorScheme === value, value);
@@ -202,6 +212,27 @@ test('Windows reader switches themes in place during exploration and streamed fe
     assert.equal(await answer.inputValue(), quote);
     await reopened.emulateMedia({ colorScheme: 'dark' });
     await scheme(reopened, 'dark');
+    const api = app.url + '/api/jobs/' + guided.id;
+    const { token } = await (await fetch(app.url + '/api/session')).json();
+    const headers = { 'x-papermaster-session': token, 'content-type': 'application/json' };
+    const values = { raw: 259 };
+    const valid = { questionId: question.id, targetId: question.id, step: 'inner', mode: 'expanded', scenario: null,
+      values, readings: solveDemo(graph.geometry, values) };
+    for (const invalid of [undefined, { ...valid, questionId: module.id }, { ...valid, targetId: module.id },
+      { ...valid, step: 'missing' }, { ...valid, mode: 'other' }, { ...valid, scenario: 42 },
+      { ...valid, values: {} }, { ...valid, values: { raw: 361 } }, { ...valid, values: { raw: '259' } },
+      { ...valid, values: { ...values, extra: 0 } }, { ...valid, problem: 'invented' },
+      { ...valid, readings: { ...valid.readings, inner: 140 } }]) {
+      const response = await fetch(api + '/guided-exercise', { method: 'POST', headers, body: JSON.stringify({
+        action: 'submit', answer: quote, targetId: question.id, afterAttemptId: null, demoState: invalid,
+      }) });
+      assert.equal(response.status, 422);
+      assert.equal((await response.json()).code, 'invalid_demo_state');
+    }
+    const before = await (await fetch(api, { headers })).json();
+    assert.equal(before.guidedProgress.verified, 0);
+    assert.deepEqual(before.guidedExercise.attempts, []);
+    assert.equal(calls, 0);
     const submission = reopened.waitForRequest(req => req.url().endsWith('/guided-exercise') && req.method() === 'POST');
     await reopened.getByRole('button', { name: 'Submit answer' }).click();
     const { demoState } = (await submission).postDataJSON();
@@ -215,8 +246,46 @@ test('Windows reader switches themes in place during exploration and streamed fe
     await field.fill('220');
     await button('Dialogue').click();
     finishFeedback();
-    await reopened.getByText('The conversion is correct.', { exact: true }).waitFor();
-    assert.equal(calls, 1);
+    await button('Retry feedback').click();
+    await button('Submit expanded answer').waitFor();
+    assert.deepEqual(prompts[0].demoState, demoState);
+    assert.deepEqual(prompts[1], prompts[0]);
+    await answer.fill('Subtract 220 from a full turn to obtain 140.');
+    await button('Submit expanded answer').click();
+    await button('View learning report').waitFor();
+    assert.deepEqual(prompts[2].fragments.map(item => item.demoState.values.raw), [259, 220]);
+    assert.equal(prompts[2].demoState.readings.inner, 140);
+    const port = Number(new URL(app.url).port);
+    await app.close();
+    app = await createApp({ ...options, port });
+    await reopened.goto(link(guided));
+    await button('Dialogue').click();
+    const disclosures = reopened.getByText('Demo at submission', { exact: true });
+    for (const [index, raw, inner] of [[0, 259, 101], [1, 220, 140]]) {
+      const summary = disclosures.nth(index);
+      await summary.click();
+      const details = summary.locator('..');
+      assert.ok(await details.getByText(String(raw), { exact: true }).first().isVisible());
+      assert.ok(await details.getByText(String(inner), { exact: true }).isVisible());
+    }
+    assert.equal(await disclosures.count(), 2);
+    assert.equal(calls, 3);
+
+    // Retry an interrupted pre-snapshot answer, even when a client sends current control values.
+    await reopened.goto(link(legacy));
+    await button('Dialogue').click();
+    await button('Retry feedback').waitFor();
+    assert.equal(await disclosures.count(), 0);
+    const { token: restartedToken } = await (await fetch(app.url + '/api/session')).json();
+    const retry = await fetch(app.url + '/api/jobs/' + legacy.id + '/guided-exercise', { method: 'POST',
+      headers: { ...headers, 'x-papermaster-session': restartedToken }, body: JSON.stringify({ action: 'retry',
+        targetId: question.id, afterAttemptId: legacyAttempt.id, demoState: valid }) });
+    assert.equal(retry.status, 202);
+    const [retried] = (await retry.json()).guidedExercise.attempts;
+    assert.deepEqual([retried.id, retried.created, retried.demoState], [legacyAttempt.id, legacyAttempt.created, undefined]);
+    await reopened.reload();
+    await button('View learning report').waitFor();
+    assert.equal(prompts[3].demoState, undefined);
 
     await reopened.goto(app.url + '/?paper=' + id + '&pdf=' + versionId + '&page=1');
     const original = reopened.getByRole('link', { name: /PDF/i }).filter({ visible: true });

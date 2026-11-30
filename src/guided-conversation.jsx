@@ -9,6 +9,7 @@ import './guided-conversation.css';
 
 const copy = {
   zh: {
+    savedDemo: '作答时的演示', step: '步骤', scenario: '场景', custom: '自由调参', inline: '正文', expanded: '专注工作台', values: '输入', readings: '读数',
     demo: '演示', dialogue: '对话', tutor: '阅读导师', you: '你', details: '题目详情', judgment: '查看判定详情', settings: '回答模型',
     past: count => '对话记录 · ' + count + ' 次作答', shared: '这次作答也验证了当前题', next: '下一题', done: '查看学习报告',
     shortcut: 'Enter 发送，Shift+Enter 换行', waiting: '阅读导师正在回复…', compose: '写下你对这道题的回答…',
@@ -16,6 +17,7 @@ const copy = {
     question: (index, total) => '本模块第 ' + index + ' / ' + total + ' 题', related: '同时评估的核心题',
   },
   en: {
+    savedDemo: 'Demo at submission', step: 'Step', scenario: 'Scenario', custom: 'Custom inputs', inline: 'Inline', expanded: 'Focus workspace', values: 'Inputs', readings: 'Readings',
     demo: 'Demo', dialogue: 'Dialogue', tutor: 'Reading tutor', you: 'You', details: 'Question details', judgment: 'Assessment details', settings: 'Answer model',
     past: count => 'Conversation history · ' + count + (count === 1 ? ' answer' : ' answers'), shared: 'This earlier answer also supports the current question', next: 'Next question', done: 'View learning report',
     shortcut: 'Enter to send, Shift+Enter for a new line', waiting: 'The reading tutor is replying…', compose: 'Write your answer to this question…',
@@ -63,6 +65,25 @@ function Assessment({ item, attemptTarget, questions }) {
   </div>;
 }
 
+function SavedDemo({ state, question }) {
+  const { t, language } = useLocale();
+  const labels = copy[language];
+  const demo = useMemo(() => readChapterDemo(question?.simulation, t), [question?.simulation, t]);
+  const names = new Map([...(demo?.inputs ?? []), ...(demo?.steps ?? [])].map(item => [item.id, item.label || item.id]));
+  return <details className="guided-chat-disclosure">
+    <summary>{labels.savedDemo}</summary>
+    <p>{labels.step} · {names.get(state.step) ?? state.step} · {labels[state.mode]}</p>
+    <p>{labels.scenario} · {state.scenario === null ? labels.custom : demo?.scenarios?.[state.scenario]?.label ?? state.scenario + 1}</p>
+    {['values', 'readings'].filter(key => state[key]).map(key => <div key={key}>
+      <strong>{labels[key]}</strong>
+      <dl>{Object.entries(state[key]).map(([id, value]) => <div key={id}>
+        <dt>{names.get(id) ?? id}</dt><dd>{JSON.stringify(value)}</dd>
+      </div>)}</dl>
+    </div>)}
+    {state.problem && <p>{state.problem}</p>}
+  </details>;
+}
+
 function Exchange({ attempt, questions, creditedQuestionId }) {
   const { t, language } = useLocale();
   const { result, draft, status } = attempt;
@@ -74,6 +95,7 @@ function Exchange({ attempt, questions, creditedQuestionId }) {
     <div className="guided-chat-learner">
       <span className="guided-chat-author">{copy[language].you}</span>
       <p>{attempt.answer}</p>
+      {attempt.demoState && <SavedDemo state={attempt.demoState} question={questions.get(attempt.questionId)}/>}
     </div>
     <TutorMessage>
       {creditedQuestionId && <p className="guided-chat-instruction">{copy[language].shared}</p>}
