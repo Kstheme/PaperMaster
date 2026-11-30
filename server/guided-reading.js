@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { AppError } from './errors.js';
 import { modelObject, paperIdentity, validateEvidence } from './evidence.js';
-import { observeJsonText } from './json-text-draft.js';
+import { observeRenderableMarkdown, renderableStreamMarkdown } from './stream-markdown.js';
 
 const overviewTopics = {
   problem: ['研究问题', 'Research problem'],
@@ -84,7 +84,8 @@ function overviewMarkdown(values, language, complete = false) {
 
 export function observeGuidedOverview(language, onDraft) {
   const values = {};
-  const observers = Object.keys(overviewTopics).map(key => observeJsonText(key, value => { values[key] = value; }));
+  const observers = Object.keys(overviewTopics).map(key =>
+    observeRenderableMarkdown(value => { values[key] = value; }, key, { earlyProse: true }));
   let previous;
   return delta => {
     for (const observe of observers) observe(delta);
@@ -100,7 +101,9 @@ export function parseGuidedOverview(response, material, source, language, stage)
   const topics = Object.keys(overviewTopics).map(topic => {
     const raw = value.references?.[topic];
     if (value[topic] !== null) {
-      return { topic, prose: text(value[topic], 1800), evidence: guidedReferences(raw, material, source) };
+      const prose = renderableStreamMarkdown(text(value[topic], 1800), { complete: true });
+      if (!prose) invalid();
+      return { topic, prose, evidence: guidedReferences(raw, material, source) };
     }
     if (!Array.isArray(raw) || raw.length) invalid();
     return { topic, prose: null, evidence: [] };

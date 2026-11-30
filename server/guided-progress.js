@@ -4,9 +4,14 @@ import { evidenceMarkdown, markdownText } from './evidence.js';
 
 export const questionPosition = (moduleId, questionId) => ({ moduleId, questionId });
 
+export function questionVerified(question, record) {
+  return Boolean(record?.verifiedAttemptId || (record?.understoodAttemptId &&
+    (question.answerLanguage !== 'en' || record.englishAttemptId)));
+}
+
 export function nextGuidedPosition(plan, questions) {
   for (const module of plan.modules) {
-    const next = module.questions.find(({ id }) => !questions[id]?.verifiedAttemptId && !questions[id]?.deferredAt);
+    const next = module.questions.find(question => !questionVerified(question, questions[question.id]) && !questions[question.id]?.deferredAt);
     if (next) return questionPosition(module.id, next.id);
   }
   return null;
@@ -20,9 +25,11 @@ function assessmentFor(attempts, id, questionId) {
 export function guidedProgress(plan, state) {
   const attempts = state?.attempts ?? [];
   const questions = state?.questions ?? {};
-  const statuses = Object.fromEntries(plan.modules.flatMap(module => module.questions.map(({ id }) => {
+  const statuses = Object.fromEntries(plan.modules.flatMap(module => module.questions.map(({ id, answerLanguage }) => {
     const progress = questions[id];
-    const verified = assessmentFor(attempts, progress?.verifiedAttemptId, id)?.passed === true;
+    const verified = assessmentFor(attempts, progress?.verifiedAttemptId, id)?.passed === true ||
+      (assessmentFor(attempts, progress?.understoodAttemptId, id)?.understanding.status === 'passed' &&
+        (answerLanguage !== 'en' || assessmentFor(attempts, progress?.englishAttemptId, id)?.english?.status === 'passed'));
     return [id, verified ? 'verified' : progress?.deferredAt ? 'deferred' : 'unverified'];
   })));
   const mastered = plan.modules.filter(module => module.questions.every(({ id }) => statuses[id] === 'verified'));
@@ -40,13 +47,13 @@ const reportLabels = {
     title: 'Guided reading report', completed: 'You mastered this learning scope.', early: 'Ended early. You can resume this reading.',
     verified: 'Verified core questions', deferred: 'Deferred questions', unverified: 'Unverified objectives',
     mastered: 'Mastered modules', criteria: 'Module pass criteria', rubric: 'Question rubric', excerpts: 'Evidence from your answer',
-    missing: 'Missing paper material', english: 'Academic English pending.', gaps: 'Reasoning to add', none: 'None',
+    missing: 'Missing paper material', english: 'Academic English pending.', englishEvidence: 'Academic English evidence', gaps: 'Reasoning to add', none: 'None',
   },
   zh: {
     title: '引导精读学习报告', completed: '已掌握本次学习范围。', early: '已提前结束，可继续本次学习。',
     verified: '已验证核心题', deferred: '暂缓题', unverified: '尚未验证的目标',
     mastered: '已掌握模块', criteria: '模块通过标准', rubric: '题目通过标准', excerpts: '回答证据',
-    missing: '缺失的论文材料', english: '学术英语待完成。', gaps: '仍需补充的推理', none: '无',
+    missing: '缺失的论文材料', english: '学术英语待完成。', englishEvidence: '学术英语回答证据', gaps: '仍需补充的推理', none: '无',
   },
 };
 
@@ -70,25 +77,31 @@ export function createGuidedReport(job, progress) {
     id: status, title: labels[status], passages: plan.modules.flatMap(module => module.questions.flatMap(question => {
       if (statuses[question.id] !== status) return [];
       const record = state?.questions[question.id];
-      const assessment = assessmentFor(state?.attempts ?? [],
-        status === 'verified' ? record.verifiedAttemptId : record?.latestAssessmentAttemptId, question.id);
-      const evidence = assessment?.evidence ?? module.evidence;
+      const lookup = id => assessmentFor(state?.attempts ?? [], id, question.id);
+      const latest = lookup(record?.latestAssessmentAttemptId ?? record?.verifiedAttemptId);
+      const contentAssessment = lookup(record?.understoodAttemptId) ?? latest;
+      const understanding = contentAssessment?.understanding;
+      const languageAssessment = lookup(record?.englishAttemptId) ?? latest;
+      const english = languageAssessment?.english;
+      const sources = [...(contentAssessment?.evidence ?? module.evidence), ...(english ? languageAssessment.evidence : [])];
+      const evidence = [...new Map(sources.map(source => [JSON.stringify(source), source])).values()];
       const markdown = [
         '#### ' + inline(module.title),
         inline(module.objective),
         question.prompt[language],
         '**' + labels.criteria + '** · ' + inline(module.passCriteria),
         '**' + labels.rubric + '** · ' + inline(question.rubric),
-        ...(assessment?.understanding.excerpts.length ? [
-          '**' + labels.excerpts + '**\n\n' + assessment.understanding.excerpts.map(quote => '> ' + inline(quote)).join('\n>\n'),
+        ...(understanding?.excerpts.length ? [
+          '**' + labels.excerpts + '**\n\n' + understanding.excerpts.map(quote => '> ' + inline(quote)).join('\n>\n'),
         ] : []),
-        ...(assessment?.understanding.missing.length ? [
-          '**' + labels.gaps + '**\n\n' + assessment.understanding.missing.map(gap => '- ' + inline(gap)).join('\n'),
+        ...(understanding?.missing.length ? [
+          '**' + labels.gaps + '**\n\n' + understanding.missing.map(gap => '- ' + inline(gap)).join('\n'),
         ] : []),
-        ...(assessment?.english?.status === 'pending' ? [labels.english] : []),
+        ...(english?.status === 'pending' ? [labels.english] : []),
+        ...(english?.status === 'passed' ? ['**' + labels.englishEvidence + '**\n\n> ' + inline(english.excerpt)] : []),
         evidence.map(item => '- ' + evidenceMarkdown(item) + ' · “' + inline(item.quote) + '”').join('\n'),
       ].join('\n\n');
-      return [{ id: question.id, markdown }];
+      return [{ id: question.id, markdown, understoodAttemptId: record?.understoodAttemptId, englishAttemptId: record?.englishAttemptId }];
     })),
   }));
   const mastered = plan.modules.filter(({ id }) => masteredModuleIds.includes(id));

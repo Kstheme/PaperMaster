@@ -241,6 +241,14 @@ export function paperRelationships(library, models, signal) {
     result.connectionId ??= initial?.connectionId;
     const pairs = checked(entries);
     const options = new Map();
+    for (const entry of entries) {
+      const fromCenter = snapshotId(entry.center) === snapshotId(center);
+      for (const peer of entry.compared ?? []) {
+        if (!fromCenter && snapshotId(peer) !== snapshotId(center)) continue;
+        const target = selected.get(fromCenter ? peer.paperId : entry.center.paperId);
+        if (target) options.set(target.paperId, target);
+      }
+    }
     const currentEdges = entries.flatMap(entry => entry.edges).flatMap(edge => {
       if (snapshotId(edge.center) === snapshotId(center)) return [edge];
       if (snapshotId(edge.candidate) === snapshotId(center)) return [{ ...edge, center: edge.candidate, candidate: edge.center }];
@@ -279,9 +287,11 @@ export function paperRelationships(library, models, signal) {
     const candidates = [...selected.values()].filter(paper => paper.paperId !== paperId);
     const hasCoverage = candidates.length > 0 && candidates.every(candidate => pairs.has(pairId(center, candidate)));
     const initialized = entries.some(entry => (entry.center.paperId === paperId && entry.generated) ||
+      entry.compared?.some(paper => paper.paperId === paperId) ||
       entry.edges.some(edge => edge.center.paperId === paperId || edge.candidate.paperId === paperId));
     if (result.status === 'idle') {
-      if (own || ownUpdate?.state === 'ready' || hasCoverage) result.status = 'ready';
+      if (updates.size) result.status = 'pending';
+      else if (own || ownUpdate?.state === 'ready' || hasCoverage) result.status = 'ready';
       else if (initialized) {
         result.status = 'pending';
         updates.set(updateId(center), { paper: center, status: 'pending' });

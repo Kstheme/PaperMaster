@@ -59,7 +59,7 @@ function renderableBlock(lines) {
 
 // Accept complete blocks from a growing Markdown field. Pass complete when
 // the JSON string closes (or when validating a final, non-streamed response).
-export function renderableStreamMarkdown(value, { complete = false } = {}) {
+export function renderableStreamMarkdown(value, { complete = false, earlyProse = false } = {}) {
   let source = value.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
   const wrapper = /^\s*(`{3,}|~{3,})[ \t]*(?:markdown|md)[ \t]*\n/i.exec(source);
   if (wrapper) {
@@ -67,7 +67,7 @@ export function renderableStreamMarkdown(value, { complete = false } = {}) {
     source = source.replace(new RegExp('^ {0,3}' + wrapper[1] + '[ \\t]*$', 'm'), '');
   }
   const lines = source.split('\n');
-  if (!complete) lines.pop(); // The next delta can still change this line.
+  const tail = complete ? '' : lines.pop(); // The next delta can still change this line.
   const output = [];
   let block = [];
   function flush() {
@@ -92,7 +92,7 @@ export function renderableStreamMarkdown(value, { complete = false } = {}) {
         i = end;
         continue;
       }
-      if (!complete || code) break;
+      if (!complete || code) return output.join('\n\n');
       // A malformed display must not swallow a later paragraph at EOF.
       const blank = lines.findIndex((next, j) => j > i && !next.trim());
       if (blank < 0) break;
@@ -107,15 +107,21 @@ export function renderableStreamMarkdown(value, { complete = false } = {}) {
     }
   }
   if (complete) flush();
+  else if (earlyProse) {
+    const pending = [...block, tail].join('\n');
+    // Plain prose can be shown mid-sentence. Keep a potentially structured
+    // paragraph behind the same block boundary as other reading streams.
+    if (pending.trim() && !/[|$`~\\]/.test(pending)) output.push(pending);
+  }
   return output.join('\n\n');
 }
 
-export function observeRenderableMarkdown(onMarkdown, field = 'markdown') {
+export function observeRenderableMarkdown(onMarkdown, field = 'markdown', { earlyProse = false } = {}) {
   let boundary = -1;
   return observeJsonText(field, (text, options) => {
     const nextBoundary = Math.max(text.lastIndexOf('\n'), text.lastIndexOf('\r'));
-    if (!options.complete && boundary === nextBoundary) return;
+    if (!earlyProse && !options.complete && boundary === nextBoundary) return;
     boundary = nextBoundary;
-    onMarkdown(renderableStreamMarkdown(text, options));
+    onMarkdown(renderableStreamMarkdown(text, { ...options, earlyProse }));
   }, { notifyOnClose: true });
 }

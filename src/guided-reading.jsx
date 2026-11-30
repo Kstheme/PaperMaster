@@ -41,7 +41,8 @@ export function GuidedReading({ job, library, onError, onNote }) {
   const previous = attempts.at(-1);
   const originalHistory = repair ? attempts.filter(item => item.targetId === question?.id) : [];
   const earlierRepairs = state?.repairStack.slice(0, -1) ?? [];
-  const independent = !repair && previous?.depth > 0 && previous.questionId === question?.id;
+  const independent = !repair && latest && (progress[question.id]?.independentAfterAttemptId === latest.id ||
+    (previous?.depth > 0 && previous.questionId === question?.id));
   const running = latest?.status === 'running';
   const canRepair = latest?.result?.repair && !attempts.some(item => item.targetId === latest.result.repair.id);
   const canAddPrerequisite = repair?.id === previous?.targetId && state?.repairStack.length === 2 && Boolean(previous?.result?.example);
@@ -134,6 +135,8 @@ export function GuidedReading({ job, library, onError, onNote }) {
       {question ? <>
         <p className="muted">{module.title}</p>
         <GuidedQuestion question={question} evidence={module.evidence}/>
+        {question.answerLanguage === 'en' && totals.statuses[question.id] === 'verified' &&
+          <p role="status">{t('guided.understanding.passed')} · {t('guided.english.passed')}</p>}
         {progress[question.id]?.understoodAttemptId && question.answerLanguage === 'en' &&
           !progress[question.id]?.englishAttemptId && <p role="status">{t('guided.englishPending')}</p>}
         {repair && <div className="feedback">
@@ -312,7 +315,7 @@ function ExerciseActions({ job, library, latest, busy, running, repair, canRepai
   const submitLabel = partial && !independent ? 'guided.supplement' : 'guided.submit';
   return <form onSubmit={event => {
     event.preventDefault();
-    if (!busy && connectionId && answer.trim()) command('submit', { connectionId, effort, answer });
+    if (!busy && connectionId && answer.trim()) command('submit', { connectionId, effort, answer, supplement: partial && !independent });
   }}>
     {!repairPassed && !example && <>
       <label>{t('guided.answer')}<textarea rows="4" value={answer} onChange={event => setAnswer(event.target.value)} maxLength={6000}/></label>

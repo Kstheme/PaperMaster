@@ -1868,7 +1868,7 @@ test('skim reveals a resumable draft before model completion and replaces it in 
   assert.equal(graph.status, 'ready');
   assert.deepEqual(initial.draft, { key: 'skim', title: '论文全貌', markdown: 'First paragraph with a split escape: ' });
   assert.equal(initial.status, 'running');
-  delta(first, '4e2d\\n\\nA second paragraph.');
+  delta(first, '4e2d\\n\\nA second paragraph.\\n\\n$$\\nx');
   const progress = await snapshot(job => job.draft?.markdown.endsWith('A second paragraph.'));
   assert.equal(progress.draft.markdown, 'First paragraph with a split escape: 中\n\nA second paragraph.');
   headers = await sessionHeaders(app);
@@ -1904,7 +1904,7 @@ test('skim reveals a resumable draft before model completion and replaces it in 
 
   await resume();
   const fourth = await nextStream(3);
-  delta(fourth, '{"markdown":"Final chapter.\\n\\nOne copy.","summary":"Final summary"}');
+  delta(fourth, '{"markdown":"Final chapter costs $50.\\n\\nOne copy.\\n\\n| Incomplete | Table |","summary":"Final summary"}');
   await snapshot(job => job.draft?.markdown.endsWith('One copy.'));
   fourth.send({ type: 'response.completed' });
   fourth.end();
@@ -1914,7 +1914,7 @@ test('skim reveals a resumable draft before model completion and replaces it in 
   assert.equal(result.completedSteps, 2);
   assert.deepEqual(result.interaction.components.graph, graph);
   assert.deepEqual(result.sections.map(({ key, markdown }) => ({ key, markdown })),
-    [{ key: 'skim', markdown: 'Final chapter.\n\nOne copy.' }]);
+    [{ key: 'skim', markdown: 'Final chapter costs $50.\n\nOne copy.' }]);
   assert.equal(streams.length, 4);
   assert.equal(graphCalls, 1);
 });
@@ -1937,8 +1937,14 @@ test('related papers are generated manually from completed deep reads and retain
   const codex = {
     async generate({ model, prompt }) {
       assert.equal(model, 'relationships-model');
+      if (!prompt.startsWith('Task: PaperMaster related') && !prompt.startsWith('Task: PaperMaster relationship')) {
+        return { text: JSON.stringify({ markdown: 'Methods and evidence for the paper.' }) };
+      }
       modelCalls += 1;
       const input = JSON.parse(prompt.split('\n\n').at(-1));
+      if (prompt.includes('candidate screening')) {
+        return { text: JSON.stringify({ candidateIds: phase === 'retry' ? [] : null }) };
+      }
       if (input.proposals) {
         if (phase === 'bad-review') return { text: '{"decisions":[]}' };
         const decisions = input.proposals.map(proposal => {
@@ -2083,6 +2089,39 @@ test('related papers are generated manually from completed deep reads and retain
   headers = await sessionHeaders(app);
   assert.deepEqual((await request(path)).snapshot, graph);
   assert.deepEqual((await request('papers/' + keyword.id + '/relationships')).snapshot, empty);
+  const keywordPath = 'papers/' + keyword.id + '/relationships';
+  const beforeNewVersion = modelCalls;
+  const job = await request('jobs', { method: 'POST', status: 202, json: { mode: 'deep',
+    papers: [{ id: mechanismLatest.id, versionId: mechanismLatest.versionId }], connectionId: connection.id } });
+  async function waitFor(path, check) {
+    for (let i = 0; i < 100; i++) {
+      const value = await request(path);
+      if (check(value)) return value;
+      await delay(20);
+    }
+    assert.fail('Timed out waiting for ' + path);
+  }
+  await waitFor('jobs/' + job.id, value => value.status === 'completed');
+  const stale = await request(keywordPath);
+  assert.equal(stale.autoUpdate, false);
+  assert.equal(stale.status, 'pending');
+  assert.deepEqual(stale.snapshot.edges, []);
+  assert.equal(stale.updates.length, 1);
+  assert.equal(stale.updates[0].paper.versionId, mechanismLatest.versionId);
+  assert.equal(stale.neighbors.find(item => item.paper.paperId === mechanism.id).paper.versionId, mechanismLatest.versionId);
+  assert.equal(modelCalls, beforeNewVersion);
+  const historical = await request(keywordPath + '?peer=' + mechanism.id + ':' + mechanism.versionId);
+  assert.equal(historical.status, 'ready');
+  assert.deepEqual(historical.updates, []);
+  const update = () => request('papers/' + mechanism.id + '/relationships/update', { method: 'POST', status: 202,
+    json: { connectionId: connection.id, versionId: mechanismLatest.versionId, against: stale.center } });
+  await update();
+  await waitFor(keywordPath, value => value.updates.some(item => item.status === 'failed'));
+  phase = 'retry';
+  await update();
+  const checked = await waitFor(keywordPath, value => value.status === 'ready');
+  assert.deepEqual(checked.snapshot.edges, []);
+  assert.deepEqual(checked.updates, []);
 });
 
 test('deep reading streams a mixed chapter and retries just its invalid card', async t => {
@@ -2245,9 +2284,9 @@ test('guided reading streams a pinned overview and preserves exercises, progress
   const alternate = 'The replacement version discusses a different selection process';
   const ref = { kind: 'paper', page: 1, quote };
   const overviewData = {
-    problem: 'Which candidate should the scoring algorithm select?',
+    problem: 'Which candidate should the scoring algorithm select for $50?\n\n| Score | Rank |\n|---|---|\n| 8 | 1 |',
     gap: null,
-    idea: 'Use bounded scores to rank candidates.',
+    idea: 'Use bounded scores to rank candidates.\n\n$$\n\\invalidGuidedFormula\n$$',
     workflow: 'Score candidates, rank them, and select one.',
     mainEvidence: null,
     references: { problem: [ref], gap: [], idea: [ref], workflow: [ref], mainEvidence: [] },
@@ -2274,6 +2313,7 @@ test('guided reading streams a pinned overview and preserves exercises, progress
   let overviewCalls = 0;
   let planCalls = 0;
   let finishOverview;
+  let streamTable;
   let feedbackFor;
   let additionFor;
   let paper;
@@ -2304,8 +2344,10 @@ test('guided reading streams a pinned overview and preserves exercises, progress
         start(controller) {
           const send = event => controller.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(event) + '\n\n'));
           send({ type: 'response.output_text.delta', delta: initial });
+          const cutoff = text.indexOf('8 | 1');
+          streamTable = () => send({ type: 'response.output_text.delta', delta: text.slice(initial.length, cutoff) });
           finishOverview = () => {
-            send({ type: 'response.output_text.delta', delta: text.slice(initial.length) });
+            send({ type: 'response.output_text.delta', delta: text.slice(cutoff) });
             send({ type: 'response.completed' });
             controller.close();
           };
@@ -2379,6 +2421,9 @@ test('guided reading streams a pinned overview and preserves exercises, progress
   assert.deepEqual(draft.sections, []);
   assert.equal(draft.guidedPlan, undefined);
   assert.equal(draft.completedSteps, 0);
+  streamTable();
+  const tableDraft = await snapshot(job => job.draft?.markdown.includes('$50'));
+  assert.doesNotMatch(tableDraft.draft.markdown, /\|/);
   finishOverview();
   const invalidPlan = await snapshot(job => job.status === 'failed');
   assert.equal(invalidPlan.errorCode, 'invalid_model_output');
@@ -2386,6 +2431,8 @@ test('guided reading streams a pinned overview and preserves exercises, progress
   assert.equal(invalidPlan.draft, undefined);
   assert.equal(invalidPlan.guidedPlan, undefined);
   assert.match(invalidPlan.sections[0].markdown, /论文材料缺失/);
+  assert.match(invalidPlan.sections[0].markdown, /\| 8 \| 1 \|/);
+  assert.doesNotMatch(invalidPlan.sections[0].markdown, /invalidGuidedFormula/);
   assert.deepEqual(invalidPlan.sections[0].evidence, [{
     kind: 'paper', paperId: paper.id, versionId: paper.versionId, title: paper.title,
     version: paper.versions[0].name, page: 1, quote,
@@ -2514,7 +2561,28 @@ test('guided reading streams a pinned overview and preserves exercises, progress
   assert.equal(latest(partial).result.assessments[0].evidence[0].versionId, paper.versionId);
   assert.match(latest(partial).result.markdown, /\$\$/);
   assert.equal(state(partial).questions[firstId].verifiedAttemptId, undefined);
-  const repairing = await action(partial, 'repair');
+  const supplement = 'The largest score ranks first.';
+  fixture(({ targetId, answer }) => {
+    assert.equal(answer, partialAnswer + '\n\n' + supplement);
+    const expanded = assessment(targetId, partialAnswer, { status: 'partial' });
+    expanded.understanding.excerpts.push(supplement);
+    return result([expanded], repair);
+  });
+  await action(partial, 'submit', { answer: supplement, supplement: true });
+  const supplemented = await evaluated();
+  assert.equal(latest(supplemented).supplementsAttemptId, latest(partial).id);
+  assert.deepEqual(latest(supplemented).result.assessments[0].understanding.excerpts, [partialAnswer, supplement]);
+  const thirdFragment = 'I am unsure how ties are handled.';
+  fixture(({ targetId }) => result([assessment(targetId, repair.markdown, { status: 'partial' })], repair));
+  await action(supplemented, 'submit', { answer: thirdFragment, supplement: true });
+  const unsupported = await invalidFeedback();
+  fixture(({ targetId, answer }) => {
+    assert.equal(answer, [partialAnswer, supplement, thirdFragment].join('\n\n'));
+    return result([assessment(targetId, supplement, { status: 'partial' })], repair);
+  });
+  await action(unsupported, 'retry');
+  const retriedSupplement = await evaluated();
+  const repairing = await action(retriedSupplement, 'repair');
   const repairId = onTarget(repairing);
   fixture(({ targets, targetId, answer }) => {
     assert.deepEqual(targets.map(item => item.id), [repairId]);
@@ -2526,13 +2594,15 @@ test('guided reading streams a pinned overview and preserves exercises, progress
   await action(badRepair, 'retry');
   const repaired = await evaluated();
   assert.equal(latest(repaired).result.assessments[0].passed, true);
-  assert.deepEqual(state(repaired).questions, state(partial).questions);
+  assert.deepEqual(state(repaired).questions, state(retriedSupplement).questions);
   const returned = await action(repaired, 'return');
   assert.equal(position(returned), firstId);
   assert.deepEqual(state(returned).repairStack, []);
 
   const chinese = '按有界分数从高到低排序。排名第一的候选项被选中。';
+  await action(returned, 'submit', { answer: chinese, supplement: true }, 409);
   fixture(({ targetId, answer, targets }) => {
+    assert.equal(answer, chinese);
     assert.ok(targets.some(item => item.id === englishId));
     return result([
       assessment(targetId, answer.split('。')[0]),
@@ -2569,7 +2639,7 @@ test('guided reading streams a pinned overview and preserves exercises, progress
   assert.equal(pendingEnglish.guidedProgress.statuses[englishId], 'unverified');
   assert.equal(pendingEnglish.guidedProgress.statuses[deferredId], 'deferred');
   fixture(({ targetId, answer }) => result([
-    assessment(targetId, answer, { english: { status: 'passed', feedback: 'Clear terminology and logic.', excerpt: answer } }),
+    assessment(targetId, null, { status: 'unverified', english: { status: 'passed', feedback: 'Clear terminology and logic.', excerpt: answer } }),
   ]));
   await submit(pendingEnglish, chinese);
   const badEnglish = await invalidFeedback();
@@ -2578,6 +2648,8 @@ test('guided reading streams a pinned overview and preserves exercises, progress
   const englishDone = await evaluated();
   assert.equal(state(englishDone).questions[englishId].englishAttemptId, latest(englishDone).id);
   assert.equal(state(englishDone).questions[englishId].understoodAttemptId, evidenceAttempt);
+  assert.equal(englishDone.guidedProgress.statuses[englishId], 'verified');
+  assert.equal(englishDone.guidedProgress.verified, 3);
   const last = await action(englishDone, 'continue');
   assert.equal(position(last), lastId);
 
@@ -2618,6 +2690,11 @@ test('guided reading streams a pinned overview and preserves exercises, progress
     [[firstId, coveredId, englishId], [deferredId], [lastId]]);
   assert.match(earlyReport.markdown, /排名第一的候选项被选中/);
   assert.match(earlyReport.markdown, new RegExp(quote));
+  const englishPassage = earlyReport.groups[0].passages.find(item => item.id === englishId);
+  assert.equal(englishPassage.understoodAttemptId, evidenceAttempt);
+  assert.equal(englishPassage.englishAttemptId, latest(englishDone).id);
+  assert.ok(englishPassage.markdown.includes(chinese));
+  assert.ok(englishPassage.markdown.includes(latest(englishDone).answer));
   const downloaded = await fetch(app.url + '/api/' + reportPath + '?format=markdown', { headers });
   assert.equal(downloaded.status, 200);
   assert.match(downloaded.headers.get('content-type'), /^text\/markdown/);

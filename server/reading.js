@@ -10,7 +10,6 @@ import { generateRepositoryChapters, repositoryChapters, repositoryContext, repo
 import { readingRepositoryBlock } from './draw2think-reading.js';
 import { readLanguage } from './language.js';
 import { choosePrompt } from './prompt-language.js';
-import { observeJsonText } from './json-text-draft.js';
 import { observeRenderableMarkdown, renderableStreamMarkdown } from './stream-markdown.js';
 import { guidedMaterial, guidedPrompt, guidedStages, observeGuidedOverview, parseGuidedOverview, parseGuidedPlan } from './guided-reading.js';
 import { createGuidedExercise } from './guided-exercise.js';
@@ -352,21 +351,20 @@ export function createReadingService(library, models, onDeepReadCompleted) {
           job = update(job, { sections: [...job.sections, ...chapters] });
           continue;
         }
-        const deepStream = job.mode === 'deep';
+        const streamed = job.mode === 'deep' || job.mode === 'skim';
         const saveDraft = markdown => {
           signal.throwIfAborted();
           if (!markdown || (job.draft?.key === key && job.draft.markdown === markdown)) return;
           job = update(job, { draft: { key, title, markdown } });
         };
-        const onDelta = deepStream ? observeRenderableMarkdown(saveDraft)
-          : job.mode === 'skim' ? observeJsonText('markdown', saveDraft) : undefined;
+        const onDelta = streamed ? observeRenderableMarkdown(saveDraft, 'markdown', { earlyProse: job.mode === 'skim' }) : undefined;
         const result = await models.generate(connection, buildPrompt(job, texts, job.integratedRepo ? null : repo, key, title, goal), {
           signal, onDelta,
           maxTokens: key === 'evidence' ? 4200 : 3400,
         });
         run.controller.signal.throwIfAborted();
         const section = parseSection(result.text, key, title);
-        if (deepStream) {
+        if (streamed) {
           const finalize = markdown => renderableStreamMarkdown(markdown, { complete: true });
           section.markdown = finalize(section.markdown);
           if (section.summary) section.summary = finalize(section.summary) || undefined;
