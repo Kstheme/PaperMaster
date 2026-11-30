@@ -69,6 +69,7 @@
 .lab-visual, .lab-inputs { min-width: 0; }
 .lab-visual { padding: 10px; border: 1px solid var(--line); background: var(--inset); border-radius: 8px; }
 .geometry { margin: 0; }
+.construction-board { position: relative; overflow: hidden; width: min(100%, 360px); margin: auto; aspect-ratio: 1; touch-action: none; }
 .geometry svg { display: block; width: min(100%, 360px); margin: auto; }
 .geometry figcaption, .plot-legend { text-align: center; color: var(--muted); font-size: 12px; }
 .geometry-handle { cursor: grab; touch-action: none; }
@@ -86,7 +87,9 @@
 .lab-bars { padding: 0; margin: 8px 0 0; list-style: none; display: grid; gap: 7px; }
 .lab-bars li { display: grid; grid-template-columns: minmax(70px,.9fr) minmax(44px,1.1fr) auto; align-items: center; gap: 7px; font-size: 12px; }
 .lab-bars i { display: block; height: 6px; min-width: 0; border-radius: 1px; }
-.lab-curve { width: 100%; display: block; padding-top: 10px; }
+.lab-curve { margin: 0; }
+.lab-curve .MafsView { --mafs-bg: var(--inset); --mafs-fg: var(--text); --mafs-line-color: var(--diagram-grid); cursor: crosshair; }
+.lab-curve figcaption { color: var(--text); font-size: 13px; font-variant-numeric: tabular-nums; }
 .lab-note { margin-top: 12px; }
 .component-state { padding: 13px 17px; border: 1px dashed var(--line-strong); border-radius: 8px; background: var(--surface); }
 .component-state p { margin: 3px 0 7px; }
@@ -265,6 +268,7 @@
 .reading-card-save { border-top: 1px solid var(--line); padding-top: var(--space-3); }
 .lab-stage { padding: var(--space-4); background: var(--background); border-radius: var(--radius-panel); align-items: center; }
 .lab-inputs { align-content: start; }
+.lab-input[data-related=true] { box-shadow: inset 3px 0 var(--signal); }
 .lab-input input[type=range] { padding: 0; cursor: pointer; accent-color: var(--accent); }
 .lab-results [data-selected=true] dt, .lab-bars [data-selected=true] output { color: var(--signal); font-weight: 700; text-decoration: underline; text-underline-offset: .22em; }
 .lab-substitutions > div[data-selected=true] { background: var(--signal-tint); }

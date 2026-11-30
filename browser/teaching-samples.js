@@ -45,6 +45,13 @@ test('Geometry, vector transforms and Softmax through the Windows library and re
     });
     const versionId = crypto.randomUUID();
     seed({ id: crypto.randomUUID(), title: 'Softmax', versionId, versions: [{ id: versionId, name: 'Scores.pdf', pages: 1 }], repos: [] }, 'deep', { key: 'mechanism', title: 'Softmax', markdown: '[[PAPERMASTER_DEMO]]', simulation: softmaxFixture });
+    const scalarWalkthrough = { ...graph, geometry: { ...softmaxFixture, marks: [] },
+      nodes: [{ id: 'scores', title: 'Inspect scores', quantities: ['A'] },
+        { id: 'weights', title: 'Compare weights', quantities: ['wA', 'wB'] }] };
+    seed({ ...paper, id: crypto.randomUUID(), title: 'Scalar walkthrough' }, 'repo', {
+      key: 'repoData', title: 'Weights', markdown: '[[FIGURE:repoData]]',
+      repository: { key: 'repoData', title: 'Weights', graph: scalarWalkthrough, evidence: [], searched: [] },
+    });
   } finally { library.close(); }
 
   const server = spawn(process.execPath, ['bin/papermaster.js', '--data-dir', directory, '--port', '0', '--no-open'], {
@@ -169,9 +176,14 @@ test('Geometry, vector transforms and Softmax through the Windows library and re
         async function checkMap(x, y, k) {
           const expected = [[x, y], [x + k * y, -y]];
           assert.deepEqual(await plot.locator('output').allTextContents(), expected.map(v => '[' + v.join(', ') + ']'));
-          const curveMarker = page.locator('.lab-curve circle');
-          const markerX = Number(await curveMarker.getAttribute('cx'));
-          assert.ok(Math.abs(markerX - (12 + 256 * (k + 3) / 6)) < 0.01);
+          const curveMarker = page.locator('.lab-curve .MafsView circle');
+          const markerError = await curveMarker.evaluate((marker, [k, horizontal]) => {
+            const line = marker.closest('svg').querySelector('polyline');
+            const expected = new DOMPoint(k, horizontal).matrixTransform(line.getScreenCTM());
+            const bounds = marker.getBoundingClientRect();
+            return Math.hypot(expected.x - bounds.x - bounds.width / 2, expected.y - bounds.y - bounds.height / 2);
+          }, [k, x + k * y]);
+          assert.ok(markerError < 1, 'Curve marker matches the shear parameter and horizontal output');
           const ends = await plot.locator('line[aria-label]').evaluateAll(lines =>
             lines.map(el => [el.x2.baseVal.value, -el.y2.baseVal.value]));
           ends.forEach((point, i) => point.forEach((v, axis) =>
@@ -227,6 +239,18 @@ test('Geometry, vector transforms and Softmax through the Windows library and re
         t.diagnostic([locale, theme, browser.version(), '259/101 → 220/140; before/after vectors; parameter curve; 3 normalized weights'].join(' | '));
       }
     }
+    await openReading('Scalar walkthrough', /Repository deep read/);
+    const firstScore = page.getByRole('slider').first();
+    await firstScore.press('End');
+    const chart = page.locator('.lab-bars');
+    const originalChart = await chart.elementHandle();
+    await button(/Compare weights/).click();
+    assert.equal(await firstScore.inputValue(), '4');
+    assert.ok(await originalChart.evaluate(el => el.isConnected));
+    const emphasized = await chart.locator('li').evaluateAll(rows => rows
+      .filter(row => getComputedStyle(row.querySelector('output')).textDecorationLine.includes('underline'))
+      .map(row => row.firstElementChild.textContent));
+    assert.deepEqual(emphasized, ['wA', 'wB']);
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();

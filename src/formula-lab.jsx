@@ -3,20 +3,23 @@ import { Button } from '@animate-ui/react/primitives/buttons/button';
 import { QuantityBars, formatReading } from './quantity-bars.jsx';
 import React, { useId, useMemo, useRef, useState } from 'react';
 import { Archive, RotateCcw } from 'lucide-react';
-import { initialDemoValues, solveDemo, substituteDemoExpression } from '../server/interaction-math.js';
+import { calculateDemo, initialDemoValues, substituteDemoExpression } from '../server/interaction-math.js';
 import { DemoFocus } from './demo-focus.jsx';
+import { TransitionPanel } from './transition-panel.jsx';
 import { api } from './api.js';
 import { Markdown } from './markdown.jsx';
 import { ReadingCard } from './reading-card.jsx';
 import { useLocale } from './locale.jsx';
 
 const VectorDiagram = React.lazy(() => import('./vector-diagram.jsx'));
+const ParameterCurve = React.lazy(() => import('./parameter-curve.jsx'));
 
 const palette = Array.from({ length: 6 }, (_, i) => 'var(--chart-' + (i + 1) + ')');
 
-function calculate(demo, values) {
-  try { return { readings: solveDemo(demo, values) }; }
-  catch (error) { return { problem: error.message }; }
+const ConstructionBoard = React.lazy(() => import('./construction-board.jsx'));
+
+export function Construction(props) {
+  return <React.Suspense fallback={null}><ConstructionBoard {...props}/></React.Suspense>;
 }
 
 // Guided readers can own this hook above their demo/dialogue switch and read the
@@ -26,7 +29,7 @@ export function useFormulaSession(demo) {
   const [values, onValuesChange] = useState(() => initialDemoValues(demo));
   const [step, onStepChange] = useState(demo.steps[0].id);
   const [scenario, onScenarioChange] = useState(null);
-  const calculation = useMemo(() => calculate(demo, values), [demo, values]);
+  const calculation = useMemo(() => calculateDemo(demo, values), [demo, values]);
   return { expanded, onExpandedChange, values, onValuesChange, step, onStepChange, scenario, onScenarioChange, ...calculation };
 }
 
@@ -42,7 +45,7 @@ export function FormulaWorkbenchView({ demo, session, ...props }) {
 }
 
 export function FormulaLab({ demo, jobId, component, onNote, evidence, implementation, onAsk, values: controlledValues, onValuesChange,
-  expanded, step, onStepChange, scenario, onScenarioChange, readings, problem: calculationProblem }) {
+  expanded, step, onStepChange, scenario, onScenarioChange, readings, problem: calculationProblem, quantities = [] }) {
   const { t } = useLocale();
   const [localValues, setLocalValues] = useState(() => initialDemoValues(demo));
   const values = controlledValues ?? localValues;
@@ -53,13 +56,14 @@ export function FormulaLab({ demo, jobId, component, onNote, evidence, implement
   const [localStep, setLocalStep] = useState(demo.steps[0].id);
   const [localScenario, setLocalScenario] = useState(null);
   const selected = step ?? localStep;
+  const activeValues = [...quantities, selected];
   const selectedScenario = onScenarioChange ? scenario : localScenario;
   const setScenario = onScenarioChange ?? setLocalScenario;
   const [observe, setObserve] = useState(false);
   const [observation, setObservation] = useState('');
   const [save, setSave] = useState({});
   const { readings: result, problem } = readings || calculationProblem
-    ? { readings, problem: calculationProblem } : calculate(demo, values);
+    ? { readings, problem: calculationProblem } : calculateDemo(demo, values);
 
   const scenarios = demo.scenarios || [];
   function setInput(id, value) {
@@ -91,13 +95,18 @@ export function FormulaLab({ demo, jobId, component, onNote, evidence, implement
       </div>
       <div className="lab-stage">
         <div className="lab-visual">
-          {demo.marks.length > 0 && <Geometry demo={demo} result={result} activeValues={[selected]} onDrag={delta => {
+          {demo.construction && <Construction demo={demo} result={result} problem={problem} onDrag={delta => {
             setScenario(null); setValues({ ...values, ...delta });
           }}/>}
-          {result && <MiniCharts demo={demo} values={values} result={result} selected={selected}/>}
+          {demo.marks.length > 0 && <Geometry demo={demo} result={result} activeValues={activeValues} onDrag={delta => {
+            setScenario(null); setValues({ ...values, ...delta });
+          }}/>}
+          {result && <DemoBars demo={demo} result={result} activeValues={activeValues}/>}
+          {demo.curve && <React.Suspense fallback={null}><ParameterCurve demo={demo} values={values} result={result}
+            activeValues={activeValues} onSelect={setInput}/></React.Suspense>}
         </div>
         <div className="lab-inputs">
-          {demo.inputs.map(input => <div className="lab-input" key={input.id}>
+          {demo.inputs.map(input => <div className="lab-input" key={input.id} data-related={quantities.includes(input.id)}>
             <NumericInput input={input} value={values[input.id]} onChange={value => setInput(input.id, value)}/>
             <input aria-label={t('adjustInput', { label: input.label })} type="range" min={input.min} max={input.max} step={input.step}
               value={values[input.id] ?? input.value} onChange={event => setInput(input.id, event.target.valueAsNumber)}/>
@@ -107,18 +116,20 @@ export function FormulaLab({ demo, jobId, component, onNote, evidence, implement
     </>}
     resultLabel={t('computedResult')}
     result={<>
-      {problem && <p role="status" className="error">{problem}</p>}
-      {result && <dl className="lab-results">{demo.outputs.map(id => <div key={id} data-selected={selected === id}>
+      {problem && !demo.construction && <p role="status" className="error">{problem}</p>}
+      {result && <dl className="lab-results">{demo.outputs.filter(id => Object.hasOwn(result, id)).map(id => <div key={id} data-selected={activeValues.includes(id)}>
         <dt>{demo.steps.find(item => item.id === id)?.label || id}</dt><dd><output>{formatReading(result[id])}</output></dd>
       </div>)}</dl>}
       <details open={expanded || undefined}><DisclosureTrigger>{t('formulaSymbols')}</DisclosureTrigger>
         <Markdown>{'$$\n' + demo.latex.replace(/^\$+|\$+$/g, '') + '\n$$'}</Markdown>
         <dl className="lab-results">{demo.inputs.map(item => <div key={item.id}><dt>{item.label}</dt><dd>{item.id}</dd></div>)}</dl>
       </details>
-      {result && <dl className="lab-substitutions">{demo.steps.map(step => <div key={step.id} data-selected={selected === step.id}>
+      {result && <dl className="lab-substitutions">{demo.steps.filter(step => Object.hasOwn(result, step.id)).map(step => <div key={step.id} data-selected={activeValues.includes(step.id)}>
         <dt><Button type="button" aria-pressed={selected === step.id} onClick={() => (onStepChange ?? setLocalStep)(step.id)}>
           {step.label || step.id}</Button></dt>
-        <dd>{step.id} = {substituteDemoExpression(step.expr, result, formatReading)} = <output>{formatReading(result[step.id])}</output></dd>
+        <TransitionPanel as="dd" step={selected === step.id ? step.id : null}>
+          {step.id} = {substituteDemoExpression(step.expr, result, formatReading)} = <output>{formatReading(result[step.id])}</output>
+        </TransitionPanel>
       </div>)}</dl>}
       {demo.explanation && <details><DisclosureTrigger>{t('outputChange')}</DisclosureTrigger><Markdown>{demo.explanation}</Markdown></details>}
     </>}
@@ -126,13 +137,13 @@ export function FormulaLab({ demo, jobId, component, onNote, evidence, implement
     evidence={expanded && implementation ? <>{implementation}{evidence}</> : evidence || (jobId ? <p className="muted">{t('noDemoEvidence')}</p> : null)}
     save={jobId && <>
       <div className="actions lab-note">
-        <Button type="button" disabled={!result || save.busy} onClick={() => { setObserve(value => !value); setSave({}); }}><Archive size={15}/>{t('recordTrial')}</Button>
+        <Button type="button" disabled={!result || Boolean(problem) || save.busy} onClick={() => { setObserve(value => !value); setSave({}); }}><Archive size={15}/>{t('recordTrial')}</Button>
         {onAsk && <Button type="button" onClick={onAsk}>{t('askFigure')}</Button>}
         {save.message && <p role="status">{save.message}</p>}
       </div>
       {observe && <form className="settings-form" onSubmit={submit}>
         <label>{t('yourObservation')}<textarea rows="2" maxLength={2500} value={observation} onChange={event => setObservation(event.target.value)}/></label>
-        <div><Button className="primary" disabled={!result || save.busy}>{t('saveToMainNote')}</Button></div>
+        <div><Button className="primary" disabled={!result || Boolean(problem) || save.busy}>{t('saveToMainNote')}</Button></div>
         {save.error && <p className="error" role="alert">{save.error}</p>}
       </form>}
     </>}/>;
@@ -248,7 +259,7 @@ function GeometryMarks({ demo, result, onDrag, activeValues }) {
   </figure>;
 }
 
-function MiniCharts({ demo, values, result, selected }) {
+function DemoBars({ demo, result, activeValues }) {
   const { t } = useLocale();
   const bars = demo.bars.flatMap(id => {
     const value = result[id];
@@ -256,30 +267,5 @@ function MiniCharts({ demo, values, result, selected }) {
     return Array.isArray(value) ? value.map((item, index) => ({ id, name: name + ' ' + (index + 1), value: item }))
       : [{ id, name, value }];
   }).filter(item => Number.isFinite(item.value));
-  const input = demo.inputs.find(item => item.id === demo.curve?.input);
-  const curve = useMemo(() => {
-    if (!input) return null;
-    const sweep = Array.from({ length: 65 }, (_, index) => {
-      try { return solveDemo(demo, { ...values, [input.id]: input.min + (input.max - input.min) * index / 64 })[demo.curve.output]; }
-      catch { return null; }
-    });
-    const valid = sweep.filter(Number.isFinite);
-    if (!valid.length) return null;
-    const min = Math.min(...valid);
-    const span = Math.max(Math.max(...valid) - min, .001);
-    const ordinate = value => 108 - (value - min) / span * 90;
-    const path = sweep.map((value, i) => Number.isFinite(value)
-      ? (Number.isFinite(sweep[i - 1]) ? 'L' : 'M') + (12 + i * 4) + ' ' + ordinate(value) : '').join(' ');
-    return { path, ordinate };
-  }, [demo, input, values]);
-  const marker = curve && { x: 12 + 256 * (values[input.id] - input.min) / (input.max - input.min),
-    y: curve.ordinate(result[demo.curve.output]) };
-  return <>
-    <QuantityBars rows={bars} selected={selected} label={t('computedResult')}/>
-    {curve && <svg className="lab-curve" viewBox="0 0 280 120" role="img" aria-label={t('outputCurve', { label: input.label })}>
-      <path d="M12 12 V108 H268" stroke="var(--line-strong)" fill="none"/>
-      <path d={curve.path} stroke="var(--chart-1)" strokeWidth={selected === demo.curve.output ? 3 : 2} fill="none"/>
-      {Number.isFinite(marker?.y) && <circle cx={marker.x} cy={marker.y} r="4" fill="var(--chart-2)"/>}
-    </svg>}
-  </>;
+  return <QuantityBars rows={bars} activeValues={activeValues} label={t('computedResult')}/>;
 }

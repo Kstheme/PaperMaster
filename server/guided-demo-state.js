@@ -1,6 +1,6 @@
 import { readChapterDemo } from './chapter-demo.js';
 import { AppError } from './errors.js';
-import { solveDemo } from './interaction-math.js';
+import { calculateDemo } from './interaction-math.js';
 
 function invalid() {
   throw new AppError('作答时的演示状态与当前题目不符。', 422, 'invalid_demo_state');
@@ -41,13 +41,11 @@ function verifyState(question, targetId, demo, state) {
         (scenario !== null && value !== (demo.scenarios[scenario].values[input.id] ?? input.value))) invalid();
   }
   const snapshot = { questionId: question.id, targetId, step, scenario, mode, values: { ...values } };
-  let readings;
-  try { readings = solveDemo(demo, values); }
-  catch (error) {
-    if (state.problem !== error.message || state.readings !== undefined) invalid();
-    return { ...snapshot, problem: error.message };
-  }
-  if (state.problem !== undefined || !record(state.readings) || Object.keys(state.readings).length !== Object.keys(readings).length ||
-      !Object.entries(readings).every(([id, expected]) => sameReading(state.readings[id], expected))) invalid();
-  return { ...snapshot, readings };
+  const { readings, problem } = calculateDemo(demo, values);
+  if (state.problem !== problem) invalid();
+  if (readings) {
+    if (!record(state.readings) || Object.keys(state.readings).length !== Object.keys(readings).length ||
+        !Object.entries(readings).every(([id, expected]) => Object.hasOwn(state.readings, id) && sameReading(state.readings[id], expected))) invalid();
+  } else if (state.readings !== undefined) invalid();
+  return { ...snapshot, ...(readings && { readings }), ...(problem && { problem }) };
 }

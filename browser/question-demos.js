@@ -14,7 +14,7 @@ const anchor = 'Continue reading here after the calculation.';
 const question = 'How does doubling the input affect the output?';
 const second = 'What changes when a constant offset is added?';
 const preparation = 'the input and doubled output';
-const intro = 'A sensor applies two transformations.';
+const intro = 'The sensor reading feeds separate gain and offset calculations.';
 const missingCode = 'The fixed paper gives the gain but does not identify its implementation.';
 const marker = n => '[[FIGURE:formulaoverview' + n + ']]';
 const chapter = {
@@ -25,7 +25,7 @@ const chapter = {
     { question, preparation, page: 1, quote },
     { question: second, preparation: 'the shifted output', page: 1, quote: offset },
     { question: 'Where is the implementation?', preparation: 'the implementation mapping', page: 2, quote: 'Absent line' },
-    { kind: 'graph', question: 'Which transformation comes first?', preparation: 'the calibration steps', page: 1, quote: intro },
+    { kind: 'graph', question: 'Which calculations use the sensor reading?', preparation: 'the calibration branches', page: 1, quote: intro },
     { kind: 'table', question: 'Which sensor has higher gain?', preparation: 'the gain comparison', page: 1,
       quote: 'Reported sensor gains', tableNumber: 1 },
     { question: 'What is the inverse gain?', preparation: 'the inverse calibration', page: 1, quote: 'An absent passage' },
@@ -35,7 +35,8 @@ const chapter = {
 const demo = {
   title: 'Sensor gain', latex: 'y=2x', objective: 'Change the input and compare outputs.', prediction: 'Predict the gain.',
   explanation: 'Each unit adds two to the output.', inputs: [{ id: 'x', label: 'Input', min: 0, max: 5, step: 1, value: 2 }],
-  steps: [{ id: 'y', label: 'Output', expr: ['mul', 2, 'x'] }], outputs: ['y'], bars: ['y'],
+  steps: [{ id: 'raw', label: 'Reading', expr: 'x' }, { id: 'y', label: 'Output', expr: ['mul', 2, 'raw'] }],
+  outputs: ['y'], bars: ['y'],
 };
 
 test('import, stream a chapter, and operate a late source-backed demo in the deep reader', async t => {
@@ -54,6 +55,7 @@ test('import, stream a chapter, and operate a late source-backed demo in the dee
     let output;
     if (name === 'formulaoverview1') {
       assert.ok(prompt.includes(question) && prompt.includes(quote));
+      assert.ok(JSON.parse(prompt.split('\n\n').at(-1)).chapter.includes(marker(1)));
       await finishDemo.promise;
       output = { ...demo, missingMaterial: missingCode };
     } else if (name === 'formulaoverview7') {
@@ -62,9 +64,9 @@ test('import, stream a chapter, and operate a late source-backed demo in the dee
       output = { ...demo, title: 'Sensor offset', latex: 'y=x+1',
         steps: [{ id: 'y', expr: invalid ? ['div', 'x', 0] : ['add', 'x', 1] }] };
     } else if (name === 'graphoverview4') {
-      const nodes = ['Gain', 'Offset'].map((title, stage) => ({ id: title, title, stage, why: title, input: 'Input',
+      const nodes = ['Sensor', 'Gain', 'Offset'].map((title, index) => ({ id: title, title, stage: index ? 1 : 0, why: title, input: 'Input',
         operation: title, output: 'Transformed value' }));
-      output = { title: 'Calibration sequence', intro, nodes, edges: [{ from: 'Gain', to: 'Offset' }] };
+      output = { title: 'Calibration sequence', intro, nodes, edges: [{ from: 'Sensor', to: 'Gain' }, { from: 'Sensor', to: 'Offset' }] };
     } else if (name === 'tableoverview5') {
       const { layout } = JSON.parse(prompt.split('\n\n').at(-1));
       output = { title: 'Reported sensor gains', claim: 'Sensor B has higher gain.', limitation: 'Reported conditions only.',
@@ -133,6 +135,9 @@ test('import, stream a chapter, and operate a late source-backed demo in the dee
   assert.equal(await primary.locator('.lab-results output').innerText(), '4');
   await input.press('ArrowRight');
   assert.equal(await primary.locator('.lab-results output').innerText(), '6');
+  const outputStep = primary.locator('.lab-substitutions').getByRole('button', { name: 'Output' });
+  await outputStep.press('Enter');
+  assert.equal(await outputStep.getAttribute('aria-pressed'), 'true');
   await primary.getByRole('button', { name: 'Original evidence' }).click();
   const evidence = page.getByRole('dialog');
   await evidence.getByText(quote, { exact: true }).waitFor();
@@ -179,6 +184,20 @@ test('import, stream a chapter, and operate a late source-backed demo in the dee
     await slot.locator('summary').first().click();
     await slot.getByText(title, { exact: true }).first().waitFor();
   }
+  const graph = page.locator('[data-reading-figure="graphoverview4"]');
+  const branch = graph.locator('.react-flow').getByRole('button', { name: 'Offset', exact: true });
+  await branch.click();
+  await graph.getByRole('button', { name: 'Original evidence' }).click();
+  await evidence.getByText(intro, { exact: true }).waitFor();
+  await evidence.getByRole('button', { name: 'Close' }).click();
+  const summary = graph.locator('summary').first();
+  await summary.click();
+  await summary.click();
+  assert.equal(await branch.getAttribute('aria-pressed'), 'true');
+  assert.equal(await graph.getByRole('combobox').inputValue(), 'Offset');
+  assert.equal(await graph.locator('.module-description summary').innerText(), 'Offset');
+  assert.equal(await outputStep.getAttribute('aria-pressed'), 'true');
+  assert.equal(await input.inputValue(), '3');
   await page.getByRole('tab', { name: 'Method and key formulas' }).click();
   await page.getByText('The remaining discussion needs only prose.', { exact: true }).waitFor();
   assert.equal(await page.locator('[data-reading-figure]').count(), 0);
