@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { AppError, requiredText } from './errors.js';
 import { loadPaper } from './import.js';
-import { generateInteraction } from './interaction.js';
+import { generateInteraction, formulaPrompt } from './interaction.js';
+import { parseDemo } from './interaction-schema.js';
 import { components, figureChapter, figureKeys } from './reading-figures.js';
 import { sourcesIn } from './interaction-source.js';
 import { readingFigureParts } from './reading-markdown.js';
@@ -507,10 +508,10 @@ function buildPrompt(job, texts, repo, key, title, goal) {
       : choosePrompt(language,
         '{"summary":"one or two sentences stating the chapter conclusion","takeaways":["key judgment","key judgment"],"markdown":"English Markdown body"}. The summary is about 1–2 sentences, and takeaways keep only 2–3 items.',
         '{"summary":"一句话说清本章结论","takeaways":["关键判断一","关键判断二"],"markdown":"中文 Markdown 正文"}。summary 约 1–2 句，takeaways 只保留 2–3 条。');
-  const demo = key === 'mechanism' && !job.interaction
+  const demo = (key === 'mechanism' && !job.interaction) || key === 'skim'
     ? choosePrompt(language,
-      ' Add one example only for a key mechanism that needs a hands-on check: you may add a sample array (2–5 steps, each with title, input, operation, and output). Use one simple set of values across the steps. A formula walkthrough may substitute numbers step by step, check intermediate quantities and the output, and say what change to watch. If the mechanism really uses softmax and changing the scores explains the formula, you may set "simulation":"softmax". After the relevant formula or step is clear, insert [[PAPERMASTER_DEMO]] once on its own line, with blank lines around it, then continue explaining the observed behavior. Omit the example fields and the marker when they do not apply.',
-      ' 仅对需要动手验证的关键机制加入一个示例：可添加 sample 数组（2–5 步，每步含 title、input、operation、output）。用同一份简单数据贯穿各步；公式演算可逐步代入数值，核对中间量与输出，最后指出应观察的变化。机制确实使用 softmax 且调分数能解释公式时可用 "simulation":"softmax"。在相关公式或步骤讲清之后单独一行插入一次 [[PAPERMASTER_DEMO]]，前后留空行，其后继续解释观察到的行为。不适用时省略示例字段和标记。')
+      ' Add one example only for a key mechanism that needs a hands-on check: you may add a sample array (2–5 steps, each with title, input, operation, and output). Use one simple set of values across the steps. A formula walkthrough may substitute numbers step by step, check intermediate quantities and the output, and say what change to watch. For an interactive formula, supply a simulation object using the formula schema below. After the relevant formula or step is clear, insert [[PAPERMASTER_DEMO]] once on its own line, with blank lines around it, then continue explaining the observed behavior. Omit the example fields and the marker when they do not apply.',
+      ' 仅对需要动手验证的关键机制加入一个示例：可添加 sample 数组（2–5 步，每步含 title、input、operation、output）。用同一份简单数据贯穿各步；公式演算可逐步代入数值，核对中间量与输出，最后指出应观察的变化。需要可调公式时，按下方公式结构提供 simulation 对象。在相关公式或步骤讲清之后单独一行插入一次 [[PAPERMASTER_DEMO]]，前后留空行，其后继续解释观察到的行为。不适用时省略示例字段和标记。')
     : '';
   const material = texts.map(({paper, version, pages}) => ({
     title: paper.title, version: version.arxivVersion || version.name,
@@ -548,6 +549,7 @@ function buildPrompt(job, texts, repo, key, title, goal) {
     implementation.length ? choosePrompt(language,
       'The chapter must tell the paper and the repository as one line. When explaining a formula, say which quantities correspond to variables, state, or operations in the code. Along the given sample, explain the entry point, the data passed between modules, construction or validation conditions, and how the output is used. When discussing innovation, limits, or transfer, cite the relevant engineering evidence and the conditions required to reuse an engineering practice. State what the paper supports and what the code supports. Use only the repository information provided below. Do not add a detached repository appendix.',
       '章节正文必须把论文和仓库讲成一条线。解释公式时逐项说清哪些量对应代码中的变量、状态或操作。沿给定样本说明入口、模块之间传递的数据、构造或校验条件，以及输出如何被使用。讨论创新、局限及迁移时引用相关工程证据，说明工程做法的迁移前提。明确论文与代码各自支持什么，只使用下方已提供的仓库信息。不要另起一个脱节的仓库附录。') : '',
+    demo ? 'simulation — ' + formulaPrompt : '',
     figures.length ? choosePrompt(language,
       'First explain in words what question each figure answers. Place its marker on its own line immediately after the matching paragraph, with blank lines around it. Use each marker once. After the figure, write one sentence about what the reader should observe.',
       '先用文字解释每张图要解决的问题，在紧接对应段落处把 marker 单独放一行，前后留空行。每个 marker 出现一次。图后写一句用户应观察的现象。') : '',
@@ -581,8 +583,8 @@ function parseSection(text, key, title) {
   const takeaways = Array.isArray(value.takeaways) ? value.takeaways.filter(x => validText(x, 300)).slice(0, 3) : [];
   if (takeaways.length) section.takeaways = takeaways.map(x => x.trim());
   if (key === 'feedback') section.passed = value.passed;
-  if (key === 'mechanism') {
-    if (value.simulation === 'softmax') section.simulation = 'softmax';
+  if (key === 'mechanism' || key === 'skim') {
+    if (value.simulation && typeof value.simulation === 'object') section.simulation = parseDemo(value.simulation);
     if (Array.isArray(value.sample) && value.sample.length >= 2 && value.sample.length <= 6 &&
         value.sample.every(x => x && ['title', 'input', 'operation', 'output'].every(k => validText(x[k], 2000)))) {
       section.sample = value.sample.map(({title, input, operation, output}) => ({title, input, operation, output}));

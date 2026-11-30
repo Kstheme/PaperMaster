@@ -23,6 +23,7 @@ const scalar = fn => binary((a, b) => {
 const operations = {
   add: scalar((a, b) => a + b), sub: scalar((a, b) => a - b), mul: scalar((a, b) => a * b),
   div: scalar((a, b) => a / b), pow: scalar(Math.pow), min: scalar(Math.min), max: scalar(Math.max),
+  exp: unary(a => finite(a) ? Math.exp(a) : NaN),
   sqrt: unary(a => finite(a) ? Math.sqrt(a) : NaN), abs: unary(a => finite(a) ? Math.abs(a) : NaN),
   vec: binary((a, b) => [a, b]), dot: binary(dot), norm: unary(length),
   plus: binary((a, b) => pairwise(a, b, (x, y) => x + y)),
@@ -58,6 +59,9 @@ function evaluate(expression, variables, budget, depth = 0) {
   const args = (known ? expression.slice(1) : expression).map(item => evaluate(item, variables, budget, depth + 1));
   if (!known) {
     if (typeof expression[0] === 'string' && !variables.has(expression[0])) throw new Error('未知变量或运算。');
+    if (!args.every(finite) && !args.every(row => Array.isArray(row) && row.every(finite))) {
+      throw new Error('字面量必须是数值向量或矩阵。');
+    }
     return args;
   }
   const [arity, call] = operations[expression[0]];
@@ -65,6 +69,10 @@ function evaluate(expression, variables, budget, depth = 0) {
   const result = call(...args);
   if (!finite(result) && !vector(result)) throw new Error('此输入超出公式定义域。');
   return result;
+}
+
+export function initialDemoValues(demo) {
+  return Object.fromEntries(demo.inputs.map(item => [item.id, item.value]));
 }
 
 export function solveDemo(demo, input = {}) {
@@ -82,3 +90,15 @@ export function solveDemo(demo, input = {}) {
 }
 
 export const demoOperations = Object.keys(operations).join('、');
+
+const infix = { add: '+', sub: '−', mul: '×', div: '÷', pow: '^' };
+
+// Render the same expression tree used by solveDemo, substituting its current operands.
+export function substituteDemoExpression(expr, result, format = String) {
+  if (!Array.isArray(expr)) return format(typeof expr === 'string' ? result[expr] : expr);
+  const [op, ...args] = expr;
+  const show = item => substituteDemoExpression(item, result, format);
+  if (typeof op !== 'string' || !Object.hasOwn(operations, op)) return '[' + expr.map(show).join(', ') + ']';
+  if (Object.hasOwn(infix, op)) return '(' + args.map(show).join(' ' + infix[op] + ' ') + ')';
+  return op + '(' + args.map(show).join(', ') + ')';
+}

@@ -12,6 +12,7 @@ import { AppError } from '../server/errors.js';
 import { locateHighlight } from '../server/highlight-anchor.js';
 import { openLibrary } from '../server/library.js';
 import { arxivLink, githubLink } from '../server/import.js';
+import { legacySoftmaxDemo } from '../src/legacy-softmax.js';
 import { groupMethodRecords } from '../src/method-groups.js';
 
 // Build a minimal text PDF (or a page containing only a graphic) without committing fixtures.
@@ -872,7 +873,7 @@ test('local library, four API protocols, reading, retries, exercise recovery and
     return fixtureStream(url, {
       summary: '核心结论', takeaways: ['核对关键对照', '明确适用边界'],
       ...(prompt.includes('当前小节：方法与关键公式')
-        ? { markdown: '###关键运算\n\n上文\n\n[[PAPERMASTER_DEMO]]\n\n下文', sample, simulation: 'softmax' }
+        ? { markdown: '###关键运算\n\n上文\n\n[[PAPERMASTER_DEMO]]\n\n下文', sample, simulation: legacySoftmaxDemo(key => key) }
         : { markdown: '阅读结果' }),
     });
   };
@@ -937,7 +938,7 @@ test('local library, four API protocols, reading, retries, exercise recovery and
   const failure = await wait(deep.id);
   assert.equal(failure.errorCode, 'model_limit');
   assert.equal(failure.sections.length, 3);
-  assert.equal(failure.sections[1].simulation, 'softmax');
+  assert.deepEqual(failure.sections[1].simulation.outputs, ['wA', 'wB', 'wC']);
   await post('jobs/' + deep.id + '/resume', { connectionId: links.claude.id }, 202);
   const finished = await wait(deep.id);
   assert.equal(finished.status, 'completed');
@@ -1906,7 +1907,14 @@ test('skim reveals a resumable draft before model completion and replaces it in 
   const fourth = await nextStream(3);
   const opening = 'Final chapter costs $50.\n\n实验成本为 ';
   const finalMarkdown = opening + '$50。\n\n用 $\\badReadingCommand{x}$ 评分，分数越大排名越高。\n\nOne copy.';
-  const modelJson = JSON.stringify({ markdown: finalMarkdown + '\n\n| Incomplete | Table |', summary: 'Final summary' });
+  const simulation = {
+    title: 'Distance', latex: 'r=\\sqrt{x^2+y^2}', objective: 'Measure a displacement',
+    prediction: 'What changes as x grows?', explanation: 'Length is the norm of the displacement.',
+    inputs: [{ id: 'x', label: 'Horizontal', min: -5, max: 5, value: 3, step: 1 }],
+    steps: [{ id: 'p', expr: ['vec', 'x', 4] }, { id: 'r', expr: ['norm', 'p'] }],
+    outputs: ['r'], curve: { input: 'x', output: 'r' },
+  };
+  const modelJson = JSON.stringify({ markdown: finalMarkdown + '\n\n| Incomplete | Table |', summary: 'Final summary', simulation });
   const amountStart = modelJson.indexOf('$50。');
   delta(fourth, modelJson.slice(0, amountStart));
   await snapshot(job => job.draft?.markdown === opening);
@@ -1922,6 +1930,8 @@ test('skim reveals a resumable draft before model completion and replaces it in 
   assert.deepEqual(result.interaction.components.graph, graph);
   assert.deepEqual(result.sections.map(({ key, markdown }) => ({ key, markdown })),
     [{ key: 'skim', markdown: validated }]);
+  assert.deepEqual(result.sections[0].simulation.curve, simulation.curve);
+  assert.deepEqual(result.sections[0].simulation.steps.map(step => step.expr), simulation.steps.map(step => step.expr));
   assert.equal(streams.length, 4);
   assert.equal(graphCalls, 1);
 });
