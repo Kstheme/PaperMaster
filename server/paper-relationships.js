@@ -14,7 +14,7 @@ const pairId = (left, right) => [snapshotId(left), snapshotId(right)].sort().joi
 const settingsId = 'relationshipAutoUpdate';
 
 function eligible(job) {
-  return job.mode === 'deep' && job.status === 'completed' && job.references.length === 1;
+  return job.mode === 'deep' && job.references.length === 1 && (job.status === 'completed' || Boolean(job.completedAt));
 }
 
 function deepReads(library) {

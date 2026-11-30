@@ -1936,11 +1936,14 @@ test('deep reading streams a mixed chapter and retries just its invalid card', a
   assert.equal(failed.interaction.components.formula.status, 'ready');
   const readyCards = Object.entries(failed.interaction.components).filter(([, value]) => value.status === 'ready');
   const beforeRetry = calls.length;
+  const relationshipsPath = 'papers/' + paper.id + '/relationships';
+  assert.equal((await call(relationshipsPath)).center?.versionId, paper.versionId);
 
   await call(path + '/component/graphDetail', { json: {}, expected: 202 });
   const retry = await nextStream('card-2');
   const retrying = await snapshot(job => job.interaction.components.graphDetail?.status === 'running');
   assert.deepEqual(retrying.sections, failed.sections);
+  assert.equal((await call(relationshipsPath)).center?.versionId, paper.versionId);
   retry.delta(JSON.stringify(graph));
   retry.finish();
   const completed = await snapshot(job => job.status === 'completed');
