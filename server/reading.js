@@ -421,7 +421,8 @@ export function createReadingService(library, models, onDeepReadCompleted) {
     }
     const result = await models.generate(connection, prompt(plan), { signal, maxTokens: 6500 });
     signal.throwIfAborted();
-    const guidedPlan = parseGuidedPlan(result.text, material, source);
+    const guidedPlan = { ...parseGuidedPlan(result.text, material, source), model: result.model,
+      connectionId: job.connectionId, effort: result.effort, effectiveEffort: result.effectiveEffort };
     const guidedPosition = nextGuidedPosition(guidedPlan, {});
     update(job, { status: 'completed', guidedPlan, guidedPosition });
   }

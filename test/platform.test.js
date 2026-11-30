@@ -2398,6 +2398,8 @@ test('guided reading streams a pinned overview and preserves exercises, progress
   assert.equal(completed.completedSteps, 2);
   assert.deepEqual(completed.sections, invalidPlan.sections);
   assert.equal(completed.guidedPlan.paper.versionId, paper.versionId);
+  assert.equal(completed.guidedPlan.model, 'fixture-openai');
+  assert.equal(completed.guidedPlan.connectionId, connection.id);
   assert.deepEqual(completed.guidedPlan.missing, route.missing);
   const [first, ...rest] = completed.guidedPlan.modules;
   assert.deepEqual(completed.guidedPosition, { moduleId: first.id, questionId: first.questions[0].id });
@@ -2541,6 +2543,7 @@ test('guided reading streams a pinned overview and preserves exercises, progress
   await submit(returned, chinese);
   const covered = await evaluated();
   const evidenceAttempt = latest(covered).id;
+  assert.equal(latest(covered).model, 'fixture-openai');
   assert.equal(state(covered).questions[firstId].verifiedAttemptId, evidenceAttempt);
   assert.equal(state(covered).questions[coveredId].verifiedAttemptId, evidenceAttempt);
   assert.equal(latest(covered).result.assessments[1].understanding.excerpts[0], '排名第一的候选项被选中');
@@ -2647,6 +2650,8 @@ test('guided reading streams a pinned overview and preserves exercises, progress
   };
   const addedPrerequisite = await revise({ operation: 'add', reason: 'prerequisite', detail: 'Clarify the input before selecting a result.' });
   const prerequisiteModule = addedPrerequisite.guidedPlan.modules.at(-1);
+  assert.equal(prerequisiteModule.model, 'fixture-openai');
+  assert.equal(prerequisiteModule.connectionId, connection.id);
   assert.equal(position(addedPrerequisite), prerequisiteModule.questions[0].id);
   assert.deepEqual(state(addedPrerequisite).repairStack, []);
   assert.deepEqual(addedPrerequisite.guidedProgress.masteredModuleIds, [first.id, rest[0].id]);

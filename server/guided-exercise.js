@@ -183,7 +183,8 @@ export function createGuidedExercise({ library, models, get, update }) {
           questions[assessment.targetId] = progress;
         }
       }
-      replaceAttempt(jobNow, state, { ...saved, status: 'completed', draft: undefined, result }, { questions });
+      replaceAttempt(jobNow, state, { ...saved, status: 'completed', draft: undefined, result,
+        model: response.model, effort: response.effort, effectiveEffort: response.effectiveEffort }, { questions });
     } catch (error) {
       if (signal.aborted) return;
       const { jobNow, state, saved } = current();
@@ -316,8 +317,10 @@ export function createGuidedExercise({ library, models, get, update }) {
       const source = guidedMaterial(material);
       const prompt = guidedAdditionPrompt({ source, language: job.generationLanguage, plan, reason, detail, prerequisite });
       const response = await models.generate(connection, prompt, { signal, maxTokens: 4500 });
-      added = parseGuidedAddition(response.text, material, source, plan);
-      if (!added) throw new AppError('论文未提供可核对的新学习目标。', 422, 'guided_route_unsupported');
+      const module = parseGuidedAddition(response.text, material, source, plan);
+      if (!module) throw new AppError('论文未提供可核对的新学习目标。', 422, 'guided_route_unsupported');
+      added = { ...module, model: response.model, connectionId: connection.id, effort: response.effort,
+        effectiveEffort: response.effectiveEffort };
     } else {
       throw new AppError('请选择添加或移除一个模块。');
     }
