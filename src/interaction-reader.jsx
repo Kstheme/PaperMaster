@@ -1,7 +1,8 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { BookOpen, Pause, Play, RotateCcw } from 'lucide-react';
 import { api } from './api.js';
-import { FormulaLab } from './formula-lab.jsx';
+import { numberedExcerpt, repoSourceUrl } from '../server/evidence.js';
+import { FormulaWorkbench } from './formula-lab.jsx';
 import { Markdown } from './markdown.jsx';
 import { ReadingCard } from './reading-card.jsx';
 import { EvidenceLinks } from './workbench-fields.jsx';
@@ -23,10 +24,42 @@ export function ReadingFigure({ name, job, repo, onRetry, busy, onNote, onTool }
     {!data ? <ComponentState name={name} record={record} job={job} onRetry={onRetry} canRetry={!busy && !working(job)}/>
       : name.startsWith('graph') ? <AnimatedGraph graph={data} name={figureName} repo={repo} initialStep={initialStep}
         onTool={onTool && ((text, context) => onTool(text, { ...context, component: name }))} evidence={source}/>
-        : name.startsWith('formula') ? <FormulaLab demo={data} jobId={job.id} component={name} onNote={onNote} evidence={source} onAsk={onTool && ask}/>
+        : name.startsWith('formula') ? <FormulaWorkbench key={job.id + name} demo={data} jobId={job.id} component={name}
+          implementation={repo && <FormulaSource demo={data} components={job.interaction.components} repo={repo} paperId={job.references[0]?.id}/>}
+          onNote={onNote} evidence={source} onAsk={onTool && ask}/>
           : <ExperimentTable table={data} name={figureName} evidence={source} onAsk={onTool && ask}/>}
     {job.mode !== 'deep' && record?.source && !data && <SourcePreview source={record.source} jobId={job.id}/>}
   </div>;
+}
+
+function FormulaSource({ demo, components, repo, paperId }) {
+  const { t } = useLocale();
+  const graph = components.graph?.data ?? components.graphDetail?.data;
+  const node = graph?.nodes.find(item => item.id === demo.module);
+  if (!node?.code || !repo.commit) return <p className="muted">{t('missingImplementation')}</p>;
+  const { file, line } = node.code;
+  return <div><a className="module-source" href={repoSourceUrl(repo, file, line)} target="_blank" rel="noreferrer">
+    {node.title} · {file}{line ? ' L' + line : ''} · {repo.commit.slice(0, 7)}</a>
+    {line && paperId && <PinnedExcerpt key={[repo.id, repo.commit, file, line].join(':')}
+      paperId={paperId} repo={repo} file={file} line={line}/>}</div>;
+}
+
+function PinnedExcerpt({ paperId, repo, file, line }) {
+  const [excerpt, setExcerpt] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    api(`papers/${paperId}/repo/${repo.id}`, { signal: controller.signal }).then(snapshot => {
+      if (snapshot.repo.commit !== repo.commit || controller.signal.aborted) return;
+      const saved = snapshot.files.find(item => item.name === file);
+      if (!saved) return;
+      const lines = numberedExcerpt(saved);
+      if (!Object.hasOwn(lines, line)) return;
+      setExcerpt(Object.entries(lines).filter(([n]) => Math.abs(Number(n) - line) <= 2)
+        .map(([n, code]) => n + '  ' + code).join('\n'));
+    }).catch(() => { /* The pinned link remains available when the local excerpt cannot be read. */ });
+    return () => controller.abort();
+  }, [paperId, repo.id, repo.commit, file, line]);
+  return excerpt && <pre className="file-code">{excerpt}</pre>;
 }
 
 export function ReadingSources({ job }) {

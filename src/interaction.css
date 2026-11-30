@@ -118,7 +118,7 @@
 @media (max-width: 570px) {
   .lab-input input[type="range"] { min-height: 44px; }
 }
-.reading-card.engineering-card {
+.reading-card.engineering-card:where(:not(.formula-lab, .repository-workbench)) {
   color-scheme: dark;
   --background: var(--studio-background);
   --surface: var(--studio-surface);
@@ -228,8 +228,35 @@
 .lab-substitutions output { color: var(--signal); font-weight: 650; }
 .formula-lab input[aria-invalid="true"] { border-color: var(--error); }
 
+.chapter-demo > [role="tabpanel"][data-state="inactive"] { display: none; }
+.demo-focus { min-width: 0; container: demo-focus / inline-size; }
+.demo-focus > button { min-height: 44px; margin-block: 6px; }
+.demo-focus[data-expanded="true"] > button { color: var(--accent); background: var(--tint); }
+.reader-content:has(.demo-focus[data-expanded="true"]) { max-width: none; }
+.lab-substitutions > div { padding-inline-start: 10px; border-inline-start: 3px solid transparent; }
+.lab-substitutions > div:has([aria-pressed="true"]) { border-color: var(--accent); background: var(--tint); }
+.lab-substitutions button { padding: 3px 0; text-align: start; font-weight: 600; background: transparent; border: 0; }
+.demo-focus[data-expanded="true"] .reading-card-region { align-content: start; }
+.demo-focus[data-expanded="true"] .lab-stage { grid-template-columns: minmax(0, 1fr); }
+@container demo-focus (min-width: 620px) {
+  .demo-focus[data-expanded="true"] .formula-lab {
+    grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 18px;
+  }
+  .demo-focus[data-expanded="true"] .reading-card-header,
+  .demo-focus[data-expanded="true"] .reading-card-save { grid-column: 1 / -1; }
+}
+@container demo-focus (min-width: 780px) {
+  .demo-focus[data-expanded="true"] .formula-lab:has(.reading-card-evidence) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, .8fr);
+  }
+  .demo-focus[data-expanded="true"] .repository-workbench {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 1fr); column-gap: 16px;
+  }
+  .demo-focus[data-expanded="true"] .repository-workbench .reading-card-actions { grid-column: 1 / -1; }
+}
+
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) .formula-lab {
+  :root:not([data-theme]) :is(.formula-lab, .repository-workbench) {
     color-scheme: dark;
     --surface: #302f2b; --inset: #393832; --text: #f6f2e8; --muted: #c5c1b5;
     --line: #55534a; --line-strong: #aaa798; --accent: #aecfa9; --tint: #394638;
