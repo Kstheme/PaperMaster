@@ -14,8 +14,8 @@
 | `rows` | 用户确认交付的方法行 |
 | `rows[].id`、`relatedId` | 方法行 UUID，以及仅在本快照中也包含关联行时提供的版本关联 |
 | `rows[].paper` | 论文标题 `title`、版本名称 `version`、`paperId`、`versionId`，以及可用时的公开论文链接 `url` |
-| `rows[].fields` | `name`、`problem`、`pipeline`、`conditions` |
-| `rows[].fields.*` | `text` 为内容，`state` 为信息状态，`evidence` 为出处数组 |
+| `rows[].fields` | `name`、`problem`、`pipeline`、`conditions`，以及有记录时的 `domain` 和单独审核过的 `mechanism` |
+| `rows[].fields.*` | `text` 为内容，`state` 为信息状态，`evidence` 为该主张的出处数组。待核实的改写可附 `original`，跨版本沿用的文字可附 `carriedFrom`，分别保存对应的文字、状态、出处和论文版本。 |
 | `rows[].idea` | 用户明确选中交付的迁移设想 |
 | `rows[].metaMethod` | 带元方法的记录才有。`structuralProblem`、`mechanism`、`conditions` 各含 `text`、`state`、`evidence` |
 | `rows[].practice` | 该论文的具体做法。`evidence` 是可回查的出处 |
@@ -26,7 +26,7 @@
 
 状态 `known` 表示已记录，`pending` 表示待核实，`unreported` 表示论文未说明，`not_applicable` 表示不适用。待核实的字段可能有暂存的文字。迁移设想由读者提供，可作为选题线索。
 
-证据的 `kind` 为 `paper` 或 `code`。论文证据带论文与版本标识，可带页码 `page`、来源标识 `label` 及版本化公开链接。只有本地副本时，可在 PaperMaster 中用论文与版本标识找回对应材料。代码证据带仓库 `repo`、提交 `commit`、文件 `file`、起止行号 `from` 和 `to`，以及指向固定提交的链接。
+证据的 `kind` 为 `paper` 或 `code`。论文证据带论文与版本标识，可带页码 `page`、来源标识 `label` 及版本化公开链接。只有本地副本时，可在 PaperMaster 中用论文与版本标识找回对应材料。代码证据带仓库 `repo`、提交 `commit`、文件 `file`、起止行号 `from` 和 `to`，以及指向固定提交的链接。核对过的摘录如有保存，见 `quote`。
 
 ## 独立读取示例
 

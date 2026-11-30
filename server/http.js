@@ -138,11 +138,7 @@ async function route(req, res, url, { library, reader, models, followups, highli
     if (id && action === 'rows' && member && method === 'PATCH') return json(res, tables.edit(id, member, await body(req)));
     if (id && action === 'rows' && member && method === 'DELETE') return json(res, tables.remove(id, member, await body(req)));
     if (id && action === 'deliveries' && method === 'GET') return json(res, tables.deliveries(tables.get(id).id));
-    if (id && action === 'delivery-preview' && method === 'POST') {
-      const input = await body(req);
-      const table = tables.get(id);
-      return json(res, { topic: table.title, rows: tables.selectedDelivery(table, input) });
-    }
+    if (id && action === 'delivery-preview' && method === 'POST') return json(res, tables.previewDelivery(id, await body(req)));
     if (id && action === 'deliveries' && method === 'POST') return json(res, tables.deliver(id, await body(req)), 201);
     if (id && member && action === 'download' && method === 'GET') {
       const snapshot = get('deliveries', member);
