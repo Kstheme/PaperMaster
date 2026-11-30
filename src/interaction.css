@@ -209,24 +209,9 @@
   .repository-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .repository-steps button { overflow-wrap: anywhere; }
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) .repository-geometry {
-    color-scheme: dark;
-    --background: var(--studio-background);
-    --surface: var(--studio-surface);
-    --inset: var(--studio-inset);
-    --text: var(--studio-text);
-    --muted: var(--studio-muted);
-    --line: var(--studio-line);
-    --line-strong: #83907c;
-    --diagram-grid: var(--studio-line);
-    --accent: var(--studio-accent);
-    --tint: var(--studio-tint);
-    --signal: #f5c791;
-    --chart-3: #a7bcf1;
-    --chart-4: #d6abd9;
-    --chart-5: #a6c7af;
-    --chart-6: #efb3c6;
-    color: var(--text);
-  }
-}
+
+.lab-substitutions { margin: 0; display: grid; gap: .45rem; }
+.lab-substitutions dt { color: var(--muted); font-size: .85em; }
+.lab-substitutions dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.lab-substitutions output { color: var(--signal); font-weight: 650; }
+.formula-lab input[aria-invalid="true"] { border-color: var(--error); }

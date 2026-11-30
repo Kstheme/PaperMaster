@@ -1,12 +1,11 @@
 import { AppError } from './errors.js';
+import { array, bad, parseDemo, required, text, unique } from './interaction-schema.js';
 import { demoOperations } from './interaction-math.js';
 import { prepareSource, sourcesIn } from './interaction-source.js';
 import { components } from './reading-figures.js';
 import { numberedExcerpt } from './evidence.js';
 import { repositoryContext } from './repository-reading.js';
 import { isRenderableMath } from './stream-markdown.js';
-
-import { bad, text, required, array, unique, parseDemo } from './demo-schema.js';
 
 function parseGraph(value, sources, repo) {
   const nodes = array(value.nodes, 2, 12, '架构节点').map(node => ({
@@ -66,9 +65,11 @@ function readTable(value, material) {
     limitation: required(value.limitation, '适用条件或限制', 600), columns, rows, omitted };
 }
 
+export const formulaPrompt = `输出 {"title":"演示标题","module":"已有模块id","latex":"不含美元符号的 LaTeX","objective":"想让读者理解什么","prediction":"拖动前让读者预测什么","explanation":"变量变化如何传到输出","domain":5,"inputs":[{"id":"x","label":"横坐标","min":-4,"max":4,"value":2,"step":0.1}],"steps":[{"id":"r","label":"可选的步骤名","expr":["mul","x",2]}],"outputs":["r"],"marks":[{"type":"point|vector|segment|rectangle","value":"某个计算值id","to":"仅线段的终点id","label":"名称","drag":["x","y"]}],"bars":["标量或向量结果id"],"curve":{"input":"输入id","output":"标量结果id"}}。只保留合适的图形，可删除不适用的 bars、curve 或 marks。点、向量、线段端点必须是二维向量，矩形必须为 [左,下,右,上]；drag 指定绑定的两个数值输入。表达式为数字、已定义的变量 id、向量/矩阵字面量或 [操作名,参数...]，运算可用 ${demoOperations}。加减乘除用 add,sub,mul,div；softmax 接收一个向量；index 从 0 开始；dot、project、distance 接收两个向量；area 接收一个矩形，intersection、enclosure 接收两个矩形。为论文选择能直接呈现机制的二维示例，检查初始值和表达式的输入顺序。列出关键中间量，禁止执行代码和调用外部工具。`;
+
 const shapes = {
   graph: '输出 {"intro":"方法总览","nodes":[{"id":"模块 id","stage":0,"title":"名称","why":"设计目的","input":"输入","operation":"关键操作","output":"输出"}],"edges":[{"from":"模块id","to":"模块id","label":"粒度合适的数据名称"}],"focus":"要深入理解的模块id","sources":{"main":"主结果来源id","ablation":"关键消融或组件对照来源id"}}。建议 4–7 个节点，stage 为 0–5 的从左向右层级，同层可分支。没有模型架构时按实际算法或过程组织。为两个实验组件分别选择最合适的表格，避免重复；实验组件对照也可来自直接验证核心方法的定量对照。',
-  formula: `输出 {"title":"演示标题","module":"已有模块id","latex":"不含美元符号的 LaTeX","objective":"想让读者理解什么","prediction":"拖动前让读者预测什么","explanation":"变量变化如何传到输出","domain":5,"inputs":[{"id":"x","label":"横坐标","min":-4,"max":4,"value":2,"step":0.1}],"steps":[{"id":"r","label":"可选的步骤名","expr":["mul","x",2]}],"outputs":["r"],"marks":[{"type":"point|vector|segment|rectangle","value":"某个计算值id","to":"仅线段的终点id","label":"名称","drag":["x","y"]}],"bars":["标量或向量结果id"],"curve":{"input":"输入id","output":"标量结果id"}}。只保留合适的图形，可删除不适用的 bars、curve 或 marks。点、向量、线段端点必须是二维向量，矩形必须为 [左,下,右,上]；drag 指定绑定的两个数值输入。表达式为数字、已定义的变量 id、向量/矩阵字面量或 [操作名,参数...]，运算可用 ${demoOperations}。加减乘除用 add,sub,mul,div；softmax 接收一个向量；index 从 0 开始；dot、project、distance 接收两个向量；area 接收一个矩形，intersection、enclosure 接收两个矩形。为论文选择能直接呈现机制的二维示例，检查初始值和表达式的输入顺序。列出关键中间量，禁止执行代码和调用外部工具。`,
+  formula: formulaPrompt,
   table: '输出 {"title":"表名","claim":"支持哪条结论","limitation":"可比条件与限制","columns":[{"id":"metric","label":"原表指标标签","unit":"单位"}],"rows":[{"line":1,"method":"原表方法名","dataset":"数据集或任务","condition":"消融条件或实验设置","values":[12.3]}]}。每行必须引用下方版面文本中包含其数值的 1 起始行号。优先保留清楚可比的 3–12 条对照，不能确认的值填 null；保留数值标度和单位，禁止换算、猜测和借用其他来源的值。',
 };
 

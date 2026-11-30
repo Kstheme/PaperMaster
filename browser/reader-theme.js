@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { chromium } from 'playwright-core';
+import { geometryFixture } from '../test/fixtures/geometry.mjs';
 import { createApp } from '../server/http.js';
 import { openLibrary } from '../server/library.js';
 
@@ -53,10 +54,9 @@ test('Windows reader switches themes in place during exploration and streamed fe
     const section = { key: 'ranking', title: '分数 · Scores', markdown: 'Compare 分数 $s_i$ with `score[i]`.', simulation: 'softmax' };
     const reading = { id: randomUUID(), references: [{ id, versionId }], connectionId, status: 'completed', mode: 'deep',
       sections: [section], formatVersion: 4, interaction: { sources: [source], components: {} } };
-    const repository = { key: 'angle', title: 'Angle study', searched: [], evidence: [], markdown: 'Inspect the angle.',
-      walkthrough: { title: 'Angle demonstration', demo: 'angle', nodes: [
-        { id: 'measure-angle', title: 'Measure' }, { id: 'read', title: 'Read the angle', formula: '360 - a' },
-      ] } };
+    const { graph } = geometryFixture('angle');
+    const repository = { key: 'angle', title: 'Angle study', searched: [], evidence: [],
+      markdown: 'Inspect the angle.', walkthrough: graph };
     const repoJob = { ...reading, id: randomUUID(), mode: 'repo', interaction: undefined,
       sections: [{ ...section, simulation: undefined, repository }] };
     const skim = { ...reading, id: randomUUID(), mode: 'skim', interaction: undefined };
@@ -110,7 +110,7 @@ test('Windows reader switches themes in place during exploration and streamed fe
     }
     async function checkReading() {
       const article = page.locator('article');
-      for (const item of [theme, article.getByRole('heading', { name: section.title }), article.locator('.katex-html'),
+      for (const item of [theme, article.getByRole('heading', { name: section.title }), article.getByText(/Compare 分数/).locator('.katex-html'),
         article.getByText('score[i]', { exact: true }), article.getByText(/Compare 分数/)]) await assertReadable(item);
     }
     await scheme(page, 'dark');
@@ -126,13 +126,13 @@ test('Windows reader switches themes in place during exploration and streamed fe
     await page.emulateMedia({ colorScheme: 'light' });
     await scheme(page, 'light');
     await checkReading();
-    const slider = page.getByRole('slider', { name: 'Candidate A score' });
+    const slider = page.getByRole('slider', { name: 'Adjust Candidate A' });
     await slider.press('End');
-    const value = await slider.getAttribute('aria-valuenow');
+    const value = await slider.inputValue();
     assert.equal(value, '4');
-    const chart = page.getByRole('img', { name: /weight/i });
-    const chartPixels = () => chart.locator('canvas').evaluate(canvas => canvas.toDataURL());
-    const dayChart = await chartPixels();
+    const firstBar = page.locator('.lab-bars li i').first();
+    const chartColor = () => firstBar.evaluate(bar => getComputedStyle(bar).backgroundColor);
+    const dayChart = await chartColor();
     await page.getByText('Figures and tables in the paper', { exact: true }).click();
     await page.getByText(/Original figure 1/i).click();
     const figure = page.getByRole('img', { name: 'Score legend' });
@@ -148,25 +148,26 @@ test('Windows reader switches themes in place during exploration and streamed fe
     await theme.selectOption('dark');
     await scheme(page, 'dark');
     await checkReading();
-    assert.equal(await slider.getAttribute('aria-valuenow'), value);
-    assert.notEqual(await chartPixels(), dayChart);
+    assert.equal(await slider.inputValue(), value);
+    assert.notEqual(await chartColor(), dayChart);
     assert.ok(dayFigure.equals(await paperPixels()), 'The displayed original figure changed color');
     await page.getByRole('heading', { name: section.title }).waitFor();
     await page.emulateMedia({ colorScheme: 'dark' });
     await page.emulateMedia({ colorScheme: 'light' });
     await scheme(page, 'dark');
     await page.goto(link(repoJob));
-    const ray = page.getByRole('slider', { name: 'Rotate ray BC' });
+    const ray = page.getByRole('slider', { name: graph.geometry.inputs[0].label });
     await ray.press('ArrowLeft');
     const angle = await ray.inputValue();
-    await page.getByRole('button', { name: /Read the angle/ }).click();
-    const drawing = page.locator('canvas[role=img]');
-    const nightDrawing = await drawing.evaluate(canvas => canvas.toDataURL());
+    await page.getByRole('button', { name: new RegExp(graph.nodes[1].title) }).click();
+    const rayLine = page.locator('.geometry svg line').last();
+    const rayColor = () => rayLine.evaluate(line => getComputedStyle(line).stroke);
+    const nightDrawing = await rayColor();
     await theme.selectOption('light');
     await scheme(page, 'light');
     assert.equal(await ray.inputValue(), angle);
-    assert.equal(await page.getByRole('button', { name: /Read the angle/ }).getAttribute('aria-pressed'), 'true');
-    assert.notEqual(await drawing.evaluate(canvas => canvas.toDataURL()), nightDrawing);
+    assert.equal(await page.getByRole('button', { name: new RegExp(graph.nodes[1].title) }).getAttribute('aria-pressed'), 'true');
+    assert.notEqual(await rayColor(), nightDrawing);
     await page.goto(link(skim));
     await page.getByRole('heading', { name: section.title }).waitFor();
     await theme.selectOption('dark');

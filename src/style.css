@@ -416,13 +416,6 @@ mark.reading-highlight[data-color="rose"] { background: var(--highlight-rose); }
 .sample-columns > div { min-width: 0; padding: 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); }
 .sample-columns .markdown { font-size: 13px; }
 .sample .actions { margin-top: 8px; }
-.slider-label { display: flex; justify-content: space-between; font-size: 13px; }
-.slider-label output { color: var(--signal); font-weight: 650; }
-.slider { display: flex; align-items: center; height: 26px; touch-action: none; }
-.track { position: relative; height: 4px; flex: 1; border-radius: 4px; background: var(--line-strong); }
-.range { position: absolute; height: 100%; background: var(--accent); border-radius: 4px; }
-.thumb { display: block; width: 17px; height: 17px; background: var(--surface); border: 2px solid var(--accent); border-radius: 50%; cursor: grab; }
-.chart { width: 100%; height: 155px; }
 .first-reading { max-width: 760px; }
 .first-reading-lead h1 { margin: 8px 0 14px; }
 .first-reading-lead p { max-width: 62ch; }
