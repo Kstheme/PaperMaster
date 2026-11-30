@@ -1,11 +1,12 @@
+import { generateInteraction } from '../server/interaction.js';
 import { displayPreference } from './display-settings.js';
 import { captureSurface } from './design-evidence.js';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { test } from 'node:test';
 import { chromium } from 'playwright-core';
@@ -35,11 +36,36 @@ test('Windows reader explores configured stages and reported experiments in both
   t.after(() => rm(directory, { recursive: true, force: true, maxRetries: 3 }));
   const library = await openLibrary(directory);
   const id = crypto.randomUUID(), versionId = crypto.randomUUID(), jobId = crypto.randomUUID();
+  const repo = { id: crypto.randomUUID(), url: 'https://github.com/example/retrieval', commit: 'd'.repeat(40) };
   try {
-    library.put('papers', { id, title: 'Retrieval study', versionId, versions: [{ id: versionId, name: 'Retrieval.pdf', pages: 1 }], repos: [] });
-    library.put('jobs', { id: jobId, references: [{ id, versionId }], mode: 'deep', status: 'completed', formatVersion: 4,
-      sections: [{ key: 'overview', title: 'Stages', markdown: graph.title }, { key: 'evidence', title: 'Trials', markdown: table.title }],
-      interaction: { sources: [], components: { graph: { status: 'ready', data: graph }, main: { status: 'ready', data: table } } } });
+    const code = 'dense_input = split(tokens, dtype=int32)';
+    const files = [{ name: 'retrieval.py', content: '# Input path\n' + code }];
+    const quote = 'The dense encoder sends float32 vectors of shape [B, D] to the fusion module.';
+    const nodes = ['Split', 'Dense', 'Sparse', 'Fusion'].map((title, i) => ({
+      id: title, title, stage: [0, 1, 1, 2][i], why: title + ' purpose', operation: title + ' operation',
+      input: 'input', output: 'output',
+    }));
+    const evidence = { kind: 'paper', page: 2, quote };
+    const edges = [
+      { from: 'Split', to: 'Dense', type: 'int32', shape: '[999]', evidence: {
+        kind: 'code', file: 'retrieval.py', from: 2, quote: code } }, { from: 'Split', to: 'Sparse' },
+      { from: 'Dense', to: 'Fusion', shape: '[B, D]', type: 'float32', evidence },
+      { from: 'Sparse', to: 'Fusion', type: 'int8', shape: '[B, D]', evidence: { ...evidence, page: 1 } },
+    ];
+    const branch = await generateInteraction({ key: 'graphDetail', repo: files,
+      job: { repoId: repo.id, interaction: { components: {} }, generationLanguage: 'en' },
+      material: { paper: { id, title: 'Retrieval study', repos: [repo] }, version: { id: versionId }, pages: ['Retrieval', quote] },
+      models: { generate: async () => ({ text: JSON.stringify({ intro: 'Follow both inputs', nodes, edges }) }) },
+    });
+    assert.equal(branch.data.edges[3].shape, undefined);
+    library.put('papers', { id, title: 'Retrieval study', versionId, versions: [{ id: versionId, name: 'Retrieval.pdf', pages: 2 }], repos: [repo] });
+    assert.equal(branch.data.edges[0].shape, undefined);
+    const snapshot = library.path(id, repo.id + '.repo.json');
+    await mkdir(dirname(snapshot), { recursive: true });
+    await writeFile(snapshot, JSON.stringify(files));
+    library.put('jobs', { id: jobId, repoId: repo.id, references: [{ id, versionId }], mode: 'deep', status: 'completed', formatVersion: 4,
+      sections: [{ key: 'overview', title: 'Stages', markdown: graph.title }, { key: 'mechanism', title: 'Branches', markdown: 'Fusion' }, { key: 'evidence', title: 'Trials', markdown: table.title }],
+      interaction: { sources: [], components: { graphDetail: { status: 'ready', ...branch }, graph: { status: 'ready', data: graph }, main: { status: 'ready', data: table } } } });
   } finally { library.close(); }
 
   const server = spawn(process.execPath, ['bin/papermaster.js', '--data-dir', directory, '--port', '0', '--no-open'], {
@@ -108,6 +134,40 @@ test('Windows reader explores configured stages and reported experiments in both
         assert.equal(await delta.count(), 0);
       }
     }
+    await page.getByRole('tab', { name: 'Branches' }).click();
+    const canvas = page.getByRole('region', { name: 'Paper architecture map' });
+    const list = page.getByRole('combobox', { name: 'Module list' });
+    const routes = page.locator('.flow-neighbors');
+    await routes.getByText('Type · int32').click();
+    assert.equal(await routes.getByRole('link').getAttribute('href'), repo.url + '/blob/' + repo.commit + '/retrieval.py#L2');
+    await routes.getByRole('button', { name: 'Dense' }).click();
+    assert.equal(await list.inputValue(), 'Dense');
+    await routes.getByRole('button', { name: 'Fusion' }).press('Enter');
+    assert.equal(await list.inputValue(), 'Fusion');
+    await routes.getByText('Shape · [B, D] / Type · float32').click();
+    assert.ok((await routes.getByRole('link').getAttribute('href')).endsWith('page=2'));
+    await routes.getByText('The dense encoder sends', { exact: false }).waitFor();
+    assert.equal(await routes.getByText(/int8/).count(), 0);
+    await routes.getByRole('button', { name: 'Sparse' }).click();
+    await page.getByRole('button', { name: 'Expand focus workspace' }).click();
+    const viewport = canvas.locator('.react-flow__viewport');
+    const transform = () => viewport.evaluate(el => el.style.transform);
+    await page.getByRole('button', { name: 'Fit graph' }).click();
+    const fitted = await transform();
+    await page.getByRole('button', { name: 'Zoom in' }).click();
+    assert.notEqual(await transform(), fitted);
+    await page.getByRole('button', { name: 'Zoom out' }).click();
+    await canvas.press('ArrowRight');
+    assert.notEqual(await transform(), fitted);
+    await page.getByRole('button', { name: 'Fit graph' }).click();
+    assert.equal(await transform(), fitted);
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await list.inputValue(), 'Sparse');
+    await list.selectOption('Dense');
+    await page.getByRole('button', { name: 'Return to inline demo' }).click();
+    assert.equal(await canvas.getByRole('button', { name: 'Dense' }).getAttribute('aria-pressed'), 'true');
+    await canvas.getByRole('button', { name: 'Split' }).press('Enter');
+    assert.equal(await list.inputValue(), 'Split');
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();
