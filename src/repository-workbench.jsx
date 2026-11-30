@@ -3,8 +3,8 @@ import * as Tabs from '@radix-ui/react-tabs';
 import { ArrowUpRight, GitCommitHorizontal } from 'lucide-react';
 import { Geometry, formatReading } from './formula-lab.jsx';
 import { solveDemo } from '../server/interaction-math.js';
-import { matchesSnapshot } from '../server/evidence.js';
-import { EvidenceLinks } from './workbench-fields.jsx';
+import { matchesSnapshot, readerEvidenceHref } from '../server/evidence.js';
+import { EvidenceLinks } from './evidence-card.jsx';
 import { Markdown } from './markdown.jsx';
 import { ReadingCard } from './reading-card.jsx';
 import { MotionTabsList } from './interface-motion.jsx';
@@ -44,11 +44,11 @@ export function RepositoryWorkbench({ guide, repo, onTool, initialStep, explorat
   const sources = evidenceStep?.evidence || [];
   const evidenceItems = sources.filter(item => matchesSnapshot(item, repo));
   const followTarget = evidenceStep || current;
-  const followCode = evidenceItems.find(item => item.kind === 'code');
+  const followCode = evidenceItems.find(item => item.kind === 'code' && readerEvidenceHref(item));
   const snippet = followCode && followCode === sources.find(item => item.kind === 'code') ? evidenceStep.snippet : undefined;
   const showSnippet = Boolean(evidenceReady && snippet && view !== 'mapping');
   const implementation = <div className="repository-implementation">
-    {followCode ? <><EvidenceLinks items={[followCode]} compact/>
+    {followCode ? <><EvidenceLinks items={[followCode]}/>
       {snippet && <pre className="file-code">{snippet}</pre>}</>
       : <p className="muted">{t('implementationUnavailable')}</p>}
   </div>;
@@ -118,9 +118,8 @@ export function RepositoryWorkbench({ guide, repo, onTool, initialStep, explorat
         </Tabs.Content>}
       </>}
       evidence={evidenceReady ? <>
-        {evidenceItems.length > 0 && <EvidenceLinks items={evidenceItems} compact/>}
+        <EvidenceLinks items={evidenceItems} implementation/>
         {showSnippet && <details key={evidenceStep.id}><summary>{t('viewStepSource')}</summary><pre className="file-code">{snippet}</pre></details>}
-        {evidenceItems.length === 0 && !showSnippet && <p className="muted">{t('noStepEvidence')}</p>}
       </> : <p className="muted">{t('evidenceAfterAnswer')}</p>}
       save={followup || <p className="muted">{t('cannotAskStep')}</p>}/>
   </Tabs.Root>;

@@ -758,6 +758,8 @@ test('confirmed reading decisions flow from a pinned source to a matching immuta
   assert.equal(repositoryGenerations, 1, '各章复用同一批仓库材料');
   const repoNote = await call('jobs/' + repoReading.id + '/note');
   assert.match(repoNote.markdown, /本章证据/);
+  assert.ok(repoNote.markdown.includes(repo.url + '/blob/' + repo.commit + '/src/infer.py#L1>'));
+  assert.ok(repoNote.markdown.includes('Main experiment results](</?paper=' + paper.id + '&pdf=' + version1.id + '&page=1>)'));
   assert.match(repoNote.markdown, /可复用做法 · 保留输入点与生成的候选/);
   const stepThread = await call('jobs/' + repoReading.id + '/followups', {
     threadId: randomUUID(), turnId: randomUUID(), question: '候选步骤怎样实现？',

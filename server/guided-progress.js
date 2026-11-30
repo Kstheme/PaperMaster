@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { AppError } from './errors.js';
-import { evidenceMarkdown, markdownText } from './evidence.js';
+import { readerEvidenceMarkdown, markdownText } from './evidence.js';
 
 export const questionPosition = (moduleId, questionId) => ({ moduleId, questionId });
 export const maxRepairDepth = 2;
@@ -180,7 +180,10 @@ export function createGuidedReport(job, progress) {
         ] : []),
         ...(english?.status === 'pending' || progress.englishPending.includes(question.id) ? [labels.english] : []),
         ...(english?.status === 'passed' ? ['**' + labels.englishEvidence + '**\n\n> ' + inline(english.excerpt)] : []),
-        evidence.map(item => '- ' + evidenceMarkdown(item) + ' · “' + inline(item.quote) + '”').join('\n'),
+        evidence.flatMap(item => {
+          const link = readerEvidenceMarkdown(item, language);
+          return link ? ['- ' + link + ' · “' + inline(item.quote) + '”'] : [];
+        }).join('\n'),
       ].join('\n\n');
       return [{ id: question.id, markdown, understoodAttemptId: record?.understoodAttemptId, englishAttemptId: record?.englishAttemptId }];
     })),

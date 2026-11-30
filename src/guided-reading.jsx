@@ -1,3 +1,4 @@
+import { EvidenceCard } from './evidence-card.jsx';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BookOpen, ClipboardList, MessagesSquare, Route } from 'lucide-react';
 import { api, download } from './api.js';
@@ -267,6 +268,9 @@ function GuidedReport({ report, path, paperTitle, onError, onNote, difference, t
       <h3>{group.title}</h3>
       {group.passages.length ? group.passages.map(item => <div className="guided-passage" key={item.id}>
         <Markdown>{reportReadingText(item.markdown)}</Markdown>
+        {item.markdown.trimEnd() !== reportReadingText(item.markdown) && <EvidenceCard>
+          <Markdown>{item.markdown.slice(reportReadingText(item.markdown).length)}</Markdown>
+        </EvidenceCard>}
         <label className="checkbox"><input type="checkbox" checked={selected.includes(item.id)} disabled={busy}
           onChange={event => select(item.id, event.target.checked)}/>{t('guided.selectPassage')}</label>
       </div>) : <p className="muted">{t('guided.none')}</p>}

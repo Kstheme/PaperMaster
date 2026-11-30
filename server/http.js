@@ -17,7 +17,7 @@ import { components, figureChapter, figureKeys } from './reading-figures.js';
 import { solveDemo } from './interaction-math.js';
 import { prepareSource } from './interaction-source.js';
 import { modelServices, providers } from './providers.js';
-import { evidenceMarkdown, markdownText, uuid as idPattern } from './evidence.js';
+import { readerEvidenceMarkdown, graphCodeEvidence, paperIdentity, paperLocation, evidenceMarkdown, markdownText, uuid as idPattern } from './evidence.js';
 import { followupService } from './followups.js';
 import { highlightService } from './highlights.js';
 import { deliveryMarkdown, methodTables } from './method-tables.js';
@@ -552,6 +552,7 @@ function exportJob(library, job, key, title = true) {
     ...identity,
     ...(repo ? [`仓库：${repo.url}/tree/${repo.commit}`] : []),
   ];
+  const citation = item => readerEvidenceMarkdown(item, job.generationLanguage);
   function describeFigure(name) {
     const record = job.interaction.components[name];
     const data = record?.data;
@@ -559,7 +560,7 @@ function exportJob(library, job, key, title = true) {
     if (name.startsWith('graph')) {
       return ['#### ' + (data.title || components[name]), data.intro, ...data.nodes.map(node =>
         `- **${node.title}**：${node.why} 输入 ${node.input}，输出 ${node.output}。` +
-        (node.code ? ` 实现：\`${node.code.file}\`${node.code.symbol ? ' · ' + node.code.symbol : ''}。` : ''))];
+        (node.code ? ` 实现：\`${node.code.file}\`${node.code.symbol ? ' · ' + node.code.symbol : ''}。` : '') + ' ' + graphCodeEvidence(node, repo).map(citation).filter(Boolean).join('、'))];
     }
     if (name.startsWith('formula')) return ['#### ' + data.title + ' · 教学演示', '$$\n' + data.latex + '\n$$', data.objective, data.explanation];
     const cell = value => String(value ?? '未确认').replaceAll('|', '\\|').replace(/\s*\n\s*/g, ' ');
@@ -579,14 +580,17 @@ function exportJob(library, job, key, title = true) {
           const guide = block.walkthrough ?? block.graph;
           return ['#### ' + (guide?.title || block.title), guide?.sample, block.markdown, ...(guide?.nodes || []).map(node =>
             '- **' + markdownText(node.title) + '** · ' + [node.concept, node.operation, node.mapping]
-              .filter(Boolean).map(markdownText).join('。') + ' ' + node.evidence.map(evidenceMarkdown).join('、')),
-            guide?.reuse && '可复用做法 · ' + guide.reuse];
+              .filter(Boolean).map(markdownText).join('。') + ' ' + (node.evidence || []).map(citation).filter(Boolean).join('、')),
+            ...(block.evidence || []).map(citation).filter(Boolean), guide?.reuse && '可复用做法 · ' + guide.reuse];
         }
-        return part.key ? describeFigure(part.key) : [part.markdown];
+        if (!part.key) return [part.markdown];
+        const source = job.interaction.components[part.key]?.source;
+        return [...describeFigure(part.key), source && citation(paperLocation(paperIdentity(papers[0]), source.page, source.caption))];
       });
     parts.push(`### ${section.title}`, ...[section.summary, takeaways, ...body]
       .filter(Boolean), ...(section.model ? [`模型：${section.model}`] : []));
-    if (section.evidence?.length) parts.push('本章证据\n\n' + section.evidence.map(source => '- ' + evidenceMarkdown(source)).join('\n'));
+    const citations = section.evidence?.map(citation).filter(Boolean);
+    if (citations?.length) parts.push('本章证据\n\n' + citations.map(link => '- ' + link).join('\n'));
     if (section.searched) parts.push('已查阅文件：' + section.searched.map(markdownText).join('、'));
   }
   if (!key && job.mode === 'guided' && job.guidedVersion !== 1) {

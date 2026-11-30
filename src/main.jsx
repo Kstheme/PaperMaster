@@ -670,7 +670,8 @@ function App() {
   const paper = library.papers.find(item => item.id === selected);
   const readingKey = importedVersion ? importedVersion + ':' + importSequence : paper?.id;
   const foundPapers = library.papers.filter(item => paperMatches(item, query));
-  const requestedPdf = !importedVersion && incoming.get('paper') === selected && paper?.versions.find(item => item.id === incoming.get('pdf'));
+  const pdfRequest = !importedVersion && incoming.has('pdf') && incoming.get('paper') === selected;
+  const requestedPdf = pdfRequest && paper?.versions.find(item => item.id === incoming.get('pdf'));
   const visibleVersion = requestedPdf || (tab === 'result' && paper?.versions.find(item => item.id === current?.references[0]?.versionId))
     || paper?.versions.find(item => item.id === importedVersion)
     || paper?.versions.find(item => item.id === paper.versionId);
@@ -689,8 +690,8 @@ function App() {
     setGuide(existing || firstReadingSkipped(library) ? 'workbench' : 'open');
   }, [ready, guide, library.papers.length, library.jobs.length, library.firstReadingSkipped]);
   useEffect(() => {
-    if (!ready) return;
-    const previous = incoming.get('job') || (!incoming.has('pdf') && localStorage.getItem('papermaster.job'));
+    if (!ready || incoming.has('pdf')) return;
+    const previous = incoming.get('job') || localStorage.getItem('papermaster.job');
     const job = library.jobs.find(item => item.id === previous && item.references[0]?.id === selected);
     if (job) {
       if (incoming.get('job') === job.id && incoming.get('chapter')) localStorage.setItem('papermaster.chapter.' + job.id, incoming.get('chapter'));
@@ -745,6 +746,15 @@ function App() {
   }
 
   const guidedSession = tab === 'result' && current?.guidedVersion === 1 && Boolean(current.guidedPlan);
+  if (pdfRequest && (incoming.has('page') || !requestedPdf)) {
+    const page = incoming.get('page');
+    const validPage = /^[1-9]\d*$/.test(page) && Number(page) <= (requestedPdf?.pages ?? Infinity);
+    return <LocaleProvider language={interfaceLanguage}><main className="pdf-evidence-page">
+      {!ready ? <p role="status">{error || t('loadingPdf')}</p> : requestedPdf && validPage
+        ? <PinnedPdf paper={paper} version={requestedPdf} page={page}/>
+        : <p role="alert">{t('pdfUnavailable')}</p>}
+    </main></LocaleProvider>;
+  }
   const PaperHeader = guidedSession ? 'details' : 'header';
   return <LocaleProvider language={interfaceLanguage}><div className="workspace" data-guided-session={guidedSession || undefined}>
     <a className="skip-link" href="#paper-workspace">{t('skipToReading')}</a>
@@ -817,7 +827,7 @@ function App() {
             }}><input name="title" aria-label={t('paperTitle')} defaultValue={paper.title} maxLength={255} required/><button>{t('save')}</button></form></details>
           </div>
         </PaperHeader>
-        {requestedPdf && <PinnedPdf paper={paper} version={requestedPdf} page={incoming.get('page')} onError={setError}/>}
+        {requestedPdf && <PinnedPdf paper={paper} version={requestedPdf}/>}
         <Tabs.Root className="paper-workspace-tabs" value={tab} onValueChange={setTab}>
           <MotionTabsList className="tabs" value={tab} aria-label={t('paperWorkspace')}>
             <Tabs.Trigger value="read">{t('tabRead')}</Tabs.Trigger><Tabs.Trigger value="result" disabled={!current}>{t('tabResult')}</Tabs.Trigger>
@@ -855,8 +865,9 @@ function PaperFacts({ paper, version }) {
   </dl>;
 }
 
-function PinnedPdf({ paper, version, page, onError }) {
+function PinnedPdf({ paper, version, page }) {
   const { t } = useLocale();
+  const [failed, setFailed] = useState(false);
   const [href, setHref] = useState('');
   useEffect(() => {
     let source;
@@ -865,16 +876,16 @@ function PinnedPdf({ paper, version, page, onError }) {
       if (controller.signal.aborted) return;
       source = URL.createObjectURL(blob);
       setHref(source + (/^[1-9]\d*$/.test(page || '') ? '#page=' + page : ''));
-    }).catch(error => { if (!controller.signal.aborted) onError(error.message); });
+    }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => {
       controller.abort();
       if (source) URL.revokeObjectURL(source);
     };
-  }, [paper.id, version.id, page, onError]);
+  }, [paper.id, version.id, page]);
   return <section className="panel">
     <h2>{t('originalEvidence')}</h2>
     <p>{version.arxivVersion || version.name}{page && t('pageSuffix', { page })}</p>
-    {href ? <a href={href} target="_blank" rel="noreferrer">{t('openPdf')}</a> : <p role="status">{t('loadingPdf')}</p>}
+    {failed ? <p role="alert">{t('pdfUnavailable')}</p> : href ? <a href={href} target="_blank" rel="noreferrer">{t('openPdf')}</a> : <p role="status">{t('loadingPdf')}</p>}
   </section>;
 }
 
