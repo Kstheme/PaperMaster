@@ -2336,7 +2336,7 @@ test('guided reading streams a pinned overview and preserves exercises, progress
     }
     assert.match(prompt, /^Task: PaperMaster guided /);
     assert.equal(source.paper.versionId, paper.versionId);
-    assert.match(source.pages[0].text, new RegExp(quote));
+    assert.match(source.pages[0].text ?? source.pages[0].passages.map(item => item.text).join(' '), new RegExp(quote));
     assert.doesNotMatch(prompt, new RegExp(alternate));
     assert.equal(source.repository, undefined);
     if (prompt.startsWith('Task: PaperMaster guided exercise feedback')) return feedbackFor(source, url, signal);

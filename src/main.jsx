@@ -13,7 +13,7 @@ import { ConnectionPicker, EffortField, modelTool, paperMatches, useAction, useC
 import { MotionTabsList, positionHighlight } from './interface-motion.jsx';
 import { FirstReading, firstReadingSkipped, rememberFirstReading } from './first-reading.jsx';
 import { ZoteroImport } from './zotero-import.jsx';
-import { GuidedOverviewSources, GuidedReading } from './guided-reading.jsx';
+import { GuidedReading } from './guided-reading.jsx';
 import { ZoteroNote } from './zotero-note.jsx';
 import { figureChapter, figureKeys } from '../server/reading-figures.js';
 import { LocaleProvider, translate, useLocale } from './locale.jsx';
@@ -482,7 +482,8 @@ function JobView({ job, paper, library, onJob, onError, onNote }) {
   const visible = showSections(job);
   const readable = sectionsWithDraft(visible, job.draft, active(job.status));
   const canFollow = job.references.length === 1 && job.mode !== 'compare' && visible.some(item => item.markdown);
-  const currentChapter = visible.find(item => item.key === chapter && item.markdown);
+  const currentChapter = visible.find(item => item.key === chapter && item.markdown) ??
+    (guided ? visible.find(item => item.markdown) : undefined);
   const figures = job.interaction ? Object.groupBy(figureKeys(job), key => figureChapter(job.mode, key)) : undefined;
   const canUpgrade = !guided && !active(job.status) && (job.mode === 'repo' ? (!job.repoWalkthroughVersion || !job.interaction)
     : ['skim', 'deep', 'guided'].includes(job.mode) && !(job.formatVersion >= 4));
@@ -513,6 +514,12 @@ function JobView({ job, paper, library, onJob, onError, onNote }) {
       onNote();
     });
   }
+  const reader = readable.length > 0 ? <Reader key={job.id} id={job.id} sections={readable} busy={busy} repo={repo}
+    onTool={canFollow ? openFollowup : undefined} onChapter={setChapter}
+    figures={figures} renderFigure={(name, onTool) => <ReadingFigure name={name} job={job} repo={repo} busy={busy} onNote={onNote} onTool={onTool}
+      onRetry={key => run(async () => onJob(await api(path + '/component/' + key, { method: 'POST' })))}/>}
+    onNote={onNote} canAppendNote={job.status === 'completed' && job.mode !== 'compare'}
+    onAppend={job.status === 'completed' && job.mode !== 'compare' ? append : null}/> : null;
   return <div className={'reading-workspace' + (canFollow && followupsOpen ? ' reading-with-followups' : '')}>
     <div className="reading-main">
     <section className="run" aria-label={t('readingTask')}>
@@ -555,16 +562,9 @@ function JobView({ job, paper, library, onJob, onError, onNote }) {
     </details>}
     {!job.integratedRepo && repositoryPanel}
     {isLesson && <a className="exercise-link" href="#guided-exercise">{t('jumpExercise')}</a>}
-    {readable.length > 0 && <Reader key={job.id} id={job.id} sections={readable} busy={busy} repo={repo}
-      onTool={canFollow ? openFollowup : undefined} onChapter={setChapter}
-      figures={figures} renderFigure={(name, onTool) => <ReadingFigure name={name} job={job} repo={repo} busy={busy} onNote={onNote} onTool={onTool}
-        onRetry={key => run(async () => onJob(await api(path + '/component/' + key, { method: 'POST' })))}/>}
-      onNote={onNote} canAppendNote={job.status === 'completed' && job.mode !== 'compare'}
-      onAppend={job.status === 'completed' && job.mode !== 'compare' ? append : null}/>}
-    {guided && <GuidedOverviewSources evidence={visible[0]?.evidence}/>}
-    {guided && job.guidedPlan && <GuidedReading {...{ job, library, onError, onNote }}/>}
+    {guided && job.guidedPlan ? <GuidedReading {...{ job, library, onError, onNote }} overview={reader}/> : reader}
     {job.integratedRepo && repositoryPanel}
-    <ReadingSources job={job}/>
+    {!guided && <ReadingSources job={job}/>}
     {isLesson && <Exercise key={job.id} job={job} library={library} onError={onError}/>}
     </div>
     {canFollow && <Followups job={job} library={library} open={followupsOpen} onHide={() => toggleFollowups(false)}
@@ -744,7 +744,9 @@ function App() {
     onJob(job);
   }
 
-  return <LocaleProvider language={interfaceLanguage}><div className="workspace">
+  const guidedSession = tab === 'result' && current?.guidedVersion === 1 && Boolean(current.guidedPlan);
+  const PaperHeader = guidedSession ? 'details' : 'header';
+  return <LocaleProvider language={interfaceLanguage}><div className="workspace" data-guided-session={guidedSession || undefined}>
     <a className="skip-link" href="#paper-workspace">{t('skipToReading')}</a>
     <header className="topbar">
       <div className="brand"><span><BookOpen size={19} aria-hidden="true"/></span>PaperMaster</div>
@@ -794,10 +796,13 @@ function App() {
         onSaved={async item => { await reload(); setConnection(item.id); }}/>}
       {tab === 'methods' && <MethodWorkspace library={library} defaultConnection={connection} onError={setError}/>}
       {paper && !['connections', 'methods'].includes(tab) && <>
-        <header className="paper-header" data-compact={tab !== 'read'}>
+        <PaperHeader className={guidedSession ? 'guided-paper-details' : 'paper-header'} data-compact={tab !== 'read'}>
+          {guidedSession && <summary title={t('paperFacts')}><BookOpen size={16} aria-hidden="true"/>
+            <h1>{paper.title}</h1><ChevronRight size={16} aria-hidden="true"/>
+          </summary>}
           <div className="paper-heading">
             <div className="eyebrow"><BookOpen size={14} aria-hidden="true"/>{paper.arxivId ? 'arXiv ' + paper.arxivId : t('localPaper')}</div>
-            <h1>{paper.title}</h1>
+            {!guidedSession && <h1>{paper.title}</h1>}
             {paper.authors && <p className="paper-authors">{paper.authors}</p>}
           </div>
           <PaperFacts paper={paper} version={visibleVersion}/>
@@ -811,7 +816,7 @@ function App() {
               run(async () => { await api(`papers/${paper.id}/title`, { method: 'PATCH', json: { title } }); await reload(); });
             }}><input name="title" aria-label={t('paperTitle')} defaultValue={paper.title} maxLength={255} required/><button>{t('save')}</button></form></details>
           </div>
-        </header>
+        </PaperHeader>
         {requestedPdf && <PinnedPdf paper={paper} version={requestedPdf} page={incoming.get('page')} onError={setError}/>}
         <Tabs.Root className="paper-workspace-tabs" value={tab} onValueChange={setTab}>
           <MotionTabsList className="tabs" value={tab} aria-label={t('paperWorkspace')}>

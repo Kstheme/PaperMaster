@@ -1,0 +1,69 @@
+.workspace[data-guided-session] main { padding-block: clamp(12px, 1.7vw, 24px); }
+.guided-paper-details { margin: 0 0 10px; }
+.guided-paper-details > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--accent);
+  list-style: none;
+}
+.guided-paper-details > summary::-webkit-details-marker { display: none; }
+.guided-paper-details > summary h1 {
+  color: var(--text);
+  font: 600 clamp(18px, 1.8vw, 27px)/1.25 var(--display);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.guided-paper-details[open] > summary svg:last-child { transform: rotate(90deg); }
+.guided-paper-details[open] > :not(summary) { margin-block: 12px; }
+.workspace[data-guided-session] .paper-workspace-tabs > .tabs { margin-bottom: 12px; }
+.workspace[data-guided-session] .run { margin: 0 0 9px; padding-bottom: 9px; }
+.workspace[data-guided-session] .run .actions { gap: 6px; }
+.guided-session { min-width: 0; scroll-margin-top: 8px; }
+.guided-session-nav {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  margin: 0 0 12px;
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+  background: var(--inset);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.guided-session-nav > button {
+  flex: 0 0 auto;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--muted);
+  padding: 5px 12px;
+  font-size: 14px;
+}
+.guided-session-nav > button[aria-pressed="true"] {
+  color: var(--accent);
+  font-weight: 650;
+  background: var(--surface);
+  border-color: var(--line);
+  box-shadow: 0 1px 2px #39382d12;
+}
+.guided-session-body { min-width: 0; }
+.guided-session-body > [hidden] { display: none; }
+.guided-session .guided-route, .guided-report-view {
+  padding: clamp(12px, 2.4vw, 28px);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.guided-session .guided-route > h2, .guided-report-view > h2 { font: 650 24px/1.3 var(--display); margin: 0 0 6px; }
+.guided-progress-summary { color: var(--muted); font-size: 14px; }
+.guided-report-view .guided-report { border: none; padding: 0; }
+.guided-report-view > .actions { margin-top: 14px; }
+.guided-session .reader { margin-top: 10px; }
+@media (max-width: 570px) {
+  .guided-session-nav { width: 100%; }
+  .guided-session-nav > button { flex: 1 0 auto; gap: 4px; padding: 5px 6px; }
+  .guided-session-nav > button svg { display: none; }
+}

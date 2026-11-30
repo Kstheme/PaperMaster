@@ -369,14 +369,6 @@ mark.reading-highlight[data-color="rose"] { background: #f8d5dc; }
 .file-code { max-height: 370px; margin-top: 8px; }
 .feedback { margin: 6px 0 12px; border-left: 2px solid var(--green); padding: 8px 12px; background: var(--tint); }
 .exercise form { display: grid; gap: 8px; }
-.guided-answer { margin-inline: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.guided-route > ol { padding-inline-start: 22px; }
-.guided-route > ol > li { padding-block: 12px; }
-.guided-route > ol > li + li { border-top: 1px solid var(--line); }
-.guided-route dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 16px; margin-block: 8px 0; }
-.guided-route dt { font-weight: 600; }
-.guided-route dd { margin: 0; }
-.guided-deferred { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-block-start: 12px; }
 .guided-revision { margin-block-start: 16px; }
 .guided-revision form { margin-block-start: 12px; }
 .guided-passage { border-inline-start: 2px solid var(--line); padding-inline-start: 14px; margin-block-end: 16px; }
