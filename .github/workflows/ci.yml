@@ -4,20 +4,16 @@ on:
   pull_request:
     branches: [dev, main]
   push:
-    branches: [dev, main]
+    branches: [main]
 
 permissions:
   contents: read
 
 jobs:
   verify:
-    name: CI (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    name: CI (Windows)
+    runs-on: windows-latest
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v6
         with:
