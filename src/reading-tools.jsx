@@ -4,9 +4,14 @@ import { Markdown } from './markdown.jsx';
 import { useLocale } from './locale.jsx';
 import { ConnectionPicker, EffortField, EffortInfo, EvidenceLinks, useAction, useCodexCatalog, useConnectionChoice } from './workbench-fields.jsx';
 
-export function Followups({ job, library, intent, initialThread, onNote, onError }) {
+const running = turn => turn?.status === 'running';
+
+export function Followups({ job, library, open, onHide, intent, currentChapter, initialThread, initialTurn, onNote, onError }) {
+  const selectedKey = 'papermaster.followup.thread.' + job.id;
   const [threads, setThreads] = useState([]);
-  const [threadId, selectThread] = useState(initialThread || '');
+  const [loaded, setLoaded] = useState(false);
+  const [threadId, selectThread] = useState(() => initialThread || localStorage.getItem(selectedKey));
+  const [origin, setOrigin] = useState(null);
   const [question, setQuestion] = useState('');
   const [connection, setConnection] = useConnectionChoice(library, job.connectionId);
   const [effort, setEffort] = useState('connection');
@@ -14,48 +19,115 @@ export function Followups({ job, library, intent, initialThread, onNote, onError
   const [message, setMessage] = useState('');
   const [run, busy] = useAction(onError);
   const pending = useRef(null);
-  const panel = useRef(null);
+  const input = useRef(null);
+  const turns = useRef(null);
+  const appliedLink = useRef(false);
   const chosen = library.connections.find(item => item.id === connection);
-  const catalog = useCodexCatalog(chosen?.provider === 'codex');
+  const catalog = useCodexCatalog(open && chosen?.provider === 'codex');
   const { t } = useLocale();
   const connectionLabels = { label: t('connection'), placeholder: t('chooseConnection'), localModel: t('localModel') };
-  const path = 'jobs/' + job.id;
+  const path = 'jobs/' + job.id + '/followups';
   const thread = threads.find(item => item.id === threadId);
-  const position = intent?.position || thread?.turns.at(-1)?.position;
+  const latest = thread?.turns.at(-1);
+  const incomplete = latest?.status && latest.status !== 'completed';
+  const position = thread?.origin || origin || currentChapter;
+  const generating = threads.some(item => running(item.turns.at(-1)));
+
   useEffect(() => {
+    if (busy) return;
     let ignore = false;
-    api(path + '/followups').then(items => {
-      if (ignore) return;
-      setThreads(items);
-      selectThread(current => items.some(item => item.id === current) ? current : '');
-    })
-      .catch(error => { if (!ignore) onError(error.message); });
-    return () => { ignore = true; };
-  }, [path, onError]);
-  useEffect(() => { if (intent && panel.current) panel.current.open = true; }, [intent]);
+    let timer;
+    async function refresh() {
+      try {
+        const items = await api(path);
+        if (ignore) return;
+        setThreads(items);
+        setLoaded(true);
+        selectThread(current => current === '' || items.some(item => item.id === current) ? current
+          : (items.find(item => running(item.turns.at(-1))) || items[0])?.id || '');
+        if (items.some(item => running(item.turns.at(-1)))) timer = setTimeout(refresh, 400);
+      } catch (error) {
+        if (ignore) return;
+        if (open || generating) timer = setTimeout(refresh, 1500);
+        if (open) onError(error.message);
+      }
+    }
+    if (open || generating) refresh();
+    return () => { ignore = true; clearTimeout(timer); };
+  }, [path, open, busy, generating, onError]);
+
+  useEffect(() => {
+    if (threadId) localStorage.setItem(selectedKey, threadId);
+    else if (threadId === '') localStorage.removeItem(selectedKey);
+  }, [selectedKey, threadId]);
+
+  useEffect(() => {
+    if (!intent) return;
+    resetComposer('');
+    setOrigin(intent.position);
+    input.current?.focus({ preventScroll: true });
+  }, [intent]);
+
+  const latestId = latest?.id;
+  useEffect(() => {
+    const scroller = turns.current;
+    if (!open || !latestId || !scroller) return;
+    const linked = !appliedLink.current && threadId === initialThread && initialTurn;
+    const target = linked && document.getElementById('followup-turn-' + initialTurn);
+    const latestTurn = document.getElementById('followup-turn-' + latestId);
+    const turn = target || latestTurn;
+    if (turn) scroller.scrollTop += turn.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    appliedLink.current ||= Boolean(target);
+  }, [open, threadId, latestId, initialThread, initialTurn]);
+
+  function resetComposer(id) {
+    selectThread(id);
+    setQuestion('');
+    setDraft(null);
+    setMessage('');
+    pending.current = null;
+  }
+
+  function newQuestion() {
+    resetComposer('');
+    setOrigin(null);
+    input.current?.focus({ preventScroll: true });
+  }
+
+  function remember(next) {
+    setThreads(items => [next, ...items.filter(item => item.id !== next.id)]);
+  }
 
   function ask(event) {
     event.preventDefault();
     const text = question.trim();
-    if (!text || (!position && !thread)) return;
-    if (pending.current?.question !== text || pending.current.selected !== threadId) {
+    if (!loaded || busy || !text || !position || incomplete) return;
+    if (pending.current?.question !== text || pending.current?.selected !== threadId) {
       pending.current = { question: text, selected: threadId, threadId: threadId || crypto.randomUUID(), turnId: crypto.randomUUID() };
     }
-    const { selected, ...request } = pending.current;
+    const attempt = pending.current;
+    const { selected, ...request } = attempt;
     run(async () => {
-      const next = await api(path + '/followups', { method: 'POST', json: { ...request, position, connectionId: connection, effort } });
-      setThreads(current => [next, ...current.filter(item => item.id !== next.id)]);
-      selectThread(next.id);
-      setQuestion('');
-      setEffort('connection');
-      pending.current = null;
+      const next = await api(path + '?background=1', { method: 'POST', json: { ...request, position, connectionId: connection, effort } });
+      remember(next);
+      if (pending.current !== attempt) return;
+      resetComposer(next.id);
     });
+  }
+
+  function stop(turn) {
+    run(async () => remember(await api(path + '/' + thread.id + '/stop', { method: 'POST', json: { turnId: turn.id, attempt: turn.attempt } })));
+  }
+
+  function retry(turn) {
+    run(async () => remember(await api(path + '?background=1', { method: 'POST',
+      json: { threadId: thread.id, turnId: turn.id, retryAttempt: turn.attempt, connectionId: connection, effort } })));
   }
 
   function startDraft(turn, container, chosenThread) {
     const selection = window.getSelection();
-    const text = selection && container.contains(selection.anchorNode) && container.contains(selection.focusNode) ? selection.toString().trim() : '';
-    setDraft({ thread: chosenThread.id, turn: turn.id, text: (text || turn.answer).slice(0, 12000), observation: '', kind: 'observation',
+    const text = selection && container?.contains(selection.anchorNode) && container.contains(selection.focusNode) ? selection.toString().trim() : '';
+    setDraft({ thread: chosenThread.id, turn: turn.id, text: (text || turn.answer).slice(0, 28000), observation: '', kind: 'observation',
       evidence: turn.evidence.map((_, index) => index), sources: turn.evidence, position: turn.position, saveId: crypto.randomUUID() });
     setMessage('');
   }
@@ -63,42 +135,41 @@ export function Followups({ job, library, intent, initialThread, onNote, onError
   function deleteThread() {
     if (!thread || !confirm(t('deleteFollowupConfirm'))) return;
     run(async () => {
-      await api(path + '/followups/' + thread.id, { method: 'DELETE' });
+      await api(path + '/' + thread.id, { method: 'DELETE' });
       setThreads(current => current.filter(item => item.id !== thread.id));
-      selectThread('');
-      setQuestion('');
-      setDraft(null);
-      pending.current = null;
+      newQuestion();
       setMessage('followupDeleted');
     });
   }
 
-  return <details className="panel workspace-tool" id={'followups-' + job.id} ref={panel} open>
-    <summary>{t('followups')}</summary>
-    <div className="actions followup-actions">
-      <button type="button" onClick={() => { selectThread(''); setQuestion(''); setDraft(null); setMessage(''); }} disabled={busy}>{t('newFollowup')}</button>
-      {thread && <button type="button" onClick={deleteThread} disabled={busy}>{t('deleteFollowup')}</button>}
-      <button type="button" onClick={() => { panel.current.open = false; panel.current.querySelector('summary').focus(); }}>{t('collapseFollowup')}</button>
+  return <aside className="followup-sidebar" id={'followups-' + job.id} aria-label={t('followups')} hidden={!open}>
+    <header className="followup-header">
+      <h3>{t('followups')}</h3>
+      <button type="button" onClick={onHide}>{t('collapseFollowup')}</button>
+    </header>
+    <div className="actions">
+      <button type="button" onClick={newQuestion} disabled={busy}>{t('newFollowup')}</button>
+      {thread && <button type="button" onClick={deleteThread} disabled={busy || running(latest)}>{t('deleteFollowup')}</button>}
     </div>
-    {threads.length > 0 && <label>{t('followupHistory')}<select value={threadId} onChange={event => { selectThread(event.target.value); setDraft(null); }} disabled={busy}>
+    {threads.length > 0 && <label>{t('followupHistory')}<select value={threadId ?? ''} onChange={event => {
+      if (!event.target.value) newQuestion();
+      else resetComposer(event.target.value);
+    }} disabled={busy}>
       <option value="">{t('newQuestionOption')}</option>
-      {threads.map(item => <option key={item.id} value={item.id}>{item.origin.title} · {item.turns[0].question.slice(0, 50)}</option>)}
+      {threads.map(item => <option key={item.id} value={item.id}>{item.origin.title} · {item.turns[0].question.slice(0, 50)}
+        {running(item.turns.at(-1)) ? ' · ' + t('draft.generating') : ''}</option>)}
     </select></label>}
-    {thread?.turns.map(turn => <Turn key={turn.id} turn={turn} onDraft={container => startDraft(turn, container, thread)}/>)}
-    {position && <div className="reading-context"><small>{t('currentPosition', { title: position.title })}</small>
-      {position.text && <blockquote>{position.text}</blockquote>}</div>}
-    <form className="settings-form" onSubmit={ask}>
-      <label>{t('followupQuestion')}<textarea rows={3} value={question} onChange={event => setQuestion(event.target.value)} required maxLength={4000}
-        placeholder={t('followupPlaceholder')}/></label>
-      <div className="input-row"><ConnectionPicker library={library} value={connection} onChange={setConnection} {...connectionLabels}/>
-        <EffortField connection={chosen} catalog={catalog} value={effort} onChange={setEffort} inherit localize label={t('effort')}/></div>
-      <div className="actions"><button className="primary" disabled={busy || !connection || (!position && !thread)}>
-        {busy ? t('followupBusy') : t('sendFollowup')}</button></div>
-    </form>
+    <div className="followup-scroll" ref={turns}>
+    {thread?.turns.map(turn => <Turn key={turn.id} turn={turn} busy={busy} canRetry={Boolean(connection)}
+      onStop={() => stop(turn)} onRetry={() => retry(turn)} onContinue={() => input.current?.focus()}
+      onDraft={container => {
+        startDraft(turn, container, thread);
+        requestAnimationFrame(() => turns.current?.querySelector('.note-preview textarea')?.focus());
+      }}/>)}
     {draft && <form className="settings-form note-preview" onSubmit={event => {
       event.preventDefault();
       run(async () => {
-        await api(path + '/followup-note/' + draft.thread, { method: 'POST',
+        await api('jobs/' + job.id + '/followup-note/' + draft.thread, { method: 'POST',
           json: { turnId: draft.turn, text: draft.text, observation: draft.observation, kind: draft.kind, evidence: draft.evidence, saveId: draft.saveId } });
         setDraft(null);
         setMessage('addedToNote');
@@ -107,7 +178,7 @@ export function Followups({ job, library, intent, initialThread, onNote, onError
     }}>
       <h3>{t('saveToMainNote')}</h3>
       <p className="muted">{t('questionPosition', { title: draft.position.title })}</p>
-      <label>{t('contentToSave')}<textarea rows={5} value={draft.text} maxLength={12000} required onChange={event => setDraft({ ...draft, text: event.target.value })}/></label>
+      <label>{t('contentToSave')}<textarea rows={5} value={draft.text} maxLength={28000} required onChange={event => setDraft({ ...draft, text: event.target.value })}/></label>
       {!!draft.sources.length && <fieldset><legend>{t('keptEvidence')}</legend>{draft.sources.map((item, index) =>
         <div className="input-row" key={index}><input type="checkbox" aria-label={t('keepEvidenceN', { index: index + 1 })} checked={draft.evidence.includes(index)}
           onChange={event => setDraft({ ...draft, evidence: event.target.checked ? [...draft.evidence, index] : draft.evidence.filter(value => value !== index) })}/>
@@ -121,18 +192,47 @@ export function Followups({ job, library, intent, initialThread, onNote, onError
         <button type="button" disabled={busy} onClick={() => setDraft(null)}>{t('cancel')}</button></div>
     </form>}
     {message && <p role="status" className="message">{t(message)}</p>}
-  </details>;
+    </div>
+    {position && <div className="reading-context">
+      <small>{t('currentPosition', { title: t('mode.' + job.mode) + ' · ' + position.title })}</small>
+      {(position.component || position.repositoryStep || position.file) && <small>
+        {[position.component && t('figure.' + position.component), position.repositoryStep, position.file].filter(Boolean).join(' · ')}
+      </small>}
+      {position.text && <blockquote tabIndex={0}>{position.text}</blockquote>}
+    </div>}
+    <form className="settings-form" onSubmit={ask}>
+      <label>{t('followupQuestion')}<textarea ref={input} rows={3} value={question} onChange={event => setQuestion(event.target.value)} required maxLength={4000}
+        placeholder={t('followupPlaceholder')}/></label>
+      <div className="input-row"><ConnectionPicker library={library} value={connection} onChange={setConnection} {...connectionLabels}/>
+        <EffortField connection={chosen} catalog={catalog} value={effort} onChange={setEffort} inherit localize label={t('effort')}/></div>
+      <div className="actions"><button className="primary" disabled={!loaded || busy || incomplete || !connection || !position || !question.trim()}>
+        {t('sendFollowup')}</button></div>
+    </form>
+  </aside>;
 }
 
-function Turn({ turn, onDraft }) {
+function Turn({ turn, busy, canRetry, onStop, onRetry, onContinue, onDraft }) {
   const { t } = useLocale();
   const answer = useRef(null);
-  return <details className="followup-turn" open>
-    <summary>{turn.question}</summary><p className="muted">{turn.position.title} · {turn.model}</p>
-    <div ref={answer}><Markdown>{turn.answer}</Markdown></div>
-    <EvidenceLinks items={turn.evidence}/>
-    {!turn.evidence.length && <p className="muted">{t('originalEvidencePending')}</p>}
-    <div className="row-between"><EffortInfo entry={turn} localize/>
-      <button onMouseDown={event => event.preventDefault()} onClick={() => onDraft(answer.current)}>{t('excerptToNote')}</button></div>
+  const complete = !turn.status || turn.status === 'completed';
+  return <details className="followup-turn" id={'followup-turn-' + turn.id} open>
+    <summary>{turn.question}</summary>
+    {turn.model && <p className="muted">{turn.position.title} · {turn.model}</p>}
+    {turn.answer && <div ref={answer}><Markdown>{turn.answer}</Markdown></div>}
+    {complete ? <>
+      <EvidenceLinks items={turn.evidence}/>
+      {!turn.evidence.length && <p className="muted">{t('originalEvidencePending')}</p>}
+      <EffortInfo entry={turn} localize/>
+      <div className="actions">
+        <button type="button" onMouseDown={event => event.preventDefault()} onClick={() => onDraft(answer.current)}>{t('excerptToNote')}</button>
+        <button type="button" onClick={onContinue}>{t('continueFollowup')}</button>
+      </div>
+    </> : <div className="actions">
+      <p role="status" className="muted">{running(turn) ? t('draft.generating') : t('draft.incomplete')}</p>
+      {running(turn)
+        ? <button type="button" disabled={busy} onClick={onStop}>{t('stopGeneration')}</button>
+        : <button type="button" disabled={busy || !canRetry} onClick={onRetry}>{t('retryFollowup')}</button>}
+      {turn.error && <p role="alert" className="muted">{turn.error}</p>}
+    </div>}
   </details>;
 }

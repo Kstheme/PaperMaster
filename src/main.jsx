@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import * as Tabs from '@radix-ui/react-tabs';
 import { ArrowDownToLine, ArrowUpRight, BookOpen, Braces, ChevronRight, FileText, KeyRound, Layers3, Plus, Search, Sparkles } from 'lucide-react';
@@ -437,8 +437,12 @@ function RepositoryPanel({ paperId, repoId, onError, panelId, onAsk, section }) 
 function JobView({ job, paper, library, onJob, onError, onNote }) {
   const [resumeConnection, setResumeConnection] = useConnectionChoice(library, job.connectionId);
   const [resumeEffort, setResumeEffort] = useState(job.effort || 'connection');
-  const [followupsOpen, setFollowupsOpen] = useState(incoming.get('job') === job.id && incoming.has('thread'));
+  const linkedFollowup = incoming.get('job') === job.id && incoming.has('thread');
+  const sidebarKey = 'papermaster.followup.open.' + job.id;
+  const [followupsOpen, setFollowupsOpen] = useState(() => linkedFollowup || localStorage.getItem(sidebarKey) === '1');
   const [intent, setIntent] = useState(null);
+  const [chapter, setChapter] = useState(() => localStorage.getItem('papermaster.chapter.' + job.id));
+  const followupToggle = useRef(null);
   const [statusMessage, setStatusMessage] = useState('');
   const [sendImages, setSendImages] = useState(true);
   const [run, busy] = useAction(onError);
@@ -448,6 +452,8 @@ function JobView({ job, paper, library, onJob, onError, onNote }) {
   const isLesson = job.mode === 'guided' && !guided && job.status === 'completed';
   const visible = showSections(job);
   const readable = sectionsWithDraft(visible, job.draft, active(job.status));
+  const canFollow = job.references.length === 1 && job.mode !== 'compare' && visible.some(item => item.markdown);
+  const currentChapter = visible.find(item => item.key === chapter && item.markdown);
   const figures = job.interaction ? Object.groupBy(figureKeys(job), key => figureChapter(job.mode, key)) : undefined;
   const canUpgrade = !guided && !active(job.status) && (job.mode === 'repo' ? (!job.repoWalkthroughVersion || !job.interaction)
     : ['skim', 'deep', 'guided'].includes(job.mode) && !(job.formatVersion >= 4));
@@ -464,8 +470,12 @@ function JobView({ job, paper, library, onJob, onError, onNote }) {
 
   function openFollowup(position) {
     setIntent({ position });
-    setFollowupsOpen(true);
-    requestAnimationFrame(() => document.getElementById('followups-' + job.id)?.scrollIntoView({ block: 'start' }));
+    toggleFollowups(true);
+  }
+  function toggleFollowups(open) {
+    setFollowupsOpen(open);
+    localStorage.setItem(sidebarKey, open ? '1' : '0');
+    if (!open) followupToggle.current?.focus({ preventScroll: true });
   }
   function append(section) {
     run(async () => {
@@ -474,7 +484,8 @@ function JobView({ job, paper, library, onJob, onError, onNote }) {
       onNote();
     });
   }
-  return <>
+  return <div className={'reading-workspace' + (canFollow && followupsOpen ? ' reading-with-followups' : '')}>
+    <div className="reading-main">
     <section className="run" aria-label={t('readingTask')}>
       <div className="run-info">
         <h2>{t('mode.' + job.mode)}</h2>
@@ -487,6 +498,8 @@ function JobView({ job, paper, library, onJob, onError, onNote }) {
       </div>}
       {job.error && <p className="error" role="alert">{job.error}</p>}
       <div className="actions">
+        {canFollow && <button ref={followupToggle} type="button" aria-controls={'followups-' + job.id}
+          aria-expanded={followupsOpen} onClick={() => toggleFollowups(!followupsOpen)}>{t('followups')}</button>}
         {active(job.status) && <button disabled={busy} onClick={() => run(async () => onJob(await api(path + '/stop', { method: 'POST' })))}>{t('stopGeneration')}</button>}
         {canResume && <>
           <ConnectionPicker library={library} value={resumeConnection} onChange={setResumeConnection} {...connectionLabels}/>
@@ -514,7 +527,7 @@ function JobView({ job, paper, library, onJob, onError, onNote }) {
     {!job.integratedRepo && repositoryPanel}
     {isLesson && <a className="exercise-link" href="#guided-exercise">{t('jumpExercise')}</a>}
     {readable.length > 0 && <Reader key={job.id} id={job.id} sections={readable} busy={busy} repo={repo}
-      onTool={job.mode !== 'compare' ? openFollowup : undefined}
+      onTool={canFollow ? openFollowup : undefined} onChapter={setChapter}
       figures={figures} renderFigure={(name, onTool) => <ReadingFigure name={name} job={job} repo={repo} busy={busy} onNote={onNote} onTool={onTool}
         onRetry={key => run(async () => onJob(await api(path + '/component/' + key, { method: 'POST' })))}/>}
       onNote={onNote} canAppendNote={job.status === 'completed' && job.mode !== 'compare'}
@@ -522,11 +535,14 @@ function JobView({ job, paper, library, onJob, onError, onNote }) {
     {guided && <GuidedOverviewSources evidence={visible[0]?.evidence}/>}
     {guided && job.guidedPlan && <GuidedReading plan={job.guidedPlan} position={job.guidedPosition}/>}
     {job.integratedRepo && repositoryPanel}
-    {followupsOpen && <Followups job={job} library={library} intent={intent}
-      initialThread={incoming.get('job') === job.id ? incoming.get('thread') : undefined} onNote={onNote} onError={onError}/>}
     <ReadingSources job={job}/>
     {isLesson && <Exercise key={job.id} job={job} library={library} onError={onError}/>}
-  </>;
+    </div>
+    {canFollow && <Followups job={job} library={library} open={followupsOpen} onHide={() => toggleFollowups(false)}
+      intent={intent} currentChapter={currentChapter && { section: currentChapter.key, title: currentChapter.title }}
+      initialThread={linkedFollowup ? incoming.get('thread') : undefined} initialTurn={linkedFollowup ? incoming.get('turn') : undefined}
+      onNote={onNote} onError={onError}/>}
+  </div>;
 }
 
 function Exercise({ job, library, onError }) {

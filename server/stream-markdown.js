@@ -110,9 +110,9 @@ export function renderableStreamMarkdown(value, { complete = false } = {}) {
   return output.join('\n\n');
 }
 
-export function observeRenderableMarkdown(onMarkdown) {
+export function observeRenderableMarkdown(onMarkdown, field = 'markdown') {
   let boundary = -1;
-  return observeJsonText('markdown', (text, options) => {
+  return observeJsonText(field, (text, options) => {
     const nextBoundary = Math.max(text.lastIndexOf('\n'), text.lastIndexOf('\r'));
     if (!options.complete && boundary === nextBoundary) return;
     boundary = nextBoundary;

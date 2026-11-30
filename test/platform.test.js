@@ -2275,8 +2275,15 @@ test('guided reading streams a pinned paper overview, validates its route, and r
   let paper;
   const remoteFetch = async (url, { body, signal }) => {
     const prompt = JSON.parse(body).input;
-    assert.match(prompt, /^Task: PaperMaster guided /);
     const source = JSON.parse(prompt.split('\n\n').at(-1));
+    if (source.question === 'Why rank the candidates?') {
+      assert.equal(source.position.section, 'overview');
+      assert.match(source.pages[0].text, new RegExp(quote));
+      assert.doesNotMatch(prompt, new RegExp(alternate));
+      assert.equal(source.commit, undefined);
+      return fixtureStream(url, { answer: 'Ranking determines which candidate is selected.', evidence: [ref] });
+    }
+    assert.match(prompt, /^Task: PaperMaster guided /);
     assert.equal(source.paper.versionId, paper.versionId);
     assert.match(source.pages[0].text, new RegExp(quote));
     assert.doesNotMatch(prompt, new RegExp(alternate));
@@ -2395,10 +2402,23 @@ test('guided reading streams a pinned paper overview, validates its route, and r
   assert.equal(planCalls, 3);
   assert.equal((await call(path + '/exercise', { expected: 409 })).code, 'guided_version');
 
+  const threadId = randomUUID();
+  const turnId = randomUUID();
+  const followup = await call(path + '/followups', { json: {
+    threadId, turnId, question: 'Why rank the candidates?', position: { section: 'overview' },
+  } });
+  assert.equal(followup.turns[0].status, 'completed');
+  assert.equal(followup.turns[0].evidence[0].versionId, paper.versionId);
+  const note = await call(path + '/followup-note/' + threadId, { json: {
+    turnId, text: 'Ranking determines selection.', saveId: randomUUID(),
+  } });
+  assert.match(note.markdown, /Ranking determines selection\./);
+
   await app.close();
   app = await createApp(options);
   headers = await sessionHeaders(app);
   assert.deepEqual(await call(path), completed);
+  assert.deepEqual(await call(path + '/followups'), [followup]);
 });
 
 test('related papers update only eligible version pairs and preserve valid historical evidence through a local retry', async t => {
@@ -3007,4 +3027,141 @@ test('import targets accept only the supported public hosts', () => {
   assert.equal(githubLink('https://github.com/tensorflow/tensor2tensor.git'), 'https://github.com/tensorflow/tensor2tensor');
   assert.throws(() => arxivLink('https://arxiv.org.example/pdf/1706.03762'));
   assert.throws(() => githubLink('https://github.com@localhost/private/repo'));
+});
+
+
+test('sidebar follow-ups recover one pinned turn across disconnect, stop, failure and restart', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'papermaster-sidebar-'));
+  const quote = 'A bounded candidate set limits the search.';
+  const calls = [];
+  let phase = 'hold';
+  const codex = {
+    models: async () => ({ models: [] }),
+    generate: async ({ prompt, onDelta, model, signal }) => {
+      const input = JSON.parse(prompt.split('\n\n').at(-1));
+      calls.push(input);
+      if (phase === 'hold') {
+        onDelta('{"answer":"A visible paragraph.\\n\\n$$\\nx+');
+        await delay(60_000, undefined, { signal });
+      }
+      if (phase === 'fail') throw new Error('fixture failure');
+      const value = { answer: 'Completed explanation.\n\nA second paragraph.',
+        evidence: [{ kind: 'paper', page: 1, quote }, { kind: 'paper', page: 1, quote: 'Invented source' }] };
+      onDelta(JSON.stringify(value));
+      return { text: JSON.stringify(value), model };
+    },
+  };
+  let app = await createApp({ directory, codex });
+  t.after(async () => { await app.close(); await rm(directory, { recursive: true, force: true, maxRetries: 3 }); });
+  let headers = await sessionHeaders(app);
+  async function call(path, { method = 'GET', json, status = 200 } = {}) {
+    const response = await fetch(app.url + '/api/' + path, { method,
+      headers: { ...headers, ...(json && { 'content-type': 'application/json' }) }, body: json && JSON.stringify(json) });
+    const value = await response.json();
+    assert.equal(response.status, status, path + ' ' + JSON.stringify(value));
+    return value;
+  }
+  const upload = await fetch(app.url + '/api/papers?name=sidebar.pdf', {
+    method: 'POST', headers: { ...headers, 'content-type': 'application/pdf' },
+    body: pdf('Sidebar fixture', quote + ' This study compares the methods, explains their assumptions, and reports experimental outcomes.'),
+  });
+  assert.equal(upload.status, 201);
+  const paper = await upload.json();
+  const connection = await call('connections', { method: 'POST', status: 201, json: { provider: 'codex', model: 'fixture' } });
+  const job = { id: randomUUID(), mode: 'deep', status: 'completed', connectionId: connection.id,
+    references: [{ id: paper.id, versionId: paper.versionId }],
+    sections: [{ key: 'mechanism', title: 'Mechanism', markdown: 'A mechanism.' },
+      { key: 'overview', title: 'Overview', markdown: 'An overview.' }],
+    interaction: { components: { formula: { status: 'ready', source: { page: 1 } } } } };
+  const oldPosition = { section: 'overview', title: 'Overview', text: '' };
+  const legacy = { id: randomUUID(), jobId: job.id, origin: oldPosition, turns: [
+    { id: randomUUID(), question: 'Old question', position: oldPosition, answer: 'Old answer', evidence: [] },
+  ] };
+  const stored = await openLibrary(directory);
+  stored.put('jobs', job);
+  stored.put('followups', legacy);
+  stored.close();
+
+  const path = 'jobs/' + job.id + '/followups';
+  const input = { threadId: randomUUID(), turnId: randomUUID(), question: 'Why bound the candidates?',
+    position: { section: 'mechanism', component: 'formula', text: 'A selected formula' } };
+  const post = json => call(path + '?background=1', { method: 'POST', json, status: 202 });
+  const stop = attempt => call(path + '/' + input.threadId + '/stop', {
+    method: 'POST', json: { turnId: input.turnId, attempt },
+  });
+  const last = thread => thread.turns.at(-1);
+  async function waitFor(threadId, matches) {
+    for (let index = 0; index < 100; index++) {
+      const thread = (await call(path)).find(item => item.id === threadId);
+      if (thread && matches(last(thread))) return thread;
+      await delay(20);
+    }
+    assert.fail('Follow-up did not reach the expected state');
+  }
+
+  const [accepted, duplicate] = await Promise.all([post(input), post(input)]);
+  assert.equal(last(accepted).id, input.turnId);
+  assert.equal(last(duplicate).status, 'running');
+  const streaming = await waitFor(input.threadId, turn => Boolean(turn.answer));
+  assert.equal(last(streaming).status, 'running');
+  assert.equal(last(streaming).answer, 'A visible paragraph.');
+  assert.equal(streaming.origin.page, 1);
+  const disconnected = new AbortController();
+  const waiting = fetch(app.url + '/api/' + path, { method: 'POST',
+    headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(input), signal: disconnected.signal });
+  // A synchronous client may disconnect while the server continues the same turn.
+  await delay(20);
+  disconnected.abort();
+  await assert.rejects(waiting, { name: 'AbortError' });
+  assert.equal(last(await waitFor(input.threadId, turn => turn.status === 'running')).answer, 'A visible paragraph.');
+  assert.equal(calls.length, 1);
+  await call(path + '/' + input.threadId, { method: 'DELETE', status: 409 });
+  const stopped = await stop(1);
+  assert.deepEqual(last(stopped), { ...last(streaming), status: 'cancelled' });
+  assert.equal(last(await post(input)).status, 'cancelled', 'resending a submission never restarts it');
+
+  phase = 'fail';
+  await post({ ...input, retryAttempt: 1 });
+  const failed = await waitFor(input.threadId, turn => turn.status === 'failed');
+  assert.equal(last(failed).answer, 'A visible paragraph.');
+  await post({ ...input, retryAttempt: 1 });
+  assert.equal(calls.length, 2, 'a replay of the failed retry does not invoke the provider');
+
+  phase = 'hold';
+  await post({ ...input, retryAttempt: 2 });
+  await waitFor(input.threadId, turn => turn.attempt === 3 && calls.length === 3);
+  assert.equal(last(await stop(1)).status, 'running', 'a delayed stop cannot interrupt the next attempt');
+  await app.close();
+  app = await createApp({ directory, codex });
+  headers = await sessionHeaders(app);
+  const interrupted = await waitFor(input.threadId, turn => turn.status === 'interrupted');
+  assert.equal(last(interrupted).answer, 'A visible paragraph.');
+  assert.equal(calls.length, 3);
+  assert.deepEqual((await call(path)).find(item => item.id === legacy.id), legacy);
+
+  phase = 'finish';
+  await post({ ...input, retryAttempt: 3, question: 'replacement question', position: oldPosition });
+  const completed = await waitFor(input.threadId, turn => turn.status === 'completed');
+  assert.equal(completed.turns.length, 1);
+  assert.equal(last(completed).question, input.question);
+  assert.equal(last(completed).id, input.turnId);
+  assert.equal(last(completed).answer, 'Completed explanation.\n\nA second paragraph.');
+  assert.equal(last(completed).evidence.length, 1);
+
+  const next = await call(path, { method: 'POST', json: { ...input, turnId: randomUUID(), question: 'And why?',
+    position: oldPosition } });
+  assert.deepEqual(last(next).position, completed.origin);
+  assert.equal(calls.at(-1).history[0].answer, last(completed).answer);
+  const separate = await call(path, { method: 'POST', json: { ...input, threadId: randomUUID(), turnId: randomUUID(),
+    position: { ...oldPosition, text: 'An overview', at: 0 } } });
+  assert.equal(separate.origin.section, 'overview');
+  assert.equal(separate.origin.at, 0);
+  assert.deepEqual(calls.at(-1).history, []);
+  const save = { turnId: input.turnId, text: 'Edited excerpt', saveId: randomUUID() };
+  const note = await call('jobs/' + job.id + '/followup-note/' + input.threadId, { method: 'POST', json: save });
+  assert.match(note.markdown, /chapter=mechanism&thread=[^&]+&turn=[^&]+&component=formula/);
+  assert.match(note.markdown, /Edited excerpt/);
+  assert.ok(note.markdown.includes('pdf=' + paper.versionId));
+  assert.doesNotMatch(note.markdown, /Completed explanation/);
+  assert.equal((await call('jobs/' + job.id + '/followup-note/' + input.threadId, { method: 'POST', json: save })).revision, note.revision);
 });

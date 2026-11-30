@@ -74,10 +74,22 @@ export function selectionBox() {
   if (!selection?.rangeCount || selection.isCollapsed) return null;
   const rect = selection.getRangeAt(0).getBoundingClientRect();
   if (!rect || (!rect.width && !rect.height)) return null;
-  const width = 336;
+  const width = 456;
   const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
   const top = rect.top > 52 ? rect.top - 42 : Math.min(rect.bottom + 8, window.innerHeight - 48);
   return { top, left };
+}
+
+export function scrollToReadingOffset(root, offset) {
+  if (!root || !Number.isSafeInteger(offset) || offset < 0) return false;
+  for (const node of markdownTextNodes(root)) {
+    if (offset < node.length) {
+      node.parentElement.scrollIntoView({ block: 'center' });
+      return true;
+    }
+    offset -= node.length;
+  }
+  return false;
 }
 
 export function clearReadingHighlights(root) {
