@@ -80,7 +80,7 @@
 .lab-results { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,145px),1fr)); margin: 16px 0; gap: 8px; }
 .lab-results > div { background: var(--inset); padding: 8px 10px; border-radius: 6px; min-width: 0; }
 .lab-results dt { color: var(--muted); font-size: 13px; }
-.lab-results dd { margin: 3px 0 0; font-family: "Cascadia Mono", Consolas, monospace; overflow-wrap: anywhere; }
+.lab-results dd { color: var(--signal); margin: 3px 0 0; font-family: "Cascadia Mono", Consolas, monospace; overflow-wrap: anywhere; }
 .lab-bars { padding: 0; margin: 8px 0 0; list-style: none; display: grid; gap: 7px; }
 .lab-bars li { display: grid; grid-template-columns: minmax(70px,.9fr) minmax(44px,1.1fr) auto; align-items: center; gap: 7px; font-size: 12px; }
 .lab-bars i { display: block; height: 6px; min-width: 0; border-radius: 1px; }
@@ -119,21 +119,6 @@
   .lab-input input[type="range"] { min-height: 44px; }
 }
 .reading-card.engineering-card {
-  color-scheme: dark;
-  --background: var(--studio-background);
-  --surface: var(--studio-surface);
-  --inset: var(--studio-inset);
-  --text: var(--studio-text);
-  --muted: var(--studio-muted);
-  --accent: var(--studio-accent);
-  --tint: var(--studio-tint);
-  --line: var(--studio-line);
-  --line-strong: #83907c;
-  --signal: #f5c791;
-  --signal-tint: #3a3228;
-  --error: #f0b2a8;
-  --error-tint: #3a2824;
-  --diagram-grid: var(--studio-line);
   color: var(--text);
   background: var(--surface);
   border: 1px solid var(--line);

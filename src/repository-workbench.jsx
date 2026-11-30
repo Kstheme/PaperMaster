@@ -1,3 +1,4 @@
+import { useResolvedTheme } from './reader-theme.jsx';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import * as Tabs from '@radix-ui/react-tabs';
 import { ArrowUpRight, GitCommitHorizontal } from 'lucide-react';
@@ -140,6 +141,7 @@ function Scenarios({ current, choose }) {
 function AngleSample({ angle, answer, scenario, onScenario, onAngle }) {
   const { t } = useLocale();
   const id = useId();
+  const resolvedTheme = useResolvedTheme();
   const canvas = useRef(null);
   useEffect(() => {
     const element = canvas.current;
@@ -148,7 +150,7 @@ function AngleSample({ angle, answer, scenario, onScenario, onAngle }) {
     resize.observe(element);
     draw();
     return () => resize.disconnect();
-  }, [angle, answer]);
+  }, [angle, answer, resolvedTheme]);
   return <div className="repository-pane repository-sample">
     <div className="repository-readout"><div><h4>{t('teachingSample')}</h4><p>{t('simulatedReading')}</p></div>
       <output><span key={scenario} className="repository-readout-change">{answer === null ? t('scenarioEmpty') : answer + '°'}</span></output></div>

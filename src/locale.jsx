@@ -2,6 +2,7 @@ import React, { createContext, useContext, useMemo } from 'react';
 
 export const copy = {
   zh: {
+    readerTheme: '阅读主题', themeSystem: '跟随系统', themeLight: '白天', themeDark: '夜晚',
     skipToReading: '跳到阅读区',
     methodTables: '主题方法表',
     backToReading: '返回阅读',
@@ -646,6 +647,7 @@ export const copy = {
     deliveryBoundary: '这份快照提供具体做法、元方法、适用前提、结果和出处，供下游评估迁移。目标任务、结果预测和实验设计由下游完成。',
   },
   en: {
+    readerTheme: 'Reader theme', themeSystem: 'Follow system', themeLight: 'Day', themeDark: 'Night',
     skipToReading: 'Skip to the reading area',
     methodTables: 'Method tables',
     backToReading: 'Back to reading',
