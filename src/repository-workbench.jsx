@@ -1,7 +1,8 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import * as Tabs from '@radix-ui/react-tabs';
 import { ArrowUpRight, GitCommitHorizontal } from 'lucide-react';
-import { EvidenceLinks } from './workbench-fields.jsx';
+import { EvidenceLinks } from './evidence-card.jsx';
+import { readerEvidenceHref } from '../server/evidence.js';
 import { Markdown } from './markdown.jsx';
 import { ReadingCard } from './reading-card.jsx';
 import { MotionTabsList, positionHighlight } from './interface-motion.jsx';
@@ -41,9 +42,9 @@ export function RepositoryWorkbench({ guide, repo, onTool, initialStep }) {
     <Markdown key={index}>{'$' + part.trim() + '$'}</Markdown>)}</div>;
   const practiceStep = guide.demo === 'angle' ? guide.nodes.find(node => node.id === 'measure-angle') : quizStep;
   const evidenceStep = view === 'practice' ? practiceStep : current;
-  const evidenceReady = view !== 'practice' || guess !== null;
   const evidenceItems = evidenceStep?.evidence || [];
-  const showSnippet = Boolean(evidenceReady && evidenceStep?.snippet && view !== 'mapping');
+  const hasImplementation = evidenceItems.some(item => item.kind === 'code' && readerEvidenceHref(item));
+  const showSnippet = hasImplementation && evidenceStep?.snippet && view !== 'mapping';
   const followTarget = evidenceStep || current;
   const followCode = followTarget.evidence?.find(item => item.kind === 'code');
   const followup = onTool && <button type="button" onClick={() => onTool([followTarget.title, followTarget.operation].filter(Boolean).join('\n'),
@@ -89,7 +90,8 @@ export function RepositoryWorkbench({ guide, repo, onTool, initialStep }) {
               </div>
               <div><h4>{t('codeSide')}</h4>
                 <Markdown>{current.operation}</Markdown>
-                {current.snippet && <pre className="file-code">{current.snippet}</pre>}
+                {hasImplementation ? current.snippet && <pre className="file-code">{current.snippet}</pre>
+                  : <p className="muted">{t('implementationMissing')}</p>}
               </div>
             </div>
           </div>
@@ -112,11 +114,10 @@ export function RepositoryWorkbench({ guide, repo, onTool, initialStep }) {
           </div>
         </Tabs.Content>}
       </>}
-      evidence={evidenceReady ? <>
-        {evidenceItems.length > 0 && <EvidenceLinks items={evidenceItems} compact/>}
+      evidence={<>
+        <EvidenceLinks items={evidenceItems} implementation/>
         {showSnippet && <details key={evidenceStep.id}><summary>{t('viewStepSource')}</summary><pre className="file-code">{evidenceStep.snippet}</pre></details>}
-        {evidenceItems.length === 0 && !showSnippet && <p className="muted">{t('noStepEvidence')}</p>}
-      </> : <p className="muted">{t('evidenceAfterAnswer')}</p>}
+      </>}
       save={followup || <p className="muted">{t('cannotAskStep')}</p>}/>
   </Tabs.Root>;
 }

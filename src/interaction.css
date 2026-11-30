@@ -54,7 +54,7 @@
 .reading-card .experiment-controls select { min-height: 44px; }
 .reading-card .experiment-scroll { margin: 0; }
 .reading-card .figure-question { margin-top: 0; }
-.reading-card-evidence pre, .repository-pane pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.evidence-dialog pre, .repository-pane pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .module-detail { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); gap: 18px 28px; }
 .module-detail dl { display: grid; gap: 3px; margin: 0; }
 .module-detail dl > div { display: grid; grid-template-columns: 2.5em minmax(0, 1fr); align-items: baseline; gap: 10px; border-bottom: 1px solid var(--line); }

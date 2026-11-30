@@ -1,3 +1,4 @@
+import { EvidenceCard } from './evidence-card.jsx';
 import React, { useId } from 'react';
 import { useLocale } from './locale.jsx';
 
@@ -21,6 +22,7 @@ export function ReadingCard({
   resultLabel,
   evidence,
   evidenceLabel,
+  onEvidenceOpen,
   save,
   saveLabel,
 }) {
@@ -33,7 +35,7 @@ export function ReadingCard({
     </header>
     {actions != null && <Region className="reading-card-actions" label={actionsLabel || t('cardActions')}>{actions}</Region>}
     {result != null && <Region className="reading-card-result" label={resultLabel || t('resultLabel')}>{result}</Region>}
-    {evidence != null && <Region className="reading-card-evidence" label={evidenceLabel || t('cardEvidence')}>{evidence}</Region>}
+    {evidence != null && <EvidenceCard label={evidenceLabel} onOpen={onEvidenceOpen}>{evidence}</EvidenceCard>}
     {save != null && <Region className="reading-card-save" label={saveLabel || t('save')}>{save}</Region>}
   </section>;
 }
