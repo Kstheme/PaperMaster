@@ -28,7 +28,9 @@ test('Windows reader preserves theme, submitted demos, retries and supplements t
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     const quote = 'The two angles add to a full turn.';
-    await page.setContent('<svg width="120" height="48"><rect width="120" height="48" fill="#f32d75"/></svg><p>Figure 1: Score legend</p><p>' + quote + '</p>');
+    const formulaQuote = 'The scaled logit equals the logit divided by temperature.';
+    const paperText = quote + ' ' + formulaQuote;
+    await page.setContent('<svg width="120" height="48"><rect width="120" height="48" fill="#f32d75"/></svg><p>Figure 1: Score legend</p><p>' + paperText + '</p>');
     const pdf = await page.pdf({ printBackground: true });
     const id = randomUUID(), versionId = randomUUID(), connectionId = randomUUID();
     const question = { id: randomUUID(), prompt: { zh: '为什么回填 101°？', en: 'Why return 101°?' },
@@ -64,11 +66,19 @@ test('Windows reader preserves theme, submitted demos, retries and supplements t
     const temperature = { ...question, simulation: {
       title: 'Temperature scaling', objective: 'Compare a fixed logit at different temperatures.',
       prediction: 'How does increasing temperature affect the scaled logit?', explanation: 'Divide the logit by temperature.',
-      latex: 's=6/T', inputs: [{ id: 'T', label: 'Temperature', min: 1, max: 4, step: 1, value: 1 }],
-      steps: [{ id: 'scaled', label: 'Scaled logit', expr: ['div', 6, 'T'] }], outputs: ['scaled'], bars: ['scaled'],
-    }, prompt: { en: 'How does temperature affect the scaled logit?', zh: '温度如何影响缩放结果？' } };
+      latex: 's=L/T', inputs: [{ id: 'T', label: 'Temperature', min: 1, max: 4, step: 1, value: 1 },
+        { id: 'L', label: 'Logit', min: 2, max: 8, step: 1, value: 6 }],
+      steps: [{ id: 'scaled', label: 'Scaled logit', expr: ['div', 'L', 'T'] }], outputs: ['scaled'], bars: ['scaled'],
+    }, rubric: 'Compare two temperatures at fixed logit and explain the change.',
+    prompt: { en: 'How does temperature affect the scaled logit?', zh: '温度如何影响缩放结果？' } };
+    const temperatureModule = { ...module, title: 'Temperature scaling', evidence: [{ kind: 'paper', page: 1, quote: formulaQuote }],
+      objective: 'Explain how the inputs affect the scaled logit.', passCriteria: 'Use the requested conditions and explain the ratio.' };
     const temperatureJob = { ...guided, updated: '2024-06-15T12:00:00Z', id: randomUUID(), guidedPlan: { ...guided.guidedPlan,
-      modules: [{ ...module, questions: [temperature] }] } };
+      modules: [{ ...temperatureModule, questions: [temperature] }] } };
+    const joint = { ...temperature, prompt: { en: 'What happens when logit and temperature both double?', zh: '两者同时加倍会怎样？' },
+      rubric: 'Use both joint settings and explain why the ratio is invariant.' };
+    const jointJob = { ...temperatureJob, id: randomUUID(), updated: '2023-06-15T12:00:00Z', guidedPlan: {
+      ...guided.guidedPlan, modules: [{ ...temperatureModule, questions: [joint] }] } };
     const library = await openLibrary(directory);
     const legacyAttempt = { id: randomUUID(), targetId: question.id, questionId: question.id, depth: 0,
       answer: quote, connectionId, status: 'running', created: '2026-11-29T12:00:00Z' };
@@ -78,11 +88,12 @@ test('Windows reader preserves theme, submitted demos, retries and supplements t
       library.put('connections', { id: connectionId, provider: 'openai', credential: 'vault', label: 'Test model', model: 'fixture' });
       for (const job of [skim, reading, repoJob, oldLesson, failedCard, oldCard, mapping]) library.put('jobs', job);
       library.put('jobs', temperatureJob);
+      library.put('jobs', jointJob);
       library.put('jobs', guided);
       library.put('jobs', legacy);
       await mkdir(library.path(id, ''));
       await writeFile(library.path(id, versionId + '.pdf'), pdf);
-      await writeFile(library.path(id, versionId + '.json'), JSON.stringify([quote]));
+      await writeFile(library.path(id, versionId + '.json'), JSON.stringify([paperText]));
     } finally { library.close(); }
 
     let finishFeedback;
@@ -91,12 +102,23 @@ test('Windows reader preserves theme, submitted demos, retries and supplements t
     const options = { directory, vault: { get: async () => 'fixture' }, remoteFetch: async (url, init) => {
       calls++;
       prompts.push(JSON.parse(JSON.parse(init.body).input.split('\n\n').at(-1)));
-      const partial = calls === 2;
-      const beginning = '{"markdown":"Checking the angles.';
-      const result = JSON.stringify({ markdown: 'Checking the angles.\n\nThe conversion is correct.', assessments: [{
-        targetId: question.id, understanding: { status: partial ? 'partial' : 'passed', met: ['Angle conversion'], missing: partial ? ['Reason'] : [], excerpts: [prompts.at(-1).answer.includes(quote) ? quote : prompts.at(-1).answer] },
-        evidence, english: null,
-      }], repair: partial ? { markdown: 'Explain the subtraction.', prompt: question.prompt, rubric: question.rubric, answerLanguage: 'any' } : null, example: null });
+      const submitted = prompts.at(-1);
+      const multi = submitted.targets[0].rubric === joint.rubric;
+      const status = calls === 2 ? 'partial' : multi && !submitted.fragments ? 'unverified' : 'passed';
+      const temp = submitted.targets[0].observationInputs.some(input => input.id === 'T');
+      const cited = (submitted.fragments ?? [submitted]).flatMap(fragment => fragment.observations ?? []);
+      const observation = multi ? { kind: 'multiVariable', status: 'sufficient', citations: [1, 2],
+        feedback: 'The two cited joint settings double both inputs.' } : temp ? { kind: 'singleComparison', variable: 'T',
+        status: cited.length ? 'sufficient' : 'insufficient', citations: cited.length > 2 ? [1, 3] : cited.map((_, i) => i + 1),
+        feedback: 'At fixed logit, the two readings support the comparison.' } :
+        { kind: 'explanation', status: 'notRequired', citations: [], feedback: 'The angle conversion can be explained directly.' };
+      const opening = temp ? 'Checking the ratio.' : 'Checking the angles.';
+      const beginning = '{"markdown":"' + opening;
+      const result = JSON.stringify({ markdown: opening + '\n\n' + (status !== 'passed' ? 'Explain the reason for the result.' : 'Your explanation supports the result.'), assessments: [{
+        targetId: question.id, understanding: { status, met: status === 'unverified' ? [] : [temp ? 'Scaled logit' : 'Angle conversion'],
+          missing: status === 'passed' ? [] : ['Reason'], excerpts: status === 'unverified' ? [] : [submitted.answer.includes(quote) ? quote : submitted.answer] },
+        evidence: temp ? temperatureModule.evidence : evidence, english: null, observation,
+      }], repair: status === 'passed' ? null : { markdown: 'Explain the calculation.', prompt: submitted.targets[0].prompt, rubric: submitted.targets[0].rubric, answerLanguage: 'any' }, example: null });
       return new Response(new ReadableStream({ start(controller) {
         const send = event => controller.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(event) + '\n\n'));
         send({ type: 'response.output_text.delta', delta: beginning + '\\n\\n' });
@@ -327,10 +349,12 @@ test('Windows reader preserves theme, submitted demos, retries and supplements t
     assert.deepEqual(prompts[0].demoState, demoState);
     assert.deepEqual(prompts[0].observations, [demoState]);
     assert.deepEqual(prompts[1], prompts[0]);
+    await button('Record this observation').click();
     await answer.fill('Subtract 220 from a full turn to obtain 140.');
     await button('Submit expanded answer').click();
     await button('View learning report').waitFor();
     assert.deepEqual(prompts[2].fragments.map(item => item.demoState.values.raw), [259, 220]);
+    assert.deepEqual(prompts[2].fragments.map(item => item.observations.map(o => o.values.raw)), [[259], [220]]);
     assert.equal(prompts[2].demoState.readings.inner, 140);
     const port = Number(new URL(app.url).port);
     await app.close();
@@ -442,33 +466,78 @@ test('Windows reader preserves theme, submitted demos, retries and supplements t
     await reopened.getByRole('tab', { name: 'Reading history' }).click();
     await reopened.getByRole('button', { name: /Guided deep read.*2024/ }).click();
     const control = reopened.getByRole('spinbutton', { name: 'Temperature' });
+    const logit = reopened.getByRole('spinbutton', { name: 'Logit' });
     const record = button('Record this observation');
+    const comparison = 'Doubling temperature from 1 to 2 halves the scaled logit from 6 to 3.';
+    await answer.fill(comparison);
+    await button('Submit answer').click();
+    await reopened.getByText(/Record two observations with different values of Temperature/).waitFor();
+    await reopened.getByText('Explanation · Paper understanding verified', { exact: true }).waitFor();
+    assert.deepEqual(prompts.at(-1).observations, []);
+    const originalAttempt = (await currentJob(temperatureJob.id)).guidedExercise.attempts[0];
+    await button('Demo').click();
     for (const value of ['4', '1', '2']) {
       await control.fill(value);
+      if (value === '2') await logit.fill('8');
       await record.click();
     }
     await button('Remove Observation 1').click();
     await control.fill('3');
-    const comparison = 'Doubling temperature from 1 to 2 halves the scaled logit from 6 to 3.';
-    await answer.fill(comparison);
-    await button('Submit answer').click();
+    await answer.fill('I recorded two settings.');
+    await button('Submit expanded answer').click();
+    await reopened.getByText(/Hold these changed controls fixed when comparing Temperature: Logit \(6 → 8\)/).waitFor();
+    await button('Demo').click();
+    await logit.fill('6');
+    await control.fill('2');
+    await record.click();
+    await control.fill('3');
+    await answer.fill('At fixed logit 6, the readings are 6 and 3.');
+    await button('Submit expanded answer').click();
     await button('View learning report').waitFor();
     const submitted = prompts.at(-1);
-    assert.equal(submitted.answer, comparison);
-    assert.deepEqual(submitted.observations.map(state => [state.values.T, state.readings.scaled]), [[1, 6], [2, 3]]);
+    assert.equal(submitted.fragments[0].answer, comparison);
+    assert.deepEqual(submitted.fragments.map(f => f.observations.map(o => [o.values.T, o.readings.scaled])), [[], [[1, 6], [2, 4]], [[2, 3]]]);
     assert.deepEqual([submitted.demoState.values.T, submitted.demoState.readings.scaled], [3, 2]);
+    async function currentJob(id) {
+      const { token } = await (await fetch(app.url + '/api/session')).json();
+      const res = await fetch(app.url + '/api/jobs/' + id, { headers: { 'x-papermaster-session': token } });
+      assert.equal(res.status, 200);
+      return res.json();
+    }
+    const savedAttempts = (await currentJob(temperatureJob.id)).guidedExercise.attempts;
+    assert.deepEqual(savedAttempts[0], originalAttempt);
+    assert.deepEqual(savedAttempts.map(a => [a.result.assessments[0].observation.status, a.result.assessments[0].understanding.status]),
+      [['insufficient', 'passed'], ['insufficient', 'passed'], ['sufficient', 'passed']]);
     await app.close();
     app = await createApp({ ...options, port });
     await reopened.setViewportSize({ width: 580, height: 900 });
     await reopened.goto(link(temperatureJob));
+    assert.deepEqual((await currentJob(temperatureJob.id)).guidedExercise.attempts, savedAttempts);
     await button('Dialogue').click();
-    for (const [name, value, reading] of [['Observation 1', 1, 6], ['Observation 2', 2, 3], ['Demo at submission', 3, 2]]) {
-      const summary = reopened.getByText(name, { exact: true });
+    for (const [name, index, value, reading] of [['Observation 1', 0, 1, 6], ['Observation 2', 0, 2, 4],
+      ['Observation 3', 0, 2, 3], ['Demo at submission', 2, 3, 2]]) {
+      const summary = reopened.getByText(name, { exact: true }).nth(index);
       await summary.click();
       const details = summary.locator('..');
       assert.ok(await details.getByText(String(value), { exact: true }).first().isVisible());
       assert.ok(await details.getByText(String(reading), { exact: true }).first().isVisible());
     }
+    await reopened.goto(link(jointJob));
+    await logit.fill('4');
+    await record.click();
+    await logit.fill('8');
+    await control.fill('2');
+    await record.click();
+    await answer.fill('The two outputs are both four.');
+    await button('Submit answer').click();
+    await reopened.getByText('Sufficient observations', { exact: true }).waitFor();
+    await reopened.getByText('Explanation · Understanding criteria still to meet', { exact: true }).waitFor();
+    await button('Submit expanded answer').waitFor();
+    assert.equal((await currentJob(jointJob.id)).guidedProgress.verified, 0);
+    await answer.fill('Doubling numerator and denominator leaves their ratio unchanged.');
+    await button('Submit expanded answer').click();
+    await button('View learning report').waitFor();
+    assert.deepEqual(prompts.at(-1).fragments.map(f => f.observations.length), [2, 0]);
     assert.deepEqual(errors, []);
   } finally {
     await context?.close();
