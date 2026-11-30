@@ -26,11 +26,28 @@ export function ReadingFigure({ name, job, repo, supplements, onRetry, busy, onN
   const data = name.startsWith('formula') ? readChapterDemo(original, t, graph) : original;
   const source = record?.source ? <SourcePreview source={record.source} job={job}/> : null;
   const ask = () => onTool([data.title, data.latex, data.claim, record.source?.caption].filter(Boolean).join('\n'), { component: name });
-  const figureName = t('figure.' + name);
+  const figureName = record?.question ?? t('figure.' + name);
   const linked = new URLSearchParams(window.location.search);
   const initialStep = linked.get('job') === job.id && linked.get('component') === name ? linked.get('step') : null;
-  const section = figureChapter(job.mode, name);
+  const section = figureChapter(job, name);
   const supplement = !data && supplements && (supplements.records?.[section + '/' + name] || needsDemoSupplement({ key: section }, name, repo, job));
+  const evidence = record?.evidence ? <><EvidenceLinks items={[record.evidence]}/>{source}</> : source;
+  const readyView = data && (name.startsWith('graph')
+    ? <AnimatedGraph graph={data} name={figureName} repo={repo} initialStep={initialStep}
+      onTool={onTool && ((text, context) => onTool(text, { ...context, component: name }))} evidence={evidence}/>
+    : name.startsWith('formula')
+      ? <FormulaWorkbench key={job.id + name} demo={data} jobId={job.id} component={name}
+        implementation={repo && <FormulaSource moduleId={data.module} graph={graph} repo={repo} paperId={job.references[0]?.id}/>}
+        onNote={onNote} evidence={evidence} onAsk={onTool && ask}/>
+      : <ExperimentTable table={data} name={figureName} evidence={evidence} onAsk={onTool && ask}/>);
+  if (job.interaction.questionDemos) {
+    return <QuestionDemo key={name} name={name} primary={record.primary || (linked.get('job') === job.id && linked.get('component') === name)} question={record.question} status={record.status}>
+      {data ? readyView
+        : record.status === 'unavailable' ? <p>{record.error || t('paperEvidenceMissing')}</p>
+        : record.status === 'failed' && !(working(job) && job.onlyComponent === name) ? <ComponentState name={name} record={record} job={job} onRetry={onRetry} canRetry={!busy && !working(job)}/>
+        : <p role="status">{working(job) ? t('preparingDemo', { preparation: record.preparation }) : t('componentMissing')}</p>}
+    </QuestionDemo>;
+  }
   return <div className="chapter-figure" data-reading-figure={name}>
     {supplement ? <>
       <h3>{typeof original?.title === 'string' ? original.title : figureName}</h3>
@@ -39,14 +56,36 @@ export function ReadingFigure({ name, job, repo, supplements, onRetry, busy, onN
       {record?.status === 'failed' && <ComponentState name={name} record={record} job={job} onRetry={onRetry} canRetry={!busy && !working(job)}/>}
       <DemoSupplement section={section} kind={name} repo={repo} supplements={supplements}/>
     </> : !data ? <ComponentState name={name} record={record} job={job} onRetry={onRetry} canRetry={!busy && !working(job)}/>
-      : name.startsWith('graph') ? <AnimatedGraph graph={data} name={figureName} repo={repo} initialStep={initialStep}
-        onTool={onTool && ((text, context) => onTool(text, { ...context, component: name }))} evidence={source}/>
-        : name.startsWith('formula') ? <FormulaWorkbench key={job.id + name} demo={data} jobId={job.id} component={name}
-          implementation={repo && <FormulaSource moduleId={data.module} graph={graph} repo={repo} paperId={job.references[0]?.id}/>}
-          onNote={onNote} evidence={source} onAsk={onTool && ask}/>
-          : <ExperimentTable table={data} name={figureName} evidence={source} onAsk={onTool && ask}/>}
+      : readyView}
     {!supplement && !data && source && <EvidenceCard>{source}</EvidenceCard>}
   </div>;
+}
+
+// Snapshot before React replaces a short preparation message with the complete workbench.
+class QuestionDemo extends React.Component {
+  container = React.createRef();
+
+  getSnapshotBeforeUpdate(previous) {
+    if (previous.status === this.props.status) return null;
+    const slot = this.container.current;
+    const next = slot.nextElementSibling;
+    if (next && slot.getBoundingClientRect().bottom <= 0) return { next, top: next.getBoundingClientRect().top };
+    return null;
+  }
+
+  componentDidUpdate(previous, state, anchor) {
+    if (anchor?.next.isConnected) {
+      window.scrollBy({ top: anchor.next.getBoundingClientRect().top - anchor.top, behavior: 'instant' });
+    }
+  }
+
+  render() {
+    const { name, primary, question, children } = this.props;
+    return <details className="chapter-figure" data-reading-figure={name} ref={this.container} open={primary}>
+      <DisclosureTrigger>{question}</DisclosureTrigger>
+      {children}
+    </details>;
+  }
 }
 
 function FormulaSource({ moduleId, graph, repo, paperId }) {
@@ -105,7 +144,7 @@ export function RepositoryReading({ block, repo, onTool, initialStep }) {
 
 function ComponentState({ name, record, job, onRetry, canRetry }) {
   const { t } = useLocale();
-  const figureName = t('figure.' + name);
+  const figureName = record?.question ?? t('figure.' + name);
   const deep = job.mode === 'deep';
   const failed = record?.status === 'failed' && !(deep && working(job) && job.onlyComponent === name);
   return <div className="component-state">

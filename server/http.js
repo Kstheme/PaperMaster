@@ -373,7 +373,9 @@ async function route(req, res, url, { library, reader, models, supplementDemo, f
       if (action === 'observation' && method === 'POST') {
         const input = await body(req);
         const component = input.component ?? 'formula';
-        const demo = ['formula', 'formula2'].includes(component) && job.interaction?.components[component]?.data;
+        const formula = job.interaction?.questionDemos ? figureKeys(job).includes(component) && component.startsWith('formula')
+          : ['formula', 'formula2'].includes(component);
+        const demo = formula && job.interaction?.components[component]?.data;
         if (!demo) throw new AppError('找不到可保存的公式演示。', 404);
         if (!input.values || Array.isArray(input.values) || typeof input.values !== 'object' ||
           !demo.inputs.every(item => Number.isFinite(input.values[item.id]))) throw new AppError('试算输入不完整。');
@@ -567,9 +569,10 @@ function exportJob(library, job, key, title = true) {
   function describeFigure(name) {
     const record = job.interaction.components[name];
     const data = record?.data;
-    if (!data) return ['#### ' + components[name] + ' · 待补齐', record?.error || '尚未生成'];
+    if (record?.status === 'unavailable') return [record.error || '未能核对该演示所需的原文依据。'];
+    if (!data) return ['#### ' + (record?.question ?? components[name]) + ' · 待补齐', record?.error || '尚未生成'];
     if (name.startsWith('graph')) {
-      return ['#### ' + (data.title || components[name]), data.intro, ...data.nodes.map(node => {
+      return ['#### ' + (data.title || record.question || components[name]), data.intro, ...data.nodes.map(node => {
         const evidence = graphCodeEvidence(node, repo).filter(item => matchesSnapshot(item, repo));
         const located = evidence.some(item => item.kind === 'code' && item.file === node.code?.file);
         return `- **${node.title}**：${node.why} 输入 ${node.input}，输出 ${node.output}。` +
@@ -582,11 +585,11 @@ function exportJob(library, job, key, title = true) {
     const columns = ['方法', '数据集', '条件', ...data.columns.map(item => item.label + (item.unit ? ' (' + item.unit + ')' : ''))];
     const grid = [columns, columns.map(() => '---'), ...data.rows.map(row => [row.method, row.dataset, row.condition, ...row.values])]
       .map(row => '| ' + row.map(cell).join(' | ') + ' |').join('\n');
-    return ['#### ' + components[name] + ' · 论文报告结果', data.title, data.claim, grid, data.limitation];
+    return ['#### ' + (record.question || components[name]) + ' · 论文报告结果', data.title, data.claim, grid, data.limitation];
   }
   for (const section of job.sections.filter(item => item.markdown && (!key || key === item.key))) {
     const takeaways = section.takeaways?.map(item => '- ' + item.replace(/\s*\n\s*/g, ' ')).join('\n');
-    const keys = figureKeys(job).filter(name => figureChapter(job.mode, name) === section.key);
+    const keys = figureKeys(job).filter(name => figureChapter(job, name) === section.key);
     if (section.repository) keys.push(section.repository.key);
     const body = readingFigureParts(splitReadingMarkdown(section.markdown, false).before, keys)
       .flatMap(part => {
@@ -599,8 +602,10 @@ function exportJob(library, job, key, title = true) {
             ...(block.evidence || []).map(citation).filter(Boolean), guide?.reuse && '可复用做法 · ' + guide.reuse];
         }
         if (!part.key) return [part.markdown];
-        const source = job.interaction.components[part.key]?.source;
-        return [...describeFigure(part.key), source && citation(paperLocation(paperIdentity(papers[0]), source.page, source.caption))];
+        const record = job.interaction.components[part.key];
+        const source = record?.source;
+        return [record?.question, ...describeFigure(part.key), record?.evidence && citation(record.evidence),
+          source && citation(paperLocation(paperIdentity(papers[0]), source.page, source.caption))];
       });
     parts.push(`### ${section.title}`, ...[section.summary, takeaways, ...body]
       .filter(Boolean), ...(section.model ? [`模型：${section.model}`] : []));

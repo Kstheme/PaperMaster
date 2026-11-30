@@ -5,6 +5,8 @@
 .reader-inline .reader-content { max-width: 1020px; }
 .reader-inline .chapter-body > .markdown, .reader-inline .chapter-summary { max-width: 50rem; }
 .chapter-figure { min-width: 0; container-type: inline-size; margin: 1.5rem 0; }
+.chapter-figure > summary { padding-block: var(--space-2); color: var(--accent); }
+.chapter-figure[open] > summary { margin-bottom: var(--space-2); }
 .chapter-figure .experiment-table { margin-bottom: .6rem; }
 .reading-sources { margin: 1rem 0; }
 .inline-flow { margin: 0; }

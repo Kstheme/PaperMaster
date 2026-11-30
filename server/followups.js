@@ -205,7 +205,7 @@ function readingPosition(job, position) {
   const chapter = job.sections.find(item => item.key === position?.section && item.markdown);
   if (!chapter) throw new AppError('提问位置不属于这份阅读记录。');
   const component = typeof position.component === 'string' && job.interaction?.components?.[position.component];
-  const page = component?.source?.page ?? component?.data?.sources?.[0]?.page;
+  const page = component?.evidence?.page ?? component?.source?.page ?? component?.data?.sources?.[0]?.page;
   return { section: chapter.key, title: chapter.title,
     text: typeof position.text === 'string' ? position.text.trim().slice(0, 3500) : '',
     ...(component && { component: position.component }), ...(Number.isInteger(page) && { page }),
