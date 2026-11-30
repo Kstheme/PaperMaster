@@ -10,6 +10,7 @@ import { generateRepositoryChapters, repositoryChapters, repositoryContext, repo
 import { readingRepositoryBlock } from './draw2think-reading.js';
 import { readLanguage } from './language.js';
 import { choosePrompt } from './prompt-language.js';
+import { observeJsonText } from './json-text-draft.js';
 
 const legacyDeep = [
   ['overview', '问题和方法全貌', '说明研究问题、约束和核心贡献，给出完整方法的输入、步骤和输出。'],
@@ -225,7 +226,10 @@ export function createReadingService(library, models) {
     const connection = connectionId ?? job.connectionId;
     const target = library.get('connections', connection);
     if (!target) throw new AppError('请选择模型连接。');
-    if (active.has(id) || !['cancelled', 'failed', 'interrupted'].includes(job.status)) throw new AppError('任务当前不能续跑。', 409);
+    const run = active.get(id);
+    if ((run && !run.controller.signal.aborted) || !['cancelled', 'failed', 'interrupted'].includes(job.status)) {
+      throw new AppError('任务当前不能续跑。', 409);
+    }
     if (job.mode === 'feedback') {
       const state = nextExercise(lesson(job.parentId));
       if (state.question?.id !== job.question.id || state.attempts.some(x => x.id !== id && ['queued', 'running'].includes(x.status))) {
@@ -302,8 +306,12 @@ export function createReadingService(library, models) {
           job = update(job, { sections: [...job.sections, ...chapters] });
           continue;
         }
+        const onDelta = job.mode === 'skim' ? observeJsonText('markdown', markdown => {
+          signal.throwIfAborted();
+          job = update(job, { draft: { key, title, markdown } });
+        }) : undefined;
         const result = await models.generate(connection, buildPrompt(job, texts, job.integratedRepo ? null : repo, key, title, goal), {
-          signal: run.controller.signal,
+          signal, onDelta,
           maxTokens: key === 'evidence' ? 4200 : 3400,
         });
         run.controller.signal.throwIfAborted();
@@ -316,14 +324,14 @@ export function createReadingService(library, models) {
           section.repository = block;
           section.evidence = block.evidence;
         }
-        job = update(job, { sections: [...job.sections, { ...section, model: result.model, connectionId: job.connectionId,
+        job = update(job, { draft: undefined, sections: [...job.sections, { ...section, model: result.model, connectionId: job.connectionId,
           effort: result.effort, effectiveEffort: result.effectiveEffort } ] });
       }
       const hasSections = stepsFor(job).every(([key]) => job.sections.some(item => item.key === key));
       update(job, { status: hasSections ? 'completed' : 'interrupted', onlyComponent: undefined });
     } catch (error) {
       const current = get(job.id);
-      if (current.status !== 'running') return;
+      if (run.controller.signal.aborted || current.status !== 'running') return;
       update(current, { status: 'failed', error: error instanceof AppError ? error.message : '任务未能完成，请重试。',
         errorCode: error.code ?? (error.name === 'TimeoutError' ? 'model_timeout' : 'failed') });
     }
@@ -429,6 +437,8 @@ function buildPrompt(job, texts, repo, key, title, goal) {
     choosePrompt(language,
       'Write in English. Keep a technical term in its usual form when translating it would be less precise. When you include formulas, use Markdown $ or $$. Do not invent evidence, page numbers, or citations. Separate claims in the paper, experimental results, and teaching inferences. Mark anything the materials do not provide. Label teaching samples as demonstrations. Return one JSON object only, without a code fence.',
       '使用中文，保留关键英文术语。给出公式时使用 Markdown 的 $ 或 $$。不虚构证据，不造页码或引文。区分论文陈述、实验结果与教学推断。未提供的内容标明缺失。教学样本注明为演示。只输出一个 JSON 对象，不要用代码围栏。'),
+    job.mode === 'skim' ? '先输出 markdown 字段，让读者尽快开始阅读。然后输出 summary 和 takeaways。'
+      : '',
     key === 'questions' || key === 'feedback' ? '一次处理一个学习目标，反馈点到必要的推理步骤。'
       : choosePrompt(language,
         'Write this as a web chapter. Do not repeat the chapter title or the summary in the body. First state the specific question this chapter should make clear, then group the body under 2–4 third-level headings. Keep each paragraph to 1–3 sentences and leave a blank line between paragraphs. A short list or compact table is fine for comparisons in the same group. About 200–450 words is enough. When a formula, experimental number, or comparison needs more room, open another group and keep the details the materials support. Prefer a shorter chapter when the materials do not support more. Do not add an opening pleasantry or repeat other chapters.',

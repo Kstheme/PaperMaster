@@ -1215,6 +1215,131 @@ async function sessionHeaders(app) {
   return { 'x-papermaster-session': token };
 }
 
+test('skim reveals a resumable draft before model completion and replaces it in place', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'papermaster-skim-'));
+  const streams = [];
+  let graphCalls = 0;
+  const remoteFetch = async (url, { signal, body }) => {
+    if (JSON.parse(body).input.includes('组件：graph ·')) {
+      graphCalls++;
+      const step = { why: 'Rank candidates', input: 'Candidates', operation: 'Apply a bounded score', output: 'Ranked candidates' };
+      return fixtureStream(url, {
+        intro: 'Rank candidates and select the highest score.',
+        nodes: [{ ...step, id: 'rank', title: 'Rank' }, { ...step, id: 'select', title: 'Select', stage: 1 }],
+        edges: [{ from: 'rank', to: 'select' }],
+      });
+    }
+    return new Response(new ReadableStream({
+      start(controller) {
+        const stream = {
+          send: event => controller.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(event) + '\n\n')),
+          end: () => controller.close(),
+          signal,
+        };
+        signal.addEventListener('abort', () => controller.error(signal.reason), { once: true });
+        streams.push(stream);
+      },
+    }));
+  };
+  const vault = { async set() {}, async get() { return 'fixture-key'; } };
+  let app = await createApp({ directory, remoteFetch, vault });
+  t.after(async () => { await app.close(); await rm(directory, { recursive: true, force: true, maxRetries: 3 }); });
+  let headers = await sessionHeaders(app);
+  async function call(path, { json, expected = 200, body = undefined, requestHeaders = {} } = {}) {
+    const response = await fetch(app.url + '/api/' + path, {
+      method: json || body ? 'POST' : 'GET',
+      headers: { ...headers, ...requestHeaders, ...(json && { 'content-type': 'application/json' }) },
+      body: json ? JSON.stringify(json) : body,
+    });
+    const value = await response.json();
+    assert.equal(response.status, expected, path + ' ' + JSON.stringify(value));
+    return value;
+  }
+  const paper = await call('papers?name=skim.pdf', {
+    body: pdf('Skim paper', 'This article measures the effect of a bounded scoring algorithm on a selection task.\nThe experiment compares two scoring methods with equal compute budgets and reports accuracy.'),
+    requestHeaders: { 'content-type': 'application/pdf' }, expected: 201,
+  });
+  const connection = await call('connections', {
+    json: { provider: 'openai', model: 'fixture', key: 'fixture-key' }, expected: 201,
+  });
+  const started = await call('jobs', {
+    json: { mode: 'skim', papers: [{ id: paper.id }], connectionId: connection.id, interactive: true }, expected: 202,
+  });
+  const path = 'jobs/' + started.id;
+  const resume = () => call(path + '/resume', { json: {}, expected: 202 });
+  async function until(read, matches) {
+    for (let i = 0; i < 100; i++) {
+      const value = await read();
+      if (matches(value)) return value;
+      await delay(20);
+    }
+    assert.fail('Timed out waiting for the skim snapshot');
+  }
+  const nextStream = index => until(() => streams[index], Boolean);
+  const delta = (stream, text) => stream.send({ type: 'response.output_text.delta', delta: text });
+  const snapshot = matches => until(() => call(path), matches);
+
+  const first = await nextStream(0);
+  delta(first, '```json\n{"metadata":{"markdown":"hidden"},"mark');
+  delta(first, 'down":"First paragraph with a split escape: \\u');
+  const initial = await snapshot(job => job.draft?.markdown.startsWith('First paragraph'));
+  assert.deepEqual(initial.sections, []);
+  assert.equal(initial.completedSteps, 1);
+  const graph = initial.interaction.components.graph;
+  assert.equal(graph.status, 'ready');
+  assert.deepEqual(initial.draft, { key: 'skim', title: '论文全貌', markdown: 'First paragraph with a split escape: ' });
+  assert.equal(initial.status, 'running');
+  delta(first, '4e2d\\n\\nA second paragraph.');
+  const progress = await snapshot(job => job.draft?.markdown.endsWith('A second paragraph.'));
+  assert.equal(progress.draft.markdown, 'First paragraph with a split escape: 中\n\nA second paragraph.');
+  headers = await sessionHeaders(app);
+  assert.deepEqual(await call(path), progress);
+  assert.equal(streams.length, 1);
+
+  const stopped = await call(path + '/stop', { json: {} });
+  assert.equal(stopped.status, 'cancelled');
+  assert.deepEqual(stopped.draft, progress.draft);
+  assert.deepEqual(stopped.interaction.components.graph, graph);
+  assert.equal(first.signal.aborted, true);
+  assert.deepEqual((await resume()).draft, stopped.draft);
+  await call(path + '/resume', { json: {}, expected: 409 });
+  const second = await nextStream(1);
+  delta(second, '{"markdown":"Second attempt draft.');
+  second.end();
+  const failed = await snapshot(job => job.status === 'failed');
+  assert.equal(failed.errorCode, 'model_stream');
+  assert.equal(failed.draft.markdown, 'Second attempt draft.');
+  assert.deepEqual(failed.interaction.components.graph, graph);
+
+  await resume();
+  const third = await nextStream(2);
+  delta(third, '{"markdown":"Draft saved before service shutdown.');
+  await snapshot(job => job.draft?.markdown.startsWith('Draft saved'));
+  await app.close();
+  app = await createApp({ directory, remoteFetch, vault });
+  headers = await sessionHeaders(app);
+  const interrupted = await call(path);
+  assert.equal(interrupted.status, 'interrupted');
+  assert.equal(interrupted.draft.markdown, 'Draft saved before service shutdown.');
+  assert.equal(streams.length, 3);
+
+  await resume();
+  const fourth = await nextStream(3);
+  delta(fourth, '{"markdown":"Final chapter.\\n\\nOne copy.","summary":"Final summary"}');
+  await snapshot(job => job.draft?.markdown.endsWith('One copy.'));
+  fourth.send({ type: 'response.completed' });
+  fourth.end();
+  const result = await snapshot(job => job.status === 'completed');
+  assert.equal(result.id, started.id);
+  assert.equal(result.draft, undefined);
+  assert.equal(result.completedSteps, 2);
+  assert.deepEqual(result.interaction.components.graph, graph);
+  assert.deepEqual(result.sections.map(({ key, markdown }) => ({ key, markdown })),
+    [{ key: 'skim', markdown: 'Final chapter.\n\nOne copy.' }]);
+  assert.equal(streams.length, 4);
+  assert.equal(graphCalls, 1);
+});
+
 test('deep-read generation language follows the interface unless overridden', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'papermaster-language-'));
   const prompts = [];

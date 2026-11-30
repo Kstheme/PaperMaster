@@ -4,7 +4,7 @@ import * as Tabs from '@radix-ui/react-tabs';
 import { ArrowDownToLine, ArrowUpRight, BookOpen, Braces, ChevronRight, FileText, KeyRound, Layers3, Plus, Search, Sparkles } from 'lucide-react';
 import { api, download, markdownBlob } from './api.js';
 import { Markdown } from './markdown.jsx';
-import { Reader } from './reader.jsx';
+import { Reader, sectionsWithDraft } from './reader.jsx';
 import { ReadingFigure, ReadingSources } from './interaction-reader.jsx';
 import { Followups } from './reading-tools.jsx';
 import { MethodWorkspace } from './method-workspace.jsx';
@@ -438,6 +438,7 @@ function JobView({ job, paper, library, onJob, onError, onNote }) {
   const path = `jobs/${job.id}`;
   const isLesson = job.mode === 'guided' && job.status === 'completed';
   const visible = showSections(job);
+  const readable = sectionsWithDraft(visible, job.draft, active(job.status));
   const figures = job.interaction ? Object.groupBy(figureKeys(job), key => figureChapter(job.mode, key)) : undefined;
   const canUpgrade = !active(job.status) && (job.mode === 'repo' ? (!job.repoWalkthroughVersion || !job.interaction)
     : ['skim', 'deep', 'guided'].includes(job.mode) && !(job.formatVersion >= 4));
@@ -503,7 +504,7 @@ function JobView({ job, paper, library, onJob, onError, onNote }) {
     </details>}
     {!job.integratedRepo && repositoryPanel}
     {isLesson && <a className="exercise-link" href="#guided-exercise">{t('jumpExercise')}</a>}
-    {visible.length > 0 && <Reader key={job.id} id={job.id} sections={visible} busy={busy} repo={repo}
+    {readable.length > 0 && <Reader key={job.id} id={job.id} sections={readable} busy={busy} repo={repo}
       onTool={job.mode !== 'compare' ? openFollowup : undefined}
       figures={figures} renderFigure={(name, onTool) => <ReadingFigure name={name} job={job} repo={repo} busy={busy} onNote={onNote} onTool={onTool}
         onRetry={key => run(async () => onJob(await api(path + '/component/' + key, { method: 'POST' })))}/>}
@@ -642,21 +643,27 @@ function App() {
   }, [ready, library.defaultConnection, library.connections]);
   useEffect(() => {
     if (!jobId || !hasActive) return;
-    let cancelled = false;
+    const controller = new AbortController();
     let timer;
+    let connectionError;
     const poll = async () => {
       try {
-        const job = await api('jobs/' + jobId);
-        if (cancelled) return;
-        setCurrent(job);
+        const job = await api('jobs/' + jobId, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        if (connectionError) setError(error => error === connectionError ? '' : error);
+        setCurrent(current => current?.id === job.id && active(current.status) ? job : current);
         if (active(job.status)) timer = setTimeout(poll, 800);
         else await reload();
       } catch (error) {
-        if (!cancelled) { setError(error.message); timer = setTimeout(poll, 2000); }
+        if (!controller.signal.aborted) {
+          connectionError = error.message;
+          setError(connectionError);
+          timer = setTimeout(poll, 2000);
+        }
       }
     };
     timer = setTimeout(poll, 500);
-    return () => { cancelled = true; clearTimeout(timer); };
+    return () => { controller.abort(); clearTimeout(timer); };
   }, [jobId, hasActive, reload, setError]);
 
   function select(id) {

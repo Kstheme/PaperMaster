@@ -14,6 +14,11 @@ import { useLocale } from './locale.jsx';
 
 const Softmax = lazy(() => import('./softmax.jsx'));
 
+export function sectionsWithDraft(sections, draft, generating) {
+  if (!draft || sections.some(section => section.key === draft.key)) return sections;
+  return [...sections, { ...draft, draftStatus: generating ? 'generating' : 'incomplete' }];
+}
+
 export function Reader({ id, sections, onAppend, busy, figures, renderFigure, onTool, repo, onNote, canAppendNote = false }) {
   const storageKey = 'papermaster.chapter.' + id;
   const [selected, setSelected] = useState(() => localStorage.getItem(storageKey));
@@ -77,7 +82,7 @@ export function Reader({ id, sections, onAppend, busy, figures, renderFigure, on
       }
     }
     return () => paintReadingHighlights(root, []);
-  }, [highlights, active.key, active.markdown, annotationId, openHighlightLabel]);
+  }, [highlights, active.key, active.markdown, active.draftStatus, annotationId, openHighlightLabel]);
 
   useEffect(() => {
     const show = () => {
@@ -231,14 +236,16 @@ export function Reader({ id, sections, onAppend, busy, figures, renderFigure, on
           <div><h2 ref={heading} tabIndex={-1}>{active.title}</h2><EffortInfo entry={active} localize/>
             {active.model && <p className="muted">模型 · {active.model}</p>}</div>
           <div className="actions">
-            {onTool && <button onMouseDown={event => event.preventDefault()} onClick={() => openTool()}>{t('askHere')}</button>}
+            {onTool && !active.draftStatus && <button onMouseDown={event => event.preventDefault()} onClick={() => openTool()}>{t('askHere')}</button>}
             {onAppend && <button disabled={busy} onClick={() => onAppend(active.key)}><BookmarkPlus size={15}/>{t('addToNote')}</button>}
           </div>
         </div>
         {highlightError && <p className="error" role="alert">{highlightError}</p>}
-        <Chapter item={active} figures={figures?.[active.key]} repo={repo} initialStep={initialStep} bodyRef={bodyRef} onTool={onTool ? openTool : undefined}
-          renderFigure={name => renderFigure(name, onTool ? openTool : undefined)}/>
-        {toolbar && <div className="reading-highlight-toolbar" role="toolbar" aria-label={t('readingHighlight')} style={{ top: toolbar.top, left: toolbar.left }}
+        {active.draftStatus && <p className="muted" role="status">{t('draft.' + active.draftStatus)}</p>}
+        <Chapter item={active} figures={figures?.[active.key]} repo={repo} initialStep={initialStep}
+          bodyRef={active.draftStatus ? undefined : bodyRef} onTool={onTool && !active.draftStatus ? openTool : undefined}
+          renderFigure={name => renderFigure(name, onTool && !active.draftStatus ? openTool : undefined)}/>
+        {toolbar && !active.draftStatus && <div className="reading-highlight-toolbar" role="toolbar" aria-label={t('readingHighlight')} style={{ top: toolbar.top, left: toolbar.left }}
           onPointerDown={event => event.preventDefault()}>
           <span className="reading-highlight-label">{t('readingHighlight')}</span>
           {readingHighlightColors.map(color => <button key={color.id} type="button" data-color={color.id} aria-label={highlightColorLabel[color.id]} title={highlightColorLabel[color.id]}
