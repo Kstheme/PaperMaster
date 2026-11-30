@@ -5,6 +5,7 @@ export function questionDemoInstructions(chapter) {
   return `After the markdown, optionally return demonstrations:[{kind,question,preparation,page,quote}]. Use the reader's language.
 Use kind "formula" for an adjustable calculation or geometry example, "graph" to explore method steps or branches, or "table" to compare reported results.
 For a table include its printed table number as tableNumber. Choose a control only when operating it answers a concrete question better than prose.
+When following separate routes to a merge explains the method, include a graph question at the paragraph that teaches that mechanism. If implementation excerpts are provided, let the reader trace those routes to their definitions.
 Put the most relevant question first. Each additional entry must answer a different, independent question.
 For each, name the actual quantities and calculation being prepared, and quote the supporting relation verbatim from its numbered PDF page.
 Place [[FIGURE:formula${chapter}1]] alone after the relevant paragraph for the first entry, replace formula with graph or table for those kinds. Use the 1-based entry index as the suffix.

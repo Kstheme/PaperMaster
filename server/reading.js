@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { AppError, requiredText } from './errors.js';
-import { loadPaper } from './import.js';
+import { advertisedRepository, attachRepository, loadPaper } from './import.js';
 import { generateInteraction, formulaPrompt } from './interaction.js';
 import { optionalSimulation } from './interaction-schema.js';
 import { components, figureChapter, figureKeys } from './reading-figures.js';
@@ -329,6 +329,22 @@ export function createReadingService(library, models, onDeepReadCompleted) {
       if (job.guidedVersion === 1) {
         await runGuided(job, connection, texts[0], signal);
         return;
+      }
+      if (job.interaction?.questionDemos && !job.repoId && !texts[0].paper.repos.length && !job.sections.length && !job.onlyComponent) {
+        const material = texts[0];
+        const url = advertisedRepository(material.pages[0] || '');
+        if (url) {
+          try {
+            const pinned = await attachRepository(library, material.paper, { url }, signal);
+            signal.throwIfAborted();
+            material.paper = library.get('papers', material.paper.id);
+            job = update(job, { repoId: pinned.id, discoveredRepository: { id: pinned.id, url: pinned.url, commit: pinned.commit } });
+          } catch (error) {
+            signal.throwIfAborted();
+            if (!['repo_empty', 'repo_unavailable', 'git_missing'].includes(error.code)) throw error;
+            job = update(job, { repositoryError: error.code });
+          }
+        }
       }
       const repo = !job.repoGuide && job.repoId && JSON.parse(await readFile(library.path(texts[0].paper.id, job.repoId + '.repo.json'), 'utf8'));
       if (!job.onlyComponent && job.integratedRepo && !job.repositoryStudy) {

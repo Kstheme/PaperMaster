@@ -177,8 +177,18 @@ export async function importPaperVersion(library, { bytes, sourceName, arxiv, ti
   }
 }
 
-const codeFile = /(?:^|\/)(?:readme[^/]*|[^/]+\.(?:py|ts|tsx|js|rs|go|cpp|c|h|java|ipynb))$/i;
-const engineeringFile = /(?:^|\/)(?:readme[^/]*|makefile|dockerfile[^/]*|[^/]+\.(?:py|ts|tsx|js|jsx|rs|go|cpp|c|h|java|sh|sql|yaml|yml|toml|md))$/i;
+// Only follow a repository explicitly advertised by the authors on the title page.
+export function advertisedRepository(firstPage) {
+  const urls = new Set();
+  const text = firstPage.replace(/\s+/g, ' ');
+  for (const match of text.matchAll(/(?:our\s+)?(?:source code|code|implementation|architecture|repository)\s+(?:(?:is|can be)\s+)?(?:available|released|found)\s+(?:for download\s+)?(?:at|here|on GitHub)?\s*[:(]?\s*(https:\/\/github\.com\/[\w.-]+\/[\w.-]+)(?=[\s),;]|$)/gi)) {
+    try { urls.add(githubLink(match[1].replace(/\.+$/, ''))); } catch { /* Ignore malformed citations. */ }
+  }
+  if (urls.size === 1) return [...urls][0];
+}
+
+const codeFile = /(?:^|\/)(?:readme[^/]*|[^/]+\.(?:py|ts|tsx|js|rs|go|cpp|c|h|java|ipynb|prototxt))$/i;
+const engineeringFile = /(?:^|\/)(?:readme[^/]*|makefile|dockerfile[^/]*|[^/]+\.(?:py|ts|tsx|js|jsx|rs|go|cpp|c|h|java|sh|sql|yaml|yml|toml|md|prototxt))$/i;
 const excludedPath = /(^|\/)(?:vendor|node_modules|third_party|dist|build)\//i;
 
 async function repositoryTree(git, commit) {
@@ -219,7 +229,7 @@ async function withRepository(url, ref, action, signal) {
   } finally { await rm(directory, { force: true, recursive: true, maxRetries: 3 }); }
 }
 
-export async function attachRepository(library, paper, input) {
+export async function attachRepository(library, paper, input, signal) {
   const url = githubLink(requiredText(input.url, '仓库地址', 250));
   const ref = input.ref ? requiredText(input.ref, '仓库分支或标签', 120) : '';
   if (ref && (!/^[\w./-]+$/.test(ref) || ref.startsWith('-') || ref.includes('..'))) throw new AppError('仓库版本应是分支、标签或提交 SHA。');
@@ -253,7 +263,7 @@ export async function attachRepository(library, paper, input) {
     }
     library.put('papers', { ...latest, repos: [...latest.repos, repo] });
     return repo;
-  });
+  }, signal);
 }
 
 export async function readRepositorySources(repo, names, signal, maxChars = 42_000) {

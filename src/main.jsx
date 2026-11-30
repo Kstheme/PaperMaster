@@ -494,7 +494,7 @@ function JobView({ job, paper, library, onJob, onError, onNote }) {
   const figures = job.interaction ? Object.groupBy(figureKeys(job), key => figureChapter(job, key)) : undefined;
   const canUpgrade = !guided && !active(job.status) && (job.mode === 'repo' ? (!job.repoWalkthroughVersion || !job.interaction)
     : ['skim', 'deep', 'guided'].includes(job.mode) && !(job.formatVersion >= 4));
-  const repo = paper.repos.find(item => item.id === job.repoId);
+  const repo = paper.repos.find(item => item.id === job.repoId) ?? job.discoveredRepository;
   const resumeModel = library.connections.find(item => item.id === resumeConnection);
   const catalog = useToolCatalog(canResume ? modelTool(resumeModel?.provider) : undefined);
   const { t } = useLocale();

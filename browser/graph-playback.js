@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { createApp } from '../server/http.js';
-import { pdf } from '../test/fixtures/pdf.mjs';
+import { pdf } from '../test/fixtures/pdf.js';
 import { displayPreference } from './display-settings.js';
 
 test('a new deep reading plays the teaching order and waits for the reader at the return edge', async t => {
@@ -33,7 +33,11 @@ test('a new deep reading plays the teaching order and waits for the reader at th
     models: async () => [{ id: 'controlled', label: 'Controlled', isDefault: true, efforts: ['low'], defaultEffort: 'low' }],
     async generate({ model, prompt }) {
       let output = { markdown: 'Follow the refinement procedure.' };
-      if (/Component: graph\b|组件：graph ·/.test(prompt)) {
+      if (prompt.includes('Section: Paper overview.')) {
+        output = { markdown: orderQuote + '\n\n[[FIGURE:graphoverview1]]',
+          demonstrations: [{ kind: 'graph', question: 'When does the procedure repeat?',
+            preparation: 'the refinement cycle', page: 1, quote: returnQuote }] };
+      } else if (prompt.includes('Component: graphoverview1')) {
         assert.ok(prompt.includes('teachingOrder') && prompt.includes(returnQuote));
         output = graph;
       } else if (/Component: |组件：/.test(prompt)) output = { unavailable: 'No additional material.' };
@@ -65,7 +69,7 @@ test('a new deep reading plays the teaching order and waits for the reader at th
   await page.getByText('Teaching order · Split → Sparse → Dense → Fusion').waitFor();
   const execution = page.getByText('Execution order · Split → Dense', { exact: true });
   await execution.click();
-  assert.equal(await page.locator('details').filter({ has: execution }).getByRole('link').getAttribute('href'),
+  assert.equal(await page.locator('details').filter({ has: execution }).getByRole('link', { name: title }).getAttribute('href'),
     '/?paper=' + paper.id + '&pdf=' + paper.versionId + '&page=1');
   assert.equal(await page.getByText('Execution order · Split → Sparse').count(), 0);
   const list = page.getByRole('combobox', { name: 'Module list' });

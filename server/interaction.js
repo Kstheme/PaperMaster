@@ -4,7 +4,7 @@ import { demoOperations } from './interaction-math.js';
 import { prepareSource, sourcesIn } from './interaction-source.js';
 import { components } from './reading-figures.js';
 import { numberedExcerpt, validateEvidence } from './evidence.js';
-import { repositoryContext } from './repository-reading.js';
+import { repositoryContext, stepEvidence, stepSourcePrompt } from './repository-reading.js';
 import { isRenderableMath } from './stream-markdown.js';
 import { executionEvidence, graphPlayback, playbackPrompt } from './graph-playback.js';
 
@@ -15,6 +15,7 @@ function parseGraph(value, sources, evidenceContext) {
     operation: required(node.operation, '运算', 500), output: required(node.output, '输出', 280),
     stage: Number.isInteger(node.stage) && node.stage >= 0 && node.stage < 6 ? node.stage : 0,
     code: codeReference(node.code, evidenceContext.files),
+    ...(node.evidence && { evidence: stepEvidence(node.evidence, evidenceContext) }),
   }));
   const ids = unique(nodes, '架构节点');
   const byId = new Map(nodes.map(node => [node.id, node]));
@@ -114,6 +115,7 @@ function buildInteractionPrompt(key, material, sources, graph, source, excerpt, 
     english ? 'Component: ' + key : '组件：' + key + ' · ' + (job.interaction.components[key]?.question ?? components[key]),
     english ? englishShapes[kind] : shapes[kind],
     kind === 'graph' && playbackPrompt,
+    kind === 'graph' && repo && 'Attach evidence:[{kind:"code",file,from,to,quote,purpose,role}] to the corresponding nodes. ' + stepSourcePrompt,
     kind === 'graph' && 'Preserve actual upstream and downstream connections, including separate inputs to a merge. Keep serial methods sequential. For an edge with a documented tensor shape or data type, add optional shape/type copied verbatim and evidence:{kind:"paper",page,quote} or {kind:"code",file,from,to,quote}. Quote the passage describing that connection. Omit unsupported annotations. Use label only for the data name.',
     ...(english ? [
       key === 'graphDetail' && 'Explain the internal flow of one mechanism from the overview graph.',
@@ -134,7 +136,8 @@ function buildInteractionPrompt(key, material, sources, graph, source, excerpt, 
     ]),
     JSON.stringify({ paper, ...(graph && { graph }), ...(key === 'graph' && { sources }),
       ...(implementation.length && { implementation }),
-      ...(repo && kind === 'graph' && { repository: repo.map(({name, content}) => ({name, content: content.slice(0, 3400)})) }),
+      ...(repo && kind === 'graph' && { repository: repo.map(file => ({ name: file.name,
+        lines: Object.entries(numberedExcerpt(file)).map(([n, line]) => n + ': ' + line).join('\n').slice(0, 5200) })) }),
       ...(key === 'formula2' && { firstDemo: job.interaction.components.formula?.data && {
         title: job.interaction.components.formula.data.title, latex: job.interaction.components.formula.data.latex,
       } }),
