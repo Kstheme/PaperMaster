@@ -4,6 +4,8 @@ import { modelObject } from './evidence.js';
 import { guidedAdditionPrompt, guidedMaterial, guidedReferences, parseGuidedAddition } from './guided-reading.js';
 import { createGuidedReport, guidedAnswerFragments, guidedProgress, guidedTurn, maxRepairDepth, questionPosition } from './guided-progress.js';
 import { guidedDemoState, guidedObservations } from './guided-demo-state.js';
+import { readChapterDemo } from './chapter-demo.js';
+import { observationFeedback } from './guided-observation-feedback.js';
 import { loadPaper } from './import.js';
 import { readingProse } from './stream-markdown.js';
 
@@ -65,6 +67,8 @@ function attemptPrompt(job, attempt, targets, source, answer, fragments) {
     'The answer includes the reader’s preceding fragments when supplementing. Assess only those reader words. For repair decisions, count any previously passed understanding or English dimension indicated on the target. Return repair as null when all required dimensions have now passed.',
 <<<<<<< HEAD
     'The ordered observations are the snapshots the reader chose to cite. demoState captures the controls at submission. Use them to interpret references in the corresponding answer fragment. Changing controls or producing a reading earns no understanding or academic English credit.',
+    'Grade observation sufficiency separately from the explanation in understanding. For each target with observationInputs, include observation: {"kind":"singleComparison|multiVariable|explanation","variable":"input id for singleComparison only","status":"sufficient|insufficient|notRequired","citations":[1,2],"feedback":"specific finding or what to record next"}. Choose kind from the question and rubric, not the number of controls. Index only the active target’s explicitly recorded observations, starting at 1 across fragments oldest first (the top-level observations repeat the latest fragment). Other targets have no cited observations. Never count demoState, answer text or a duplicate setting as another experiment.',
+    'For singleComparison select the best pair that isolates the requested variable. If only confounded observations exist, cite the pair and identify other inputs that changed. For multiVariable evaluate the requested joint settings, readings or failure reasons; allow intended changes. For explanation use notRequired when reasoning alone answers the question. If a case is required, identify the specific missing case. Explain the reasoning verdict separately in markdown. An observation-only gap calls for a supplement; base repair and example on reasoning and English only.',
     JSON.stringify({ ...source, targetId, depth, answer, targets, observations: attempt.observations, demoState: attempt.demoState,
       ...(fragments.length > 1 && { fragments: fragments.map(({ answer, observations, demoState }) => ({ answer, observations, demoState })) }) }),
 =======
@@ -98,7 +102,7 @@ function parseAssessment(raw, target, answer, material, source) {
   };
 }
 
-function parseResult(response, attempt, targets, material, source, answer, prose) {
+function parseResult(response, attempt, targets, material, source, answer, prose, cited, language) {
   function markdown(value) {
     const rendered = prose.finish(modelText(value, 8000));
     if (!rendered) invalid();
@@ -113,6 +117,8 @@ function parseResult(response, attempt, targets, material, source, answer, prose
     if (!target) invalid();
     remaining.delete(target.id);
     const result = parseAssessment(raw, target, answer, material, source);
+    result.observation = observationFeedback(raw.observation, target.observationInputs,
+      target.id === attempt.targetId ? cited : [], language);
     if (target.id !== attempt.targetId && result.understanding.status !== 'passed') invalid();
     return result;
   });
@@ -134,6 +140,7 @@ function parseResult(response, attempt, targets, material, source, answer, prose
     };
   } else if (value.repair !== null && (primary.passed || !passed)) invalid();
   if (!needsExample && value.example !== null) invalid();
+  for (const result of results) result.passed &&= result.observation.status !== 'insufficient';
   return { markdown: markdown(value.markdown), assessments: results, repair, example: needsExample ? markdown(value.example) : null };
 }
 
@@ -168,10 +175,16 @@ export function createGuidedExercise({ library, models, get, update }) {
       const material = await loadPaper(library, job.references[0].id, job.references[0].versionId);
       const source = guidedMaterial(material);
       const progress = guidedProgress(job.guidedPlan, job.guidedExercise);
-      const targets = attempt.depth ? [job.guidedExercise.repairStack.at(-1)] : coreQuestions(job.guidedPlan)
+      const questions = coreQuestions(job.guidedPlan);
+      const activeTargets = attempt.depth ? [job.guidedExercise.repairStack.at(-1)] : questions
         .filter(question => question.id === attempt.targetId || progress.statuses[question.id] !== 'verified')
         .map(question => ({ ...question, understood: Boolean(progress.questions[question.id]?.understoodAttemptId),
           englishPassed: Boolean(progress.questions[question.id]?.englishAttemptId) }));
+      const targets = activeTargets.map(target => {
+        const question = attempt.depth ? questions.find(q => q.id === attempt.questionId) : target;
+        const demo = readChapterDemo(question.simulation, key => key);
+        return demo ? { ...target, observationInputs: demo.inputs.map(({ id, label }) => ({ id, label })) } : target;
+      });
       const fragments = guidedAnswerFragments(attempt, job.guidedExercise.attempts);
       const answer = fragments.map(item => item.answer).join('\n\n');
       const prompt = attemptPrompt(job, attempt, targets, source, answer, fragments);
@@ -184,7 +197,8 @@ export function createGuidedExercise({ library, models, get, update }) {
           if (draft && draft !== saved.draft) replaceAttempt(jobNow, state, { ...saved, draft });
         }),
       });
-      const result = parseResult(response.text, attempt, targets, material, source, answer, prose);
+      const result = parseResult(response.text, attempt, targets, material, source, answer, prose,
+        fragments.flatMap(fragment => fragment.observations ?? []), job.generationLanguage);
       const { jobNow, state, saved } = current();
       replaceAttempt(jobNow, state, { ...saved, status: 'completed', draft: undefined, result,
         model: response.model, effort: response.effort, effectiveEffort: response.effectiveEffort });
