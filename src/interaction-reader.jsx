@@ -37,16 +37,16 @@ export function ReadingFigure({ name, job, repo, supplements, onRetry, busy, onN
       : name.startsWith('graph') ? <AnimatedGraph graph={data} name={figureName} repo={repo} initialStep={initialStep}
         onTool={onTool && ((text, context) => onTool(text, { ...context, component: name }))} evidence={source}/>
         : name.startsWith('formula') ? <FormulaWorkbench key={job.id + name} demo={data} jobId={job.id} component={name}
-          implementation={repo && <FormulaSource demo={data} graph={graph} repo={repo} paperId={job.references[0]?.id}/>}
+          implementation={repo && <FormulaSource moduleId={original?.module} graph={graph} repo={repo} paperId={job.references[0]?.id}/>}
           onNote={onNote} evidence={source} onAsk={onTool && ask}/>
           : <ExperimentTable table={data} name={figureName} evidence={source} onAsk={onTool && ask}/>}
     {!supplement && !data && source && <EvidenceCard>{source}</EvidenceCard>}
   </div>;
 }
 
-function FormulaSource({ demo, graph, repo, paperId }) {
+function FormulaSource({ moduleId, graph, repo, paperId }) {
   const { t } = useLocale();
-  const node = graph?.nodes?.find(item => item.id === demo.module);
+  const node = moduleId && graph?.nodes?.find(item => item.id === moduleId);
   const source = node && graphCodeEvidence(node, repo).find(item => item.kind === 'code' && matchesSnapshot(item, repo));
   if (!source) return <p className="muted">{t('missingImplementation')}</p>;
   const { file, from: line } = source;

@@ -44,7 +44,7 @@ test('Windows reader preserves theme, submitted demos, retries and supplements t
     const repoJob = { ...reading, id: randomUUID(), mode: 'repo', repoId: repo.id, interaction: undefined,
       sections: [{ ...section, simulation: undefined, repository }] };
     const skim = { ...reading, id: randomUUID(), mode: 'skim', interaction: undefined };
-    const guided = { ...reading, id: randomUUID(), mode: 'guided', interaction: undefined, generationLanguage: 'en', guidedVersion: 1,
+    const guided = { ...reading, id: randomUUID(), mode: 'guided', updated: '2025-06-15T12:00:00Z', interaction: undefined, generationLanguage: 'en', guidedVersion: 1,
       guidedPlan: { paper: { paperId: id, versionId, title: 'Scores', version: 'v1' }, modules: [module], missing: [] },
       guidedPosition: { moduleId: module.id, questionId: question.id }, guidedExercise: { questions: {}, attempts: [], repairStack: [] } };
     const library = await openLibrary(directory);
@@ -182,7 +182,10 @@ test('Windows reader preserves theme, submitted demos, retries and supplements t
     const reopened = await context.newPage();
     reopened.setDefaultTimeout(10000);
     reopened.on('pageerror', error => errors.push(error.message));
-    await reopened.goto(link(guided));
+    await reopened.goto(app.url);
+    await reopened.getByRole('button', { name: 'Scores', exact: true }).click();
+    await reopened.getByRole('tab', { name: 'Reading history' }).click();
+    await reopened.getByRole('button', { name: /Guided deep read.*2025/ }).click();
     const selector = reopened.getByRole('combobox', { name: 'Reader theme' });
     assert.equal(await selector.inputValue(), 'dark');
     await scheme(reopened, 'dark');
@@ -198,8 +201,27 @@ test('Windows reader preserves theme, submitted demos, retries and supplements t
       const r = el.getBoundingClientRect();
       return r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= innerHeight;
     });
-    assert.ok(await visibleInViewport(answer));
-    assert.ok(await visibleInViewport(reopened.getByText(question.prompt.en, { exact: true })));
+    for (const locale of ['zh', 'en']) {
+      await reopened.getByLabel(/界面语言|Interface language/).selectOption(locale);
+      for (const theme of ['light', 'dark']) {
+        await reopened.getByLabel(/阅读主题|Reader theme/).selectOption(theme);
+        await scheme(reopened, theme);
+        const composer = reopened.getByRole('textbox', { name: /Your answer|你的回答/ });
+        assert.ok(await visibleInViewport(composer));
+        assert.equal(await composer.inputValue(), quote);
+        assert.ok(await visibleInViewport(reopened.getByText(question.prompt[locale], { exact: true })));
+        assert.equal(await field.inputValue(), '259');
+        await field.fill('221');
+        await reopened.getByRole('slider').press('ArrowLeft');
+        await button(/Return to inline demo|收回到正文/).press('Enter');
+        assert.equal(await field.inputValue(), '220');
+        assert.equal(await reopened.locator('.lab-results output').innerText(), '140');
+        assert.equal(await composer.inputValue(), quote);
+        assert.ok(await reopened.getByRole('button', { name: /Submit answer|提交作答/ }).isEnabled());
+        await field.fill('259');
+        await button(/Expand focus workspace|展开专注工作台/).press('Enter');
+      }
+    }
     await reopened.setViewportSize({ width: 580, height: 900 });
     await button('Dialogue').click();
     assert.equal(await field.isVisible(), false);
