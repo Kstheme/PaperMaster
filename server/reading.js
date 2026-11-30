@@ -358,7 +358,7 @@ export function createReadingService(library, models, onDeepReadCompleted) {
           job = update(job, { draft: { key, title, markdown } });
         };
         const result = await models.generate(connection, buildPrompt(job, texts, job.integratedRepo ? null : repo, key, title, goal), {
-          signal, onDelta: prose?.observe(saveDraft),
+          signal, jsonObject: true, onDelta: prose?.observe(saveDraft),
           maxTokens: key === 'evidence' ? 4200 : 3400,
         });
         run.controller.signal.throwIfAborted();

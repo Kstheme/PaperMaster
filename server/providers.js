@@ -100,7 +100,7 @@ export function modelServices(library, vault, remoteFetch = fetch, codex = { gen
     return { id };
   }
 
-  async function generate(connection, prompt, { signal, onDelta, maxTokens = 3000, images = [], effort = connection.effort } = {}) {
+  async function generate(connection, prompt, { signal, onDelta, maxTokens = 3000, images = [], jsonObject = false, effort = connection.effort } = {}) {
     const timeout = AbortSignal.timeout(240_000);
     signal = signal ? AbortSignal.any([signal, timeout]) : timeout;
     if (connection.provider === 'codex') {
@@ -117,10 +117,17 @@ export function modelServices(library, vault, remoteFetch = fetch, codex = { gen
     const png = await Promise.all(images.map(path => readFile(path).then(contents => contents.toString('base64'))));
     const { path, body, headers, delta, done } = requestFor(connection.provider, connection.model, prompt, key, maxTokens, png);
     const url = connection.base + path;
+    const send = payload => remoteFetch(url, { method: 'POST', signal, redirect: 'error',
+      headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(payload) });
     let response;
     try {
-      response = await remoteFetch(url, { method: 'POST', signal, redirect: 'error',
-        headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
+      if (jsonObject && connection.provider === 'compatible') {
+        response = await send({ ...body, response_format: { type: 'json_object' } });
+        if ([400, 422].includes(response.status) && /response_format|json_object/i.test(await response.clone().text())) {
+          await response.body?.cancel();
+          response = await send(body);
+        }
+      } else response = await send(body);
     } catch (error) {
       if (signal.aborted) throw signal.reason;
       throw new AppError('模型端点连接失败。请检查地址与网络。', 502, 'model_network');

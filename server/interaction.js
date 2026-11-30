@@ -158,7 +158,7 @@ export async function generateInteraction({ library, models, connection, job, ma
   const excerpt = table ? asset.excerpt : '';
   const run = (files, correction = '') => models.generate(connection,
     buildInteractionPrompt(key, material, sources, formula ? demoGraph : graph, source, excerpt, files, job, repo) + correction,
-    { signal, images: files, maxTokens: 5200 });
+    { signal, jsonObject: true, images: files, maxTokens: 5200 });
   const result = await run(images).catch(error => {
     if (images.length && ['model_image_input', 'model_stream', 'codex_request', 'codex_turn'].includes(error.code)) return run([]);
     throw error;
