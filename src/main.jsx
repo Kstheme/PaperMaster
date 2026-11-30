@@ -47,7 +47,7 @@ function useLibrary() {
 function ImportPaper({ onPaper, onError, isMain }) {
   const [run, busy] = useAction(onError);
   const { t } = useLocale();
-  return <section className="panel import">
+  return <section className="panel auxiliary-panel import">
     {isMain ? <h1>{t('importHeading')}</h1> : <h2>{t('importHeading')}</h2>}
     <label htmlFor="local-pdf">{t('choosePdf')}</label>
     <input id="local-pdf" type="file" accept=".pdf,application/pdf" disabled={busy} onChange={event => {
@@ -109,18 +109,20 @@ function ProviderForm({ library, catalog, openCodeCatalog, refreshOpenCode, prov
   const [toolModel, setToolModel] = useState('');
   const [effort, setEffort] = useState('default');
   const [feedback, setFeedback] = useState('');
-  const [run, busy] = useAction(setFeedback);
+  const [error, setError] = useState('');
+  const [run, busy] = useAction(setError);
   const [keyMode, setKeyMode] = useState('key');
   const { language, t } = useLocale();
   const definition = library.providers[provider];
   const tool = modelTool(provider);
   const changeModel = value => { setToolModel(value); setEffort('default'); };
-  return <section className="panel">
+  return <section className="panel auxiliary-panel">
     <h2>{t('modelConnection')}</h2>
     <form className="settings-form" onSubmit={event => {
       event.preventDefault();
       const form = event.currentTarget;
       const config = Object.fromEntries(new FormData(form));
+      setFeedback('');
       if (config.provider === 'codex') config.model = config.model.trim();
       run(async () => {
         const connection = await api('connections', { method: 'POST', json: config });
@@ -130,7 +132,7 @@ function ProviderForm({ library, catalog, openCodeCatalog, refreshOpenCode, prov
         setFeedback('connectionAdded');
       });
     }}>
-      <label>{t('accessMethod')}<select name="provider" value={provider} onChange={event => { setProvider(event.target.value); changeModel(''); setFeedback(''); }}>
+      <label>{t('accessMethod')}<select name="provider" value={provider} onChange={event => { setProvider(event.target.value); changeModel(''); setFeedback(''); setError(''); }}>
         {Object.entries(library.providers).map(([id]) => <option key={id} value={id}>{t('provider.' + id)}</option>)}
       </select></label>
       <label>{t('connectionName')}<input name="label" placeholder={t('provider.' + provider)}/></label>
@@ -154,6 +156,7 @@ function ProviderForm({ library, catalog, openCodeCatalog, refreshOpenCode, prov
       <div className="actions"><button className="primary" disabled={busy || !definition ||
         (tool === 'opencode' && !openCodeCatalog.models.some(item => item.id === toolModel))}>{t('addConnection')}</button></div>
     </form>
+    {error && <p role="alert" className="error">{error}</p>}
     {feedback && <p role="status" className="message">{t(feedback)}</p>}
   </section>;
 }
@@ -200,7 +203,7 @@ function Connections({ library, onSaved, onUpdated, onError }) {
     <div className="two-panels">
       <ProviderForm library={library} catalog={catalog} openCodeCatalog={openCodeCatalog} refreshOpenCode={refreshOpenCode}
         provider={provider} setProvider={setProvider} onSaved={onSaved}/>
-    <section className="panel">
+    <section className="panel auxiliary-panel">
       <h2>{t('addedConnections')}</h2>
       {library.connections.length === 0 && <p className="muted">{t('addConnectionHint')}</p>}
       {library.connections.length > 0 && !library.defaultConnection &&
@@ -379,7 +382,7 @@ function Note({ paper, jobs, onError, revisionSignal, preferredVersion }) {
     setText(note.markdown); setSaved(note.markdown); setVersion(note.revision);
   }, [path]);
   useEffect(() => { load().catch(error => onError(error.message)); }, [load, onError, revisionSignal]);
-  return <section className="panel">
+  return <section className="panel auxiliary-panel">
     <h2>{t('tabNote')}</h2>
     <label htmlFor="note-text" className="muted">Markdown</label>
     <textarea id="note-text" className="note-editor" rows="16" value={text} disabled={version === null}
@@ -667,6 +670,9 @@ function App() {
   const [guide, setGuide] = useState('pending');
   const [guideStep, setGuideStep] = useState(0);
   const [run, busy] = useAction(setError);
+  const [guideProvider, setGuideProvider] = useState('codex');
+  const [guideModelRevision, setGuideModelRevision] = useState(0);
+  const guideOpenCode = useToolCatalog(guide === 'open' && guideProvider === 'opencode' ? 'opencode' : undefined, guideModelRevision);
   const guideCatalog = useCodexCatalog(guide === 'open');
   const paper = library.papers.find(item => item.id === selected);
   const readingKey = importedVersion ? importedVersion + ':' + importSequence : paper?.id;
@@ -787,7 +793,8 @@ function App() {
       {guide === 'open' && <FirstReading step={guideStep} onStep={setGuideStep} paper={paper} connections={library.connections}
         onSkip={skipGuide}
         importPanel={<ImportPaper isMain={false} onError={setError} onPaper={async (result, versionId) => { await reload(); select(result.id, versionId); }}/>}
-        connectPanel={<ProviderForm library={library} catalog={guideCatalog} onSaved={async item => { await reload(); setConnection(item.id); }}/>}
+        connectPanel={<ProviderForm library={library} catalog={guideCatalog} provider={guideProvider} setProvider={setGuideProvider}
+          openCodeCatalog={guideOpenCode} refreshOpenCode={() => setGuideModelRevision(value => value + 1)} onSaved={async item => { await reload(); setConnection(item.id); }}/>}
         readingPanel={<StartReading key={readingKey} initialVersionId={importedVersion}
           {...{ paper, library, connection, setConnection, onJob: finishGuide, onChanged: reload, onError: setError }}/>}/>}
       {guide === 'workbench' && <>

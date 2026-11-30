@@ -148,7 +148,7 @@ summary { cursor: pointer; color: var(--text); font-weight: 550; }
 .rail button { text-align: left; min-height: 44px; padding: 8px 9px; background: transparent; border-color: transparent; align-items: start; font-size: 14px; }
 .rail button svg { margin-top: 3px; }
 .rail button span { overflow-wrap: anywhere; }
-.rail [aria-current="page"] { background: var(--surface); border-color: var(--line); color: var(--accent); box-shadow: inset 2px 0 var(--accent); font-weight: 650; }
+.rail [aria-current="page"] { background: var(--tint); border-color: var(--accent); color: var(--accent); box-shadow: inset 2px 0 var(--accent); font-weight: 650; }
 main { width: min(100%, 1420px); padding: clamp(16px, 3.25vw, 56px); min-width: 0; }
 .eyebrow { display: flex; align-items: center; gap: 8px; color: var(--accent); font-size: 13px; }
 .paper-header { margin-bottom: 22px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(155px, 210px); align-items: end; gap: 16px clamp(20px, 3vw, 48px); }
@@ -173,6 +173,31 @@ h3 { font-size: 16px; }
 .panel { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); padding: clamp(16px, 2vw, 26px); margin-bottom: 16px; min-width: 0; }
 .panel h2 { margin-bottom: 8px; }
 .panel > h2 { font-size: 21px; letter-spacing: -.02em; }
+:is(.auxiliary-panel, .method-workspace .panel) {
+  border: 0;
+  border-block-start: 1px solid var(--line);
+  border-radius: 0;
+}
+:where(.auxiliary-panel, .method-workspace, .rail) :is(input:not([type="checkbox"]), textarea, select) {
+  min-width: 0;
+  max-width: 100%;
+  border-color: var(--line-strong);
+}
+:is(.auxiliary-panel, .method-workspace, .rail) ::placeholder { color: var(--muted); opacity: 1; }
+.import input::file-selector-button {
+  padding: 4px 10px; margin-inline-end: 10px;
+  font: inherit; color: var(--accent); background: var(--tint);
+  border: 1px solid var(--accent); border-radius: 4px; cursor: pointer;
+}
+.auxiliary-panel .error {
+  padding: 8px 12px; margin-block: 10px; border-inline-start: 3px solid var(--error); background: var(--error-tint);
+}
+.method-paper-list .check { padding: 3px 8px; border-inline-start: 2px solid transparent; }
+.method-paper-list .check:has(:checked), .connection-list small:not(:empty) {
+  background: var(--tint); color: var(--accent); font-weight: 650;
+}
+.method-paper-list .check:has(:checked) { border-inline-start-color: var(--accent); }
+.connection-list small:not(:empty) { padding: 2px 7px; border-radius: 4px; }
 .import { max-width: 670px; }
 .import h1 { font-size: clamp(27px, 3vw, 37px); margin-bottom: 15px; }
 .import form { margin-top: 14px; }
@@ -389,7 +414,7 @@ mark.reading-highlight[data-color="rose"] { background: var(--highlight-rose); }
 .markdown :not(.katex-display) > .katex { display: inline-block; max-width: 100%; overflow-x: auto; vertical-align: middle; }
 .katex-display { max-width: 100%; overflow-x: auto; padding-bottom: 4px; }
 .katex-display > .katex { width: max-content; min-width: 100%; }
-.note-editor { display: block; font-family: Consolas, monospace; margin: 6px 0; }
+.note-editor { background: var(--background); display: block; font-family: Consolas, monospace; margin: 6px 0; }
 .replace { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 10px; }
 .replace .actions { margin-top: 7px; }
 .proposal { border-left: 2px solid var(--accent); padding: 10px; margin-top: 10px; }

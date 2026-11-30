@@ -5,28 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { chromium } from 'playwright-core';
-import { geometryFixture } from '../test/fixtures/geometry.mjs';
 import { createApp } from '../server/http.js';
 import { openLibrary } from '../server/library.js';
 
-// Measure the text against the nearest opaque reading surface in the rendered page.
-async function assertReadable(locator) {
-  const ratio = await locator.evaluate(element => {
-    const luminance = rgb => {
-      const [r, g, b] = rgb.match(/\d+/g).map(Number).map(channel => {
-        const value = channel / 255;
-        return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4;
-      });
-      return .2126 * r + .7152 * g + .0722 * b;
-    };
-    let surface = element;
-    while (getComputedStyle(surface).backgroundColor === 'rgba(0, 0, 0, 0)') surface = surface.parentElement;
-    const ink = luminance(getComputedStyle(element).color);
-    const paper = luminance(getComputedStyle(surface).backgroundColor);
-    return (Math.max(ink, paper) + .05) / (Math.min(ink, paper) + .05);
-  });
-  assert.ok(ratio >= 4.5, 'Reading contrast was ' + ratio.toFixed(2));
-}
+import { geometryFixture } from '../test/fixtures/geometry.mjs';
+import { assertReadable } from './contrast.js';
 
 test('Windows reader switches themes in place during exploration and streamed feedback', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'papermaster-theme-'));
@@ -54,10 +37,9 @@ test('Windows reader switches themes in place during exploration and streamed fe
     const section = { key: 'ranking', title: '分数 · Scores', markdown: 'Compare 分数 $s_i$ with `score[i]`.', simulation: 'softmax' };
     const reading = { id: randomUUID(), references: [{ id, versionId }], connectionId, status: 'completed', mode: 'deep',
       sections: [section], formatVersion: 4, interaction: { sources: [source], components: {} } };
-    const { graph } = geometryFixture('angle');
-    const repository = { key: 'angle', title: 'Angle study', searched: [], evidence: [],
-      markdown: 'Inspect the angle.', walkthrough: graph };
-    const repoJob = { ...reading, id: randomUUID(), mode: 'repo', interaction: undefined,
+    const { graph, context: { repo } } = geometryFixture('angle');
+    const repository = { key: 'angle', title: 'Angle study', searched: [], evidence: [], markdown: 'Inspect the angle.', walkthrough: graph };
+    const repoJob = { ...reading, id: randomUUID(), mode: 'repo', repoId: repo.id, interaction: undefined,
       sections: [{ ...section, simulation: undefined, repository }] };
     const skim = { ...reading, id: randomUUID(), mode: 'skim', interaction: undefined };
     const guided = { ...reading, id: randomUUID(), mode: 'guided', interaction: undefined, generationLanguage: 'en', guidedVersion: 1,
@@ -65,7 +47,7 @@ test('Windows reader switches themes in place during exploration and streamed fe
       guidedPosition: { moduleId: module.id, questionId: question.id }, guidedExercise: { questions: {}, attempts: [], repairStack: [] } };
     const library = await openLibrary(directory);
     try {
-      library.put('papers', { id, title: 'Scores', versionId, versions: [{ id: versionId, name: 'Scores.pdf', pages: 1 }], repos: [] });
+      library.put('papers', { id, title: 'Scores', versionId, versions: [{ id: versionId, name: 'Scores.pdf', pages: 1 }], repos: [repo] });
       library.put('connections', { id: connectionId, provider: 'openai', credential: 'vault', label: 'Test model', model: 'fixture' });
       for (const job of [skim, reading, repoJob]) library.put('jobs', job);
       library.put('jobs', guided);
