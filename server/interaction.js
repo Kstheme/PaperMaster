@@ -6,6 +6,7 @@ import { components } from './reading-figures.js';
 import { numberedExcerpt, validateEvidence } from './evidence.js';
 import { repositoryContext } from './repository-reading.js';
 import { isRenderableMath } from './stream-markdown.js';
+import { executionEvidence, graphPlayback, playbackPrompt } from './graph-playback.js';
 
 function parseGraph(value, sources, evidenceContext) {
   const nodes = array(value.nodes, 2, 12, '架构节点').map(node => ({
@@ -16,19 +17,23 @@ function parseGraph(value, sources, evidenceContext) {
     code: codeReference(node.code, evidenceContext.files),
   }));
   const ids = unique(nodes, '架构节点');
+  const byId = new Map(nodes.map(node => [node.id, node]));
   const edges = array(value.edges, 1, 24, '架构连线').map(edge => {
     if (!ids.has(edge.from) || !ids.has(edge.to) || edge.from === edge.to) throw bad('架构连线引用了无效模块。');
     const [source] = validateEvidence([edge.evidence], evidenceContext);
     const annotations = {};
+    const execution = executionEvidence(edge.executionEvidence, byId.get(edge.from), byId.get(edge.to), evidenceContext);
     for (const field of ['shape', 'type']) {
       const label = text(edge[field], 80);
       if (label && source?.quote.includes(label)) annotations[field] = label;
     }
     return { from: edge.from, to: edge.to, label: text(edge.label, 36),
+      ...(execution && { executionEvidence: execution }),
       ...(Object.keys(annotations).length > 0 && { ...annotations, evidence: source }) };
   });
   const sourceFor = (id, type) => sources.find(item => item.id === id && item.type === type)?.id;
   return {
+    ...graphPlayback(value, nodes, edges, evidenceContext),
     nodes, edges, title: text(value.title, 100), intro: required(value.intro, '方法总览', 650),
     focus: ids.has(value.focus) ? value.focus : nodes[0].id,
     sources: { main: sourceFor(value.sources?.main, 'table'), ablation: sourceFor(value.sources?.ablation, 'table') },
@@ -108,6 +113,7 @@ function buildInteractionPrompt(key, material, sources, graph, source, excerpt, 
     ] : []),
     english ? 'Component: ' + key : '组件：' + key + ' · ' + (job.interaction.components[key]?.question ?? components[key]),
     english ? englishShapes[kind] : shapes[kind],
+    kind === 'graph' && playbackPrompt,
     kind === 'graph' && 'Preserve actual upstream and downstream connections, including separate inputs to a merge. Keep serial methods sequential. For an edge with a documented tensor shape or data type, add optional shape/type copied verbatim and evidence:{kind:"paper",page,quote} or {kind:"code",file,from,to,quote}. Quote the passage describing that connection. Omit unsupported annotations. Use label only for the data name.',
     ...(english ? [
       key === 'graphDetail' && 'Explain the internal flow of one mechanism from the overview graph.',
