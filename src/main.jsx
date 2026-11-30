@@ -13,6 +13,7 @@ import { ConnectionPicker, EffortField, paperMatches, useAction, useCodexCatalog
 import { MotionTabsList, positionHighlight } from './interface-motion.jsx';
 import { FirstReading, firstReadingSkipped, rememberFirstReading } from './first-reading.jsx';
 import { ZoteroImport } from './zotero-import.jsx';
+import { ZoteroNote } from './zotero-note.jsx';
 import { figureChapter, figureKeys } from '../server/reading-figures.js';
 import { LocaleProvider, translate, useLocale } from './locale.jsx';
 import './style.css';
@@ -327,7 +328,7 @@ function ImagePreference({ checked, onChange }) {
     {t('allowImages')}</label>;
 }
 
-function Note({ paper, jobs, onError, revisionSignal }) {
+function Note({ paper, jobs, onError, revisionSignal, preferredVersion }) {
   const [text, setText] = useState('');
   const [version, setVersion] = useState(null);
   const [saved, setSaved] = useState('');
@@ -366,6 +367,7 @@ function Note({ paper, jobs, onError, revisionSignal }) {
       <span className="muted" role="status">{message ? t(message) : (text !== saved && t('unsavedEdits'))}</span>
     </div>
     {saved && <details className="note-render"><summary>{t('viewSavedNote')}</summary><Markdown>{saved}</Markdown></details>}
+    <ZoteroNote paper={paper} preferredVersion={preferredVersion} disabled={busy || !version || text !== saved || !saved.trim()}/>
     {snippets.length > 0 && <details className="replace">
       <summary>{t('replaceSnippet')}</summary>
       <p className="muted">{t('replaceHint')}</p>
@@ -776,7 +778,7 @@ function App() {
             </button>)}
             {!library.jobs.some(item => item.references[0]?.id === paper.id) && <p className="muted">{t('historyEmpty')}</p>}
           </section></Tabs.Content>
-          <Tabs.Content value="note"><Note key={paper.id} paper={paper} jobs={library.jobs} onError={setError} revisionSignal={noteSignal}/></Tabs.Content>
+          <Tabs.Content value="note"><Note key={paper.id} paper={paper} jobs={library.jobs} onError={setError} revisionSignal={noteSignal} preferredVersion={visibleVersion?.id}/></Tabs.Content>
           <Tabs.Content value="relationships"><PaperRelationships key={paper.id} paperId={paper.id} connections={library.connections}
             defaultConnection={connection}/></Tabs.Content>
         </Tabs.Root>

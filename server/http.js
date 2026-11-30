@@ -27,6 +27,7 @@ import { readLanguage, saveLanguage } from './language.js';
 import { readFirstReading, saveFirstReading } from './first-reading.js';
 import { paperRelationships } from './paper-relationships.js';
 import { zoteroLibrary, zoteroSelection } from './zotero.js';
+import { zoteroNotes } from './zotero-note.js';
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 const contentTypes = {
@@ -51,6 +52,7 @@ export async function createApp({ directory, port = 0, remoteFetch, vault = cred
     mutation = work.catch(() => {});
     return work;
   }
+  const noteReturn = zoteroNotes(library, zotero, readNote, serialized);
   const server = createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
@@ -67,7 +69,7 @@ export async function createApp({ directory, port = 0, remoteFetch, vault = cred
         return json(res, { token: session });
       }
       if (req.headers['x-papermaster-session'] !== session) throw new AppError('请刷新页面以恢复本地会话。', 403);
-      await route(req, res, url, { library, reader, models, tables, followups, highlights, relationships, zotero, serialized, signal: shutdown.signal });
+      await route(req, res, url, { library, reader, models, tables, followups, highlights, relationships, zotero, noteReturn, serialized, signal: shutdown.signal });
     } catch (error) {
       if (res.headersSent || res.destroyed) { if (!res.writableEnded) res.destroy(); return; }
       if (error instanceof AppError) json(res, { error: error.message, code: error.code }, error.status);
@@ -96,7 +98,7 @@ export async function createApp({ directory, port = 0, remoteFetch, vault = cred
   };
 }
 
-async function route(req, res, url, { library, reader, models, followups, highlights, tables, relationships, zotero, serialized, signal }) {
+async function route(req, res, url, { library, reader, models, followups, highlights, tables, relationships, zotero, noteReturn, serialized, signal }) {
   const parts = url.pathname.slice('/api/'.length).split('/');
   const [resource, id, action, member] = parts;
   const method = req.method;
@@ -217,6 +219,10 @@ async function route(req, res, url, { library, reader, models, followups, highli
         await writeAtomic(library.path(id, 'note.md'), markdown);
         return readNote(library, id);
       }));
+    }
+    if (action === 'zotero-note' && method === 'POST' && !parts[4]) {
+      if (member === 'preview') return json(res, await noteReturn.preview(id, await body(req)));
+      if (member === 'confirm') return json(res, await noteReturn.confirm(id, await body(req)));
     }
     if (action === 'append' && method === 'POST') {
       const input = await body(req);

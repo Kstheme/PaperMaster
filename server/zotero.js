@@ -5,13 +5,16 @@ import { fileURLToPath } from 'node:url';
 import { AppError } from './errors.js';
 import { PDF_LIMIT } from './import.js';
 
-const personalItems = 'http://127.0.0.1:23119/api/users/0/items';
+const apiRoot = 'http://127.0.0.1:23119/api';
+const personalItems = '/users/0/items';
 const itemKeyPattern = /^[A-Z0-9]{8}$/;
 const pageSize = 30;
 
 const unavailable = () => new AppError('此 Zotero PDF 在本机不可用。请先在 Zotero 中打开或重新定位文件，再重试。', 422, 'zotero_file_unavailable');
 const changed = () => new AppError('Zotero 文献、附件或个人库已变更。请重新搜索并选择。', 409, 'zotero_selection_changed');
 const badResponse = () => new AppError('无法读取 Zotero 桌面接口的响应。', 502, 'zotero_response');
+const writeUnavailable = () => new AppError('笔记回传需要支持本地写入的 Zotero 10 或更新版本。', 422, 'zotero_write_unavailable');
+const writeChanged = () => new AppError('Zotero 在写入前已变更。请确认最新预览。', 409, 'zotero_write_changed');
 
 function itemKey(value) {
   if (typeof value !== 'string' || !itemKeyPattern.test(value)) throw new AppError('无效的 Zotero 条目键。');
@@ -64,22 +67,32 @@ async function readLocalPdf(location) {
 }
 
 export function zoteroLibrary(transport = fetch) {
-  async function get(path, expectedServer, { file = false } = {}) {
+  const rememberedKeys = new Map();
+  // https://www.zotero.org/support/dev/web_api/v3/local_api#authorizing_writes
+  async function request(path, expectedServer, { method = 'GET', payload, headers, timeout = 8000 } = {}) {
     const options = {
-      method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(8000),
+      method, redirect: 'manual', signal: AbortSignal.timeout(timeout),
       headers: {
         'Zotero-API-Version': '3', 'Zotero-Allowed-Request': '1',
         ...(expectedServer && { 'Zotero-Server-ID': expectedServer }),
+        ...(payload !== undefined && { 'Content-Type': 'application/json' }),
+        ...headers,
       },
+      body: payload === undefined ? undefined : JSON.stringify(payload),
     };
-    const response = await transport(personalItems + path, options).catch(() => {
+    return transport(apiRoot + path, options).catch(() => {
       throw new AppError('无法连接 Zotero。请打开 Zotero 桌面端后重试。', 503, 'zotero_offline');
     });
+  }
+
+  async function get(path, expectedServer, { file = false, missing = false } = {}) {
+    const response = await request(personalItems + path, expectedServer);
     const serverId = response.headers.get('Zotero-Server-ID');
     if (response.status === 403) {
       throw new AppError('请在 Zotero 的设置 → 高级中允许本机其他应用与 Zotero 通信。', 503, 'zotero_disabled');
     }
     if (response.status === 412 || (expectedServer !== undefined && serverId !== expectedServer)) throw changed();
+    if (missing && response.status === 404) return { data: null };
     if (file) {
       if (response.status !== 302) throw unavailable();
       return response.headers.get('Location');
@@ -87,10 +100,64 @@ export function zoteroLibrary(transport = fetch) {
     if (response.status === 404 && expectedServer !== undefined) throw changed();
     if (!response.ok) throw badResponse();
     const data = await response.json().catch(() => { throw badResponse(); });
-    return { data, serverId, total: Number(response.headers.get('Total-Results')) };
+    return { data, serverId, total: Number(response.headers.get('Total-Results')),
+      libraryVersion: response.headers.get('Last-Modified-Version') };
   }
 
   return {
+    async noteParent(selection) {
+      if (!selection.serverId) throw writeUnavailable();
+      const { data, libraryVersion } = await get('?itemKey=' + itemKey(selection.itemKey), selection.serverId);
+      if (!Array.isArray(data) || !/^\d+$/.test(libraryVersion ?? '')) throw badResponse();
+      const parent = data.find(entry => entry?.key === selection.itemKey);
+      if (!regularItem(parent) || libraryId(parent) !== selection.libraryId) throw changed();
+      return { title: parent.data.title || parent.key, libraryVersion };
+    },
+    async readNote(selection, key) {
+      const { data } = await get('/' + itemKey(key), selection.serverId, { missing: true });
+      if (data === null) return null;
+      return noteRecord(data, selection, key);
+    },
+    async authorizeNoteWrite(serverId) {
+      if (rememberedKeys.has(serverId)) return rememberedKeys.get(serverId);
+      const response = await request('/local/authorize', serverId, {
+        method: 'POST', payload: { appName: 'PaperMaster' }, timeout: 120_000,
+      });
+      if ([404, 405, 501].includes(response.status)) throw writeUnavailable();
+      if (response.status === 412 || response.headers.get('Zotero-Server-ID') !== serverId) throw changed();
+      if (response.status === 403) throw new AppError('Zotero 未授权写入。请检查桌面端设置或授权提示。', 403, 'zotero_write_denied');
+      if (response.status === 429) throw new AppError('Zotero 授权请求过于频繁。请稍后重试。', 429, 'zotero_write_rate');
+      if (!response.ok) throw badResponse();
+      const authorization = await response.json().catch(() => { throw badResponse(); });
+      if (typeof authorization?.key !== 'string' || !/^[a-z0-9]{32}$/i.test(authorization.key)) throw badResponse();
+      if (authorization.remember === true) rememberedKeys.set(serverId, authorization.key);
+      return authorization.key;
+    },
+    async writeNote(selection, apiKey, { key, version, html, libraryVersion }) {
+      // A single-object batch returns the saved note and supports both library and item preconditions.
+      // https://www.zotero.org/support/dev/web_api/v3/write_requests#multi-object_requests
+      const response = await request(personalItems, selection.serverId, {
+        method: 'POST',
+        headers: { 'Zotero-API-Key': apiKey, 'If-Unmodified-Since-Version': libraryVersion },
+        payload: [{
+          key: itemKey(key), version, note: html,
+          ...(version === 0 && { itemType: 'note', parentItem: selection.itemKey }),
+        }],
+      });
+      if (response.headers.get('Zotero-Server-ID') !== selection.serverId) throw changed();
+      if (response.status === 401) {
+        rememberedKeys.delete(selection.serverId);
+        throw new AppError('Zotero 写入授权已失效。请重新授权。', 401, 'zotero_write_auth');
+      }
+      if ([404, 409, 412].includes(response.status)) throw writeChanged();
+      if (!response.ok) throw badResponse();
+      const result = await response.json().catch(() => { throw badResponse(); });
+      if ([404, 409, 412].includes(result?.failed?.[0]?.code)) throw writeChanged();
+      if (result?.unchanged?.[0] === key && version > 0) return null;
+      const saved = noteRecord(result?.successful?.[0], selection, key);
+      if (saved.deleted || saved.parentItem !== selection.itemKey) throw badResponse();
+      return saved;
+    },
     async list({ query, start }) {
       const search = new URLSearchParams({ limit: pageSize, start });
       for (const type of ['attachment', 'note', 'annotation']) search.append('itemType', '-' + type);
@@ -135,6 +202,13 @@ export function zoteroLibrary(transport = fetch) {
       return { ...pdf, title: item.data.title?.slice(0, 255), zoteroSource: selection };
     },
   };
+}
+
+function noteRecord(entry, selection, key) {
+  const { data, version } = entry ?? {};
+  if (entry?.key !== key || entry.library?.type !== 'user' || libraryId(entry) !== selection.libraryId ||
+    data?.itemType !== 'note' || typeof data.note !== 'string' || !Number.isSafeInteger(version) || version < 1) throw badResponse();
+  return { key, version, html: data.note, parentItem: data.parentItem || null, deleted: Boolean(data.deleted) };
 }
 
 export function zoteroSelection(input) {
