@@ -82,7 +82,7 @@ function readingPlan(job) {
   });
 }
 
-export function createReadingService(library, models) {
+export function createReadingService(library, models, onDeepReadCompleted) {
   const active = new Map();
   const pending = new Set();
   for (const job of library.all('jobs')) {
@@ -364,7 +364,10 @@ export function createReadingService(library, models) {
           effort: result.effort, effectiveEffort: result.effectiveEffort } ] });
       }
       const hasSections = stepsFor(job).every(([key]) => job.sections.some(item => item.key === key));
-      update(job, { status: hasSections ? 'completed' : 'interrupted', onlyComponent: undefined });
+      const completed = update(job, { status: hasSections ? 'completed' : 'interrupted', onlyComponent: undefined });
+      if (completed.mode === 'deep' && completed.status === 'completed' && !job.completedAt) {
+        onDeepReadCompleted?.(completed);
+      }
     } catch (error) {
       const current = get(job.id);
       if (run.controller.signal.aborted || current.status !== 'running') return;

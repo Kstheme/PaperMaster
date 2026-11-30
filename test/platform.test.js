@@ -1752,8 +1752,11 @@ test('related papers are generated manually from completed deep reads and retain
   const input = { connectionId: connection.id, versionId: center.versionId };
   const post = (json = input, status = 200) => request(path, { method: 'POST', json, status });
   assert.equal((await request(path)).snapshot, null);
-  assert.deepEqual(await request('papers/' + interrupted.id + '/relationships'), { center: null, generating: false, snapshot: null });
-  assert.equal((await post({ ...input, versionId: centerOld.versionId }, 409)).code, 'reading_version_changed');
+  const ineligible = await request('papers/' + interrupted.id + '/relationships');
+  assert.equal(ineligible.center, null);
+  assert.equal(ineligible.snapshot, null);
+  assert.equal(ineligible.generating, false);
+  assert.equal((await post({ ...input, versionId: randomUUID() }, 409)).code, 'reading_version_changed');
   assert.equal(modelCalls, 0);
   assert.equal((await post(input, 502)).code, 'invalid_model_output');
   assert.equal((await request(path)).snapshot, null);
@@ -2112,6 +2115,168 @@ test('guided reading streams a pinned paper overview, validates its route, and r
   app = await createApp(options);
   headers = await sessionHeaders(app);
   assert.deepEqual(await call(path), completed);
+});
+
+test('related papers update only eligible version pairs and preserve valid historical evidence through a local retry', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'papermaster-relationship-updates-'));
+  const quote = 'We prune the search tree using bounds to solve minimal route planning.';
+  const screenings = [];
+  const comparisons = [];
+  const release = Promise.withResolvers();
+  let failVersion;
+  let app;
+  t.after(async () => {
+    release.resolve();
+    await app?.close();
+    await rm(directory, { recursive: true, force: true, maxRetries: 3 });
+  });
+
+  const codex = {
+    async generate({ prompt }) {
+      if (!prompt.startsWith('Task: PaperMaster related') && !prompt.startsWith('Task: PaperMaster relationship')) {
+        return { text: JSON.stringify({ summary: 'Reading summary', markdown: 'Methods and evidence for the paper.' }) };
+      }
+      const input = JSON.parse(prompt.split('\n\n').at(-1));
+      const response = value => ({ text: JSON.stringify(value) });
+      if (input.proposals) return response({
+        decisions: input.proposals.map(({ id }) => ({ id, supported: true })),
+      });
+      const center = input.center.paper;
+      const candidates = input.candidates.map(item => item.paper);
+      if (prompt.includes('candidate screening')) {
+        screenings.push({ center, candidates });
+        if (center.title === 'New paper' && screenings.length === 1) {
+          await release.promise;
+        }
+        return response({ candidateIds: candidates.filter(paper => paper.title !== 'Botany').map(paper => paper.paperId) });
+      }
+      comparisons.push({ center, candidates });
+      if (center.versionId === failVersion) return response({ invalid: true });
+      const source = ({ paperId, versionId }) => ({ paperId, versionId, quote, page: 1 });
+      return response({ relations: candidates.filter(paper => paper.title !== 'Botany').map(candidate => ({
+        kind: 'shared_mechanism', reason: 'Both papers prune a search tree using bounds.',
+        center: source(center), candidate: source(candidate),
+      })) });
+    },
+  };
+  app = await createApp({ directory, codex });
+  let headers = await sessionHeaders(app);
+  async function request(path, { method = 'GET', json, status = 200 } = {}) {
+    const response = await fetch(app.url + '/api/' + path, {
+      method, headers: { ...headers, ...(json && { 'content-type': 'application/json' }) },
+      body: json && JSON.stringify(json),
+    });
+    const value = await response.json();
+    assert.equal(response.status, status, path + ' ' + JSON.stringify(value));
+    return value;
+  }
+  async function upload(title, arxiv) {
+    const bytes = pdf(title, [arxiv && 'arXiv:' + arxiv, quote,
+      'Further passages describe the evaluation and experimental assumptions.'].filter(Boolean).join('\n'));
+    const response = await fetch(app.url + '/api/papers?name=' + encodeURIComponent(title + '.pdf'), {
+      method: 'POST', headers: { ...headers, 'content-type': 'application/pdf' }, body: bytes,
+    });
+    assert.equal(response.status, 201);
+    return response.json();
+  }
+  async function until(read, condition) {
+    for (let attempt = 0; attempt < 120; attempt += 1) {
+      const result = await read();
+      if (condition(result)) return result;
+      await delay(20);
+    }
+    assert.fail('The expected API state did not arrive');
+  }
+  const connection = await request('connections', {
+    method: 'POST', status: 201, json: { provider: 'codex', model: 'relationship-updates' },
+  });
+  async function read(paper, mode = 'deep') {
+    const job = await request('jobs', { method: 'POST', status: 202,
+      json: { mode, papers: [{ id: paper.id, versionId: paper.versionId }], connectionId: connection.id } });
+    const finished = await until(() => request('jobs/' + job.id), record => !['queued', 'running'].includes(record.status));
+    assert.equal(finished.status, 'completed', finished.error);
+  }
+  const path = paper => 'papers/' + paper.id + '/relationships';
+  const graph = (paper, query = {}) => request(path(paper) + '?' + new URLSearchParams(query));
+  const edges = result => result.snapshot?.edges.map(edge => edge.candidate.versionId).sort() ?? [];
+  const first = await upload('Versioned paper', '2601.13001v1');
+  const second = await upload('Versioned paper', '2601.13001v2');
+  const peer = await upload('Peer paper', '2601.13002v1');
+  const botany = await upload('Botany');
+  const fresh = await upload('New paper');
+  await read(first);
+  await read(peer);
+  await read(botany);
+  assert.equal((await graph(first)).autoUpdate, false);
+  assert.equal(screenings.length + comparisons.length, 0);
+  await request(path(first), { method: 'POST', json: { connectionId: connection.id, versionId: first.versionId } });
+  assert.deepEqual(edges(await graph(first)), [peer.versionId]);
+  await request(path(first), { method: 'PATCH', json: { enabled: true, versionId: first.versionId } });
+  await read(fresh, 'skim');
+  assert.equal((await graph(fresh)).center, null);
+  assert.equal(screenings.length, 0);
+
+  await read(fresh);
+  await until(() => graph(fresh), result => result.status === 'updating');
+  assert.deepEqual(edges(await graph(peer)), [first.versionId]);
+  failVersion = second.versionId;
+  await read(second);
+  const pending = await graph(first);
+  assert.equal(pending.center.versionId, second.versionId);
+  assert.equal(pending.status, 'pending');
+  assert.equal(pending.snapshot, null);
+  assert.deepEqual(pending.versions.map(paper => paper.versionId), [second.versionId, first.versionId]);
+  assert.deepEqual(edges(await graph(first, { version: first.versionId })), [peer.versionId]);
+  release.resolve();
+
+  await until(() => graph(first), result => result.status === 'failed');
+  const preserved = await graph(peer);
+  assert.deepEqual(edges(preserved), [fresh.versionId]);
+  assert.equal(preserved.neighbors[0].paper.versionId, second.versionId);
+  assert.equal(preserved.updates.find(update => update.paper.versionId === second.versionId).status, 'failed');
+  assert.deepEqual(edges(await graph(peer, { peer: first.id + ':' + first.versionId })),
+    [first.versionId, fresh.versionId].sort());
+  assert.deepEqual(comparisons.find(entry => entry.center.paperId === fresh.id).candidates.map(paper => paper.paperId).sort(),
+    [first.id, peer.id].sort());
+  assert.ok(screenings.every(entry => [fresh.versionId, second.versionId].includes(entry.center.versionId)));
+
+  await app.close();
+  app = await createApp({ directory, codex });
+  headers = await sessionHeaders(app);
+  assert.equal((await graph(first)).autoUpdate, true);
+  assert.equal((await graph(first)).status, 'failed');
+  const beforeRetry = screenings.length;
+  failVersion = undefined;
+  await request(path(first) + '/update', { method: 'POST', status: 202, json: { versionId: second.versionId } });
+  await until(() => graph(first), result => result.status === 'ready');
+  assert.ok(screenings.slice(beforeRetry).length > 0);
+  assert.ok(screenings.slice(beforeRetry).every(entry => entry.center.versionId === second.versionId));
+  assert.deepEqual(edges(await graph(peer)), [second.versionId, fresh.versionId].sort());
+  assert.equal((await graph(peer)).snapshot.edges.filter(edge => edge.candidate.paperId === first.id).length, 1);
+
+  const beforeReread = screenings.length;
+  await read(second);
+  assert.equal((await graph(first)).status, 'ready');
+  assert.equal(screenings.length, beforeReread);
+  await writeFile(join(directory, 'papers', first.id, second.versionId + '.pdf'), pdf('Replaced PDF', 'Different content'));
+  assert.deepEqual(edges(await graph(peer)), [fresh.versionId]);
+  assert.deepEqual(edges(await graph(first)), []);
+  assert.deepEqual(edges(await graph(peer, { peer: first.id + ':' + first.versionId })),
+    [first.versionId, fresh.versionId].sort());
+  await writeFile(join(directory, 'papers', first.id, first.versionId + '.json'), JSON.stringify(['Quote removed']));
+  assert.deepEqual(edges(await graph(peer, { peer: first.id + ':' + first.versionId })), [fresh.versionId]);
+
+  await request(path(first), { method: 'PATCH', json: { enabled: false } });
+  const unreadPeer = await upload('Peer paper', '2601.13002v2');
+  await read(unreadPeer);
+  const unscheduled = await graph(peer);
+  assert.equal(unscheduled.center.versionId, unreadPeer.versionId);
+  assert.equal(unscheduled.status, 'pending');
+  assert.deepEqual(edges(await graph(peer, { version: peer.versionId })), [fresh.versionId]);
+  const later = await upload('Later paper');
+  await read(later);
+  assert.equal((await graph(later)).status, 'idle');
+  assert.equal(screenings.length, beforeReread);
 });
 
 test('deep-read generation language follows the interface unless overridden', async t => {
