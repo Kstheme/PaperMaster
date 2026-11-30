@@ -1,3 +1,5 @@
+import { constructObjects } from './construction.js';
+
 const MAX_NUMBER = 1e12;
 const finite = value => typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= MAX_NUMBER;
 const vector = value => Array.isArray(value) && value.length >= 2 && value.length <= 8 && value.every(finite);
@@ -53,10 +55,13 @@ const operations = {
   area: unary(a => vector(a) && a.length === 4 ? Math.max(0, a[2] - a[0]) * Math.max(0, a[3] - a[1]) : NaN),
 };
 
+class UnavailableOperand extends Error {}
+
 function evaluate(expression, variables, budget, depth = 0) {
   if (--budget.remaining < 0 || depth > 12) throw new Error('演算表达式超出范围。');
   if (finite(expression)) return expression;
   if (typeof expression === 'string' && variables.has(expression)) return variables.get(expression);
+  if (budget.unavailable.has(expression)) throw new UnavailableOperand();
   if (!Array.isArray(expression) || expression.length < 1 || expression.length > 8) throw new Error('未知变量或运算。');
   const known = typeof expression[0] === 'string' && Object.hasOwn(operations, expression[0]);
   const args = (known ? expression.slice(1) : expression).map(item => evaluate(item, variables, budget, depth + 1));
@@ -78,18 +83,38 @@ export function initialDemoValues(demo) {
   return Object.fromEntries(demo.inputs.map(item => [item.id, item.value]));
 }
 
-export function solveDemo(demo, input = {}) {
+function calculateReadings(demo, input = {}) {
   const values = new Map(demo.inputs.map(item => {
     const value = Object.hasOwn(input, item.id) ? input[item.id] : item.value;
     if (!finite(value) || value < item.min || value > item.max) throw new Error('输入超出允许范围。');
     return [item.id, value];
   }));
-  const budget = { remaining: 500 };
+  const budget = { remaining: 500, unavailable: new Set() };
+  const problems = [];
+  if (demo.construction) {
+    constructObjects(demo.construction, values, problems);
+    for (const { id } of demo.construction) if (!values.has(id)) budget.unavailable.add(id);
+  }
   for (const step of demo.steps) {
     try { values.set(step.id, evaluate(step.expr, values, budget)); }
-    catch (error) { throw new Error(step.id + '：' + error.message); }
+    catch (error) {
+      if (!demo.construction) throw new Error(step.id + '：' + error.message);
+      budget.unavailable.add(step.id);
+      if (!(error instanceof UnavailableOperand)) problems.push(step.id + '：' + error.message);
+    }
   }
-  return Object.fromEntries(values);
+  return { readings: Object.fromEntries(values), ...(problems.length && { problem: problems.join(' ') }) };
+}
+
+export function calculateDemo(demo, input) {
+  try { return calculateReadings(demo, input); }
+  catch (error) { return { problem: error.message }; }
+}
+
+export function solveDemo(demo, input) {
+  const { readings, problem } = calculateReadings(demo, input);
+  if (problem) throw Error(problem);
+  return readings;
 }
 
 export const demoOperations = Object.keys(operations).join('、');

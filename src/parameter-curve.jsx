@@ -30,6 +30,7 @@ export default function ParameterCurve({ demo, values, result, activeValues, onS
   const { t } = useLocale();
   const input = demo.inputs.find(item => item.id === demo.curve.input);
   const output = demo.curve.output;
+  const hasReading = Number.isFinite(result?.[output]);
   const segments = React.useMemo(() => sampleCurve(demo, input, values), [demo, input, values]);
   const ys = segments.flat().map(point => point[1]);
   const low = ys.length ? Math.min(...ys) : -1;
@@ -58,8 +59,8 @@ export default function ParameterCurve({ demo, values, result, activeValues, onS
       <Coordinates.Cartesian xAxis={{ lines: xSpan / xUnit / 4, labels: x => formatReading(x * xUnit + xOffset) }}
         yAxis={{ lines: yPlot(ySpan) / 4, labels: y => formatReading(y * yUnit) }}/>
       {segments.map(points => <Polyline key={points[0][0]} points={points.map(([x, y]) => [xPlot(x), yPlot(y)])} color="var(--chart-1)" weight={activeValues.includes(output) ? 3 : 2}/>)}
-      {result && <Point x={xPlot(values[input.id])} y={yPlot(result[output])} color="var(--chart-2)"/>}
+      {hasReading && <Point x={xPlot(values[input.id])} y={yPlot(result[output])} color="var(--chart-2)"/>}
     </Mafs>
-    <figcaption>{caption}{result && <> · {input.id} = {formatReading(values[input.id])}, {output} = <output>{formatReading(result[output])}</output></>}</figcaption>
+    <figcaption>{caption}{hasReading && <> · {input.id} = {formatReading(values[input.id])}, {output} = <output>{formatReading(result[output])}</output></>}</figcaption>
   </figure>;
 }

@@ -5,8 +5,8 @@ import { SourceExcerpt } from './source-excerpt.jsx';
 import React, { useState } from 'react';
 import * as Tabs from '@animate-ui/react/primitives/radix-ui/tabs';
 import { ArrowUpRight, GitCommitHorizontal } from 'lucide-react';
-import { FormulaLab, Geometry } from './formula-lab.jsx';
-import { solveDemo } from '../server/interaction-math.js';
+import { Construction, FormulaLab, Geometry } from './formula-lab.jsx';
+import { calculateDemo } from '../server/interaction-math.js';
 import { matchesSnapshot, readerEvidenceHref } from '../server/evidence.js';
 import { EvidenceLinks } from './evidence-card.jsx';
 import { Markdown } from './markdown.jsx';
@@ -41,7 +41,7 @@ export function RepositoryWorkbench({ guide, repo, onTool, initialStep, explorat
     setGuess(null);
   }
 
-  const sample = demo && !demo.marks.length
+  const sample = demo && !demo.marks.length && !demo.construction
     ? <FormulaLab demo={demo} values={inputs} quantities={current.quantities} onValuesChange={values => change({ inputs: values })}/>
     : demo && <GeometrySample demo={demo} inputs={inputs} quantities={current.quantities || []}
     onChange={delta => change({ inputs: { ...inputs, ...delta } })}/>;
@@ -144,23 +144,23 @@ function StepSelector({ nodes, current, select }) {
 
 function GeometrySample({ demo, inputs, quantities, onChange }) {
   const { t } = useLocale();
-  let readings;
-  try { readings = solveDemo(demo, inputs); }
-  catch { /* Controls stay available outside the formula domain. */ }
+  const { readings, problem } = calculateDemo(demo, inputs);
   const labels = [...demo.inputs, ...demo.steps];
   const visible = [...new Set([...quantities, ...demo.outputs])].filter(id => labels.some(item => item.id === id));
   return <section className="repository-pane repository-sample" aria-label={demo.title}>
     <h4>{demo.title}</h4><p className="repository-caption">{t('teachingSample')} · {demo.objective}</p>
-    <Geometry demo={demo} result={readings} activeValues={quantities} onDrag={onChange}/>
+    {demo.construction && <Construction demo={demo} result={readings} problem={problem} onDrag={onChange}/>}
+    {demo.marks.length > 0 && <Geometry demo={demo} result={readings} activeValues={quantities} onDrag={onChange}/>}
     {demo.inputs.map(input => <label key={input.id}>{input.label}
       <input type="range" aria-label={input.label} min={input.min} max={input.max} step={input.step} value={inputs[input.id]}
         onChange={event => onChange({ [input.id]: event.target.valueAsNumber })}/>
       <output>{inputs[input.id]}</output>
     </label>)}
-    {readings ? <dl className="lab-results">{visible.map(id => <div key={id} data-active={quantities.includes(id)}>
+    {problem && !demo.construction && <p role="status">{t('geometryDomain')}</p>}
+    {readings && <dl className="lab-results">{visible.filter(id => Object.hasOwn(readings, id)).map(id => <div key={id} data-active={quantities.includes(id)}>
       <dt>{labels.find(item => item.id === id)?.label || id}</dt>
       <dd><output>{formatReading(readings[id])}</output></dd>
-    </div>)}</dl> : <p role="status">{t('geometryDomain')}</p>}
+    </div>)}</dl>}
   </section>;
 }
 

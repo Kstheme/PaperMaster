@@ -3,7 +3,7 @@ import { Button } from '@animate-ui/react/primitives/buttons/button';
 import { QuantityBars, formatReading } from './quantity-bars.jsx';
 import React, { useId, useMemo, useRef, useState } from 'react';
 import { Archive, RotateCcw } from 'lucide-react';
-import { initialDemoValues, solveDemo, substituteDemoExpression } from '../server/interaction-math.js';
+import { calculateDemo, initialDemoValues, substituteDemoExpression } from '../server/interaction-math.js';
 import { DemoFocus } from './demo-focus.jsx';
 import { TransitionPanel } from './transition-panel.jsx';
 import { api } from './api.js';
@@ -16,9 +16,10 @@ const ParameterCurve = React.lazy(() => import('./parameter-curve.jsx'));
 
 const palette = Array.from({ length: 6 }, (_, i) => 'var(--chart-' + (i + 1) + ')');
 
-function calculate(demo, values) {
-  try { return { readings: solveDemo(demo, values) }; }
-  catch (error) { return { problem: error.message }; }
+const ConstructionBoard = React.lazy(() => import('./construction-board.jsx'));
+
+export function Construction(props) {
+  return <React.Suspense fallback={null}><ConstructionBoard {...props}/></React.Suspense>;
 }
 
 // Guided readers can own this hook above their demo/dialogue switch and read the
@@ -28,7 +29,7 @@ export function useFormulaSession(demo) {
   const [values, onValuesChange] = useState(() => initialDemoValues(demo));
   const [step, onStepChange] = useState(demo.steps[0].id);
   const [scenario, onScenarioChange] = useState(null);
-  const calculation = useMemo(() => calculate(demo, values), [demo, values]);
+  const calculation = useMemo(() => calculateDemo(demo, values), [demo, values]);
   return { expanded, onExpandedChange, values, onValuesChange, step, onStepChange, scenario, onScenarioChange, ...calculation };
 }
 
@@ -62,7 +63,7 @@ export function FormulaLab({ demo, jobId, component, onNote, evidence, implement
   const [observation, setObservation] = useState('');
   const [save, setSave] = useState({});
   const { readings: result, problem } = readings || calculationProblem
-    ? { readings, problem: calculationProblem } : calculate(demo, values);
+    ? { readings, problem: calculationProblem } : calculateDemo(demo, values);
 
   const scenarios = demo.scenarios || [];
   function setInput(id, value) {
@@ -94,6 +95,9 @@ export function FormulaLab({ demo, jobId, component, onNote, evidence, implement
       </div>
       <div className="lab-stage">
         <div className="lab-visual">
+          {demo.construction && <Construction demo={demo} result={result} problem={problem} onDrag={delta => {
+            setScenario(null); setValues({ ...values, ...delta });
+          }}/>}
           {demo.marks.length > 0 && <Geometry demo={demo} result={result} activeValues={activeValues} onDrag={delta => {
             setScenario(null); setValues({ ...values, ...delta });
           }}/>}
@@ -112,15 +116,15 @@ export function FormulaLab({ demo, jobId, component, onNote, evidence, implement
     </>}
     resultLabel={t('computedResult')}
     result={<>
-      {problem && <p role="status" className="error">{problem}</p>}
-      {result && <dl className="lab-results">{demo.outputs.map(id => <div key={id} data-selected={activeValues.includes(id)}>
+      {problem && !demo.construction && <p role="status" className="error">{problem}</p>}
+      {result && <dl className="lab-results">{demo.outputs.filter(id => Object.hasOwn(result, id)).map(id => <div key={id} data-selected={activeValues.includes(id)}>
         <dt>{demo.steps.find(item => item.id === id)?.label || id}</dt><dd><output>{formatReading(result[id])}</output></dd>
       </div>)}</dl>}
       <details open={expanded || undefined}><DisclosureTrigger>{t('formulaSymbols')}</DisclosureTrigger>
         <Markdown>{'$$\n' + demo.latex.replace(/^\$+|\$+$/g, '') + '\n$$'}</Markdown>
         <dl className="lab-results">{demo.inputs.map(item => <div key={item.id}><dt>{item.label}</dt><dd>{item.id}</dd></div>)}</dl>
       </details>
-      {result && <dl className="lab-substitutions">{demo.steps.map(step => <div key={step.id} data-selected={activeValues.includes(step.id)}>
+      {result && <dl className="lab-substitutions">{demo.steps.filter(step => Object.hasOwn(result, step.id)).map(step => <div key={step.id} data-selected={activeValues.includes(step.id)}>
         <dt><Button type="button" aria-pressed={selected === step.id} onClick={() => (onStepChange ?? setLocalStep)(step.id)}>
           {step.label || step.id}</Button></dt>
         <TransitionPanel as="dd" step={selected === step.id ? step.id : null}>
@@ -133,13 +137,13 @@ export function FormulaLab({ demo, jobId, component, onNote, evidence, implement
     evidence={expanded && implementation ? <>{implementation}{evidence}</> : evidence || (jobId ? <p className="muted">{t('noDemoEvidence')}</p> : null)}
     save={jobId && <>
       <div className="actions lab-note">
-        <Button type="button" disabled={!result || save.busy} onClick={() => { setObserve(value => !value); setSave({}); }}><Archive size={15}/>{t('recordTrial')}</Button>
+        <Button type="button" disabled={!result || Boolean(problem) || save.busy} onClick={() => { setObserve(value => !value); setSave({}); }}><Archive size={15}/>{t('recordTrial')}</Button>
         {onAsk && <Button type="button" onClick={onAsk}>{t('askFigure')}</Button>}
         {save.message && <p role="status">{save.message}</p>}
       </div>
       {observe && <form className="settings-form" onSubmit={submit}>
         <label>{t('yourObservation')}<textarea rows="2" maxLength={2500} value={observation} onChange={event => setObservation(event.target.value)}/></label>
-        <div><Button className="primary" disabled={!result || save.busy}>{t('saveToMainNote')}</Button></div>
+        <div><Button className="primary" disabled={!result || Boolean(problem) || save.busy}>{t('saveToMainNote')}</Button></div>
         {save.error && <p className="error" role="alert">{save.error}</p>}
       </form>}
     </>}/>;

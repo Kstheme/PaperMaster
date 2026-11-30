@@ -36,6 +36,7 @@
     "docs/images/visual-scaffolding-formula.gif"
   ],
   "scripts": {
+    "test:construction": "npm run build && node --test browser/construction.js test/construction.test.js",
     "start": "node bin/papermaster.js",
     "build": "vite build",
     "prepack": "npm run build",
@@ -49,6 +50,7 @@
   "dependencies": {
     "@animate-ui/react": "^2.4.6",
     "@xyflow/react": "^12.12.1",
+    "jsxgraph": "^1.14.3",
     "katex": "^0.16.0",
     "lucide-react": "^0.468.0",
     "mafs": "^0.21.0",
