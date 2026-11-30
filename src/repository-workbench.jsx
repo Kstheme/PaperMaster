@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import * as Tabs from '@radix-ui/react-tabs';
 import { ArrowUpRight, GitCommitHorizontal } from 'lucide-react';
-import { Geometry, formatReading } from './formula-lab.jsx';
+import { FormulaLab, Geometry, formatReading } from './formula-lab.jsx';
 import { solveDemo } from '../server/interaction-math.js';
 import { matchesSnapshot } from '../server/evidence.js';
 import { EvidenceLinks } from './workbench-fields.jsx';
@@ -35,7 +35,9 @@ export function RepositoryWorkbench({ guide, repo, onTool, initialStep, explorat
     setGuess(null);
   }
 
-  const sample = demo && <GeometrySample demo={demo} inputs={inputs} quantities={current.quantities || []}
+  const sample = demo && !demo.marks.length
+    ? <FormulaLab demo={demo} values={inputs} onValuesChange={values => change({ inputs: values })}/>
+    : demo && <GeometrySample demo={demo} inputs={inputs} quantities={current.quantities || []}
     onChange={delta => change({ inputs: { ...inputs, ...delta } })}/>;
   const formula = current.formula && <div className="repository-formula">{current.formula.split('\\quad').map((part, index) =>
     <Markdown key={index}>{'$' + part.trim() + '$'}</Markdown>)}</div>;
@@ -140,7 +142,7 @@ function GeometrySample({ demo, inputs, quantities, onChange }) {
   try { readings = solveDemo(demo, inputs); }
   catch { /* Controls stay available outside the formula domain. */ }
   const labels = [...demo.inputs, ...demo.steps];
-  const visible = [...new Set([...quantities, ...demo.outputs])];
+  const visible = [...new Set([...quantities, ...demo.outputs])].filter(id => labels.some(item => item.id === id));
   return <section className="repository-pane repository-sample" aria-label={demo.title}>
     <h4>{demo.title}</h4><p className="repository-caption">{t('teachingSample')} · {demo.objective}</p>
     <Geometry demo={demo} result={readings} activeValues={quantities} onDrag={onChange}/>

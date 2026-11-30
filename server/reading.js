@@ -131,6 +131,7 @@ export function createReadingService(library, models, onDeepReadCompleted) {
     }
     return {
       ...visible,
+      demoSupplements: library.get('demoSupplements', job.id)?.items,
       ...guided,
       sections: job.sections.filter(item => item.key !== 'questions'),
       completedSteps: attempted + job.sections.length + Number(Boolean(job.guidedPlan)),
