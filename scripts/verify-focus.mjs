@@ -132,7 +132,10 @@ try {
         const comparison = card.locator('.repository-comparison');
         assert.equal(await comparison.locator('.repository-implementation a').getAttribute('href'), code.url);
         assert.equal(await comparison.locator('pre').textContent(), step.snippet);
-        await slider.press('ArrowRight');
+        const mappingSlider = card.getByRole('tabpanel', { name: await mapping.innerText() })
+          .getByRole('slider', { name: input.label, exact: true });
+        await mappingSlider.waitFor({ state: 'visible' });
+        await mappingSlider.press('ArrowRight');
         await page.getByRole('button', { name: /Return to inline demo|收回到正文/ }).click();
         assert.equal(await mapping.getAttribute('aria-selected'), 'true');
         await card.getByRole('tab').first().click();
