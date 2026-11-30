@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { AppError, requiredText } from './errors.js';
 import { modelObject } from './evidence.js';
 import { guidedAdditionPrompt, guidedMaterial, guidedReferences, parseGuidedAddition } from './guided-reading.js';
-import { createGuidedReport, guidedAnswerText, guidedProgress, guidedTurn, maxRepairDepth, questionPosition } from './guided-progress.js';
+import { createGuidedReport, guidedAnswerFragments, guidedProgress, guidedTurn, maxRepairDepth, questionPosition } from './guided-progress.js';
+import { guidedDemoState } from './guided-demo-state.js';
 import { loadPaper } from './import.js';
 import { readingProse } from './stream-markdown.js';
 
@@ -46,7 +47,7 @@ const coreQuestions = plan => plan.modules.flatMap(module => module.questions.ma
   ...question, moduleId: module.id, evidence: module.evidence, modulePassCriteria: module.passCriteria,
 })));
 
-function attemptPrompt(job, attempt, targets, source, answer) {
+function attemptPrompt(job, attempt, targets, source, answer, fragments) {
   const { targetId, depth } = attempt;
   return [
     'Task: PaperMaster guided exercise feedback',
@@ -62,7 +63,9 @@ function attemptPrompt(job, attempt, targets, source, answer) {
       : 'At the maximum repair depth return repair as null. If the active result does not pass, return example as a Markdown string with a complete worked example on a different case, so the reader can retry the original independently.',
     'Return example as null unless a complete worked example was requested. A repair answer can assess only its active repair target.',
     'The answer includes the reader’s preceding fragments when supplementing. Assess only those reader words. For repair decisions, count any previously passed understanding or English dimension indicated on the target. Return repair as null when all required dimensions have now passed.',
-    JSON.stringify({ ...source, targetId, depth, answer, targets }),
+    'Use the demo state accompanying each answer only to interpret references in that fragment. Changing controls or producing a reading earns no understanding or academic English credit.',
+    JSON.stringify({ ...source, targetId, depth, answer, targets, demoState: attempt.demoState,
+      ...(fragments.length > 1 && { fragments: fragments.map(({ answer, demoState }) => ({ answer, demoState })) }) }),
   ].join('\n\n');
 }
 
@@ -163,8 +166,9 @@ export function createGuidedExercise({ library, models, get, update }) {
         .filter(question => question.id === attempt.targetId || progress.statuses[question.id] !== 'verified')
         .map(question => ({ ...question, understood: Boolean(progress.questions[question.id]?.understoodAttemptId),
           englishPassed: Boolean(progress.questions[question.id]?.englishAttemptId) }));
-      const answer = guidedAnswerText(attempt, job.guidedExercise.attempts);
-      const prompt = attemptPrompt(job, attempt, targets, source, answer);
+      const fragments = guidedAnswerFragments(attempt, job.guidedExercise.attempts);
+      const answer = fragments.map(item => item.answer).join('\n\n');
+      const prompt = attemptPrompt(job, attempt, targets, source, answer, fragments);
       const prose = readingProse({ language: job.generationLanguage });
       signal.throwIfAborted();
       const response = await models.generate({ ...connection, ...(connection.provider === 'codex' && { model: attempt.codexModel }),
@@ -247,6 +251,8 @@ export function createGuidedExercise({ library, models, get, update }) {
       if (command === 'retry' && !retryable(latest)) conflict();
       if (repairStack.length && (latest?.result?.example || latest?.result?.assessments.some(item => item.targetId === targetId && item.passed))) conflict();
       const answer = command === 'retry' ? latest.answer : requiredText(input.answer, '回答', 6000);
+      const demoState = command === 'retry' ? latest.demoState :
+        guidedDemoState(coreQuestions(job.guidedPlan).find(question => question.id === coreId), targetId, input.demoState);
       let supplementsAttemptId = command === 'retry' ? latest.supplementsAttemptId : undefined;
       if (command === 'submit' && input.supplement) {
         if (!turn.canSupplement) conflict();
@@ -259,7 +265,7 @@ export function createGuidedExercise({ library, models, get, update }) {
       if (closing) conflict();
       const attempt = {
         id: command === 'retry' ? latest.id : randomUUID(), targetId, questionId: coreId, depth: repairStack.length,
-        answer, supplementsAttemptId, connectionId, effort, ...(connection.provider === 'codex' && { codexModel: connection.model }),
+        answer, ...(demoState && { demoState }), supplementsAttemptId, connectionId, effort, ...(connection.provider === 'codex' && { codexModel: connection.model }),
         created: command === 'retry' ? latest.created : new Date().toISOString(), status: 'running',
         ...(command === 'retry' && { draft: latest.draft }),
       };

@@ -1,21 +1,25 @@
 import { EvidenceCard, EvidenceLinks } from './evidence-card.jsx';
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, ArrowUp, BookOpen, Check, ChevronDown, RotateCw, SlidersHorizontal, Square } from 'lucide-react';
 import { useLocale } from './locale.jsx';
+import { readChapterDemo } from './chapter-demo.js';
+import { FormulaWorkbenchView, useFormulaSession } from './formula-lab.jsx';
 import { Markdown } from './markdown.jsx';
 import { ConnectionPicker, EffortField, modelTool, useConnectionChoice, useToolCatalog } from './workbench-fields.jsx';
 import './guided-conversation.css';
 
 const copy = {
   zh: {
-    tutor: '阅读导师', you: '你', details: '题目详情', judgment: '查看判定详情', settings: '回答模型',
+    savedDemo: '作答时的演示', step: '步骤', scenario: '场景', custom: '自由调参', inline: '正文', expanded: '专注工作台', values: '输入', readings: '读数',
+    demo: '演示', dialogue: '对话', tutor: '阅读导师', you: '你', details: '题目详情', judgment: '查看判定详情', settings: '回答模型',
     past: count => '对话记录 · ' + count + ' 次作答', shared: '这次作答也验证了当前题', next: '下一题', done: '查看学习报告',
     shortcut: 'Enter 发送，Shift+Enter 换行', waiting: '阅读导师正在回复…', compose: '写下你对这道题的回答…',
     supplement: '补充刚才的回答…', english: '用学术英语复述你的理解…', noModel: '请先选择回答模型',
     question: (index, total) => '本模块第 ' + index + ' / ' + total + ' 题', related: '同时评估的核心题',
   },
   en: {
-    tutor: 'Reading tutor', you: 'You', details: 'Question details', judgment: 'Assessment details', settings: 'Answer model',
+    savedDemo: 'Demo at submission', step: 'Step', scenario: 'Scenario', custom: 'Custom inputs', inline: 'Inline', expanded: 'Focus workspace', values: 'Inputs', readings: 'Readings',
+    demo: 'Demo', dialogue: 'Dialogue', tutor: 'Reading tutor', you: 'You', details: 'Question details', judgment: 'Assessment details', settings: 'Answer model',
     past: count => 'Conversation history · ' + count + (count === 1 ? ' answer' : ' answers'), shared: 'This earlier answer also supports the current question', next: 'Next question', done: 'View learning report',
     shortcut: 'Enter to send, Shift+Enter for a new line', waiting: 'The reading tutor is replying…', compose: 'Write your answer to this question…',
     supplement: 'Add to your previous answer…', english: 'Explain your understanding in academic English…', noModel: 'Choose an answer model first',
@@ -31,12 +35,12 @@ function TutorMessage({ children }) {
   </div>;
 }
 
-function QuestionMessage({ target, depth = 0, evidence = target.evidence }) {
+function QuestionMessage({ target, depth = 0, evidence = target.evidence, showPrompt = true }) {
   const { t, language } = useLocale();
   const other = language === 'zh' ? 'en' : 'zh';
   return <TutorMessage>
     {depth > 0 && <><strong>{t('guided.repairLevel', { depth })}</strong><Markdown>{target.markdown}</Markdown></>}
-    <div className="guided-chat-prompt" lang={language}><Markdown>{target.prompt[language]}</Markdown></div>
+    {showPrompt && <div className="guided-chat-prompt" lang={language}><Markdown>{target.prompt[language]}</Markdown></div>}
     {target.answerLanguage === 'en' && <p className="guided-chat-instruction">{t('guided.answerInEnglish')}</p>}
     <details className="guided-chat-disclosure">
       <summary>{copy[language].details}</summary>
@@ -64,6 +68,25 @@ function Assessment({ item, attemptTarget, questions }) {
   </div>;
 }
 
+function SavedDemo({ state, question }) {
+  const { t, language } = useLocale();
+  const labels = copy[language];
+  const demo = useMemo(() => readChapterDemo(question?.simulation, t), [question?.simulation, t]);
+  const names = new Map([...(demo?.inputs ?? []), ...(demo?.steps ?? [])].map(item => [item.id, item.label || item.id]));
+  return <details className="guided-chat-disclosure">
+    <summary>{labels.savedDemo}</summary>
+    <p>{labels.step} · {names.get(state.step) ?? state.step} · {labels[state.mode]}</p>
+    <p>{labels.scenario} · {state.scenario === null ? labels.custom : demo?.scenarios?.[state.scenario]?.label ?? state.scenario + 1}</p>
+    {['values', 'readings'].filter(key => state[key]).map(key => <div key={key}>
+      <strong>{labels[key]}</strong>
+      <dl>{Object.entries(state[key]).map(([id, value]) => <div key={id}>
+        <dt>{names.get(id) ?? id}</dt><dd>{JSON.stringify(value)}</dd>
+      </div>)}</dl>
+    </div>)}
+    {state.problem && <p>{state.problem}</p>}
+  </details>;
+}
+
 function Exchange({ attempt, questions, creditedQuestionId }) {
   const { t, language } = useLocale();
   const { result, draft, status } = attempt;
@@ -75,6 +98,7 @@ function Exchange({ attempt, questions, creditedQuestionId }) {
     <div className="guided-chat-learner">
       <span className="guided-chat-author">{copy[language].you}</span>
       <p>{attempt.answer}</p>
+      {attempt.demoState && <SavedDemo state={attempt.demoState} question={questions.get(attempt.questionId)}/>}
     </div>
     <TutorMessage>
       {creditedQuestionId && <p className="guided-chat-instruction">{copy[language].shared}</p>}
@@ -191,12 +215,28 @@ function ReplyBox({ job, library, latest, command, busy, repair, englishOnly, ve
   </footer>;
 }
 
+function QuestionDemo({ demo, questionId, targetId, reply, render }) {
+  const session = useFormulaSession(demo);
+  const [pane, setPane] = useState('demo');
+  function command(action, options) {
+    if (action === 'submit') {
+      setPane('dialogue');
+      const { step, scenario, values, readings, problem } = session;
+      const demoState = structuredClone({ questionId, targetId, step, scenario, mode: session.expanded ? 'expanded' : 'inline', values, readings, problem });
+      return reply(action, { ...options, demoState });
+    }
+    return reply(action, options);
+  }
+  return render({ demoView: <FormulaWorkbenchView demo={demo} session={session}/>, command, pane, setPane });
+}
+
 export function GuidedConversation({ job, library, busy, command, onReport }) {
   const { language, t } = useLocale();
   const labels = copy[language];
   const { guidedPlan: plan, guidedPosition: position, guidedExercise: state, guidedProgress: totals } = job;
   const module = plan.modules.find(item => item.id === position?.moduleId);
   const question = module?.questions.find(item => item.id === position.questionId);
+  const demo = useMemo(() => readChapterDemo(question?.simulation, t), [question?.simulation, t]);
   const repair = question && state?.repairStack?.at(-1);
   const target = repair || question;
   const attempts = state?.attempts ?? [];
@@ -241,22 +281,36 @@ export function GuidedConversation({ job, library, busy, command, onReport }) {
     <ConversationHistory attempts={earlier} {...{ questions, steps }}/>
   </section>;
 
-  return <section id="guided-core-question" tabIndex={-1} className="guided-conversation" aria-labelledby="guided-question-title">
-    <header className="guided-chat-header">
-      <h2 id="guided-question-title">{module.title}</h2>
-      <span>{labels.question(module.questions.indexOf(question) + 1, module.questions.length)}</span>
-    </header>
-    <div ref={scroll} className="guided-chat-scroll" role="region" tabIndex={0} aria-label={t('mode.guided')}
-      onScroll={event => { const node = event.currentTarget; atBottom.current = node.scrollHeight - node.clientHeight - node.scrollTop < 32; }}>
-      <ConversationHistory key={target.id} attempts={earlier} {...{ questions, steps }}/>
-      <QuestionMessage key={target.id} target={target} evidence={repair ? repair.evidence : module.evidence} depth={repair ? state.repairStack.length : 0}/>
-      {!repair && totals.englishPending.includes(question.id) && <p className="guided-chat-verdict" role="status">{t('guided.englishPending')}</p>}
-      {history.map(attempt => <Exchange key={attempt.id} attempt={attempt} questions={questions}
-        creditedQuestionId={attempt.targetId === target.id ? undefined : question.id}/>)}
-    </div>
-    <ReplyBox key={job.id} {...{ job, library, latest, busy, repair }} command={reply}
-      answer={drafts[target.id] ?? ''} setAnswer={value => setDraft(target.id, value)}
-      englishOnly={!repair && totals.englishPending.includes(question.id)}
-      verified={!repair && totals.statuses[question.id] === 'verified'}/>
-  </section>;
+  function render({ demoView, command, pane, setPane }) {
+    return <section id="guided-core-question" tabIndex={-1} className="guided-conversation" aria-labelledby="guided-question-title" data-demo-pane={pane}>
+      <header className="guided-chat-header">
+        <h2 id="guided-question-title">{module.title}</h2>
+        <span>{labels.question(module.questions.indexOf(question) + 1, module.questions.length)}</span>
+      </header>
+      <div className="guided-question-bar">
+        <Markdown>{target.prompt[language]}</Markdown>
+        {demoView && <div className="guided-pane-switch">{['demo', 'dialogue'].map(name =>
+          <button type="button" key={name} aria-pressed={pane === name} onClick={() => setPane(name)}>{labels[name]}</button>)}</div>}
+      </div>
+      <div className="guided-question-body">
+        {demoView && <div className="guided-demo-scroll">{demoView}</div>}
+        <div ref={scroll} className="guided-chat-scroll" role="region" tabIndex={0} aria-label={t('mode.guided')}
+          onScroll={event => { const node = event.currentTarget; atBottom.current = node.scrollHeight - node.clientHeight - node.scrollTop < 32; }}>
+          <ConversationHistory key={target.id} attempts={earlier} {...{ questions, steps }}/>
+          <QuestionMessage target={target} evidence={repair ? repair.evidence : module.evidence} showPrompt={false} depth={repair ? state.repairStack.length : 0}/>
+          {!repair && totals.englishPending.includes(question.id) && <p className="guided-chat-verdict" role="status">{t('guided.englishPending')}</p>}
+          {history.map(attempt => <Exchange key={attempt.id} attempt={attempt} questions={questions}
+            creditedQuestionId={attempt.targetId === target.id ? undefined : question.id}/>)}
+        </div>
+      </div>
+      <ReplyBox key={job.id} {...{ job, library, latest, busy, repair }} command={command}
+        answer={drafts[target.id] ?? ''} setAnswer={value => setDraft(target.id, value)}
+        englishOnly={!repair && totals.englishPending.includes(question.id)}
+        verified={!repair && totals.statuses[question.id] === 'verified'}/>
+    </section>;
+  }
+  return demo
+    ? <QuestionDemo key={question.id} demo={demo} questionId={question.id}
+        targetId={target.id} reply={reply} render={render}/>
+    : render({ command: reply });
 }

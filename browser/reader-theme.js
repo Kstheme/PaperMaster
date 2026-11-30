@@ -7,11 +7,12 @@ import { test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { createApp } from '../server/http.js';
 import { openLibrary } from '../server/library.js';
+import { solveDemo } from '../server/interaction-math.js';
 
 import { geometryFixture } from '../test/fixtures/geometry.mjs';
 import { assertReadable } from './contrast.js';
 
-test('Windows reader switches themes in place during exploration and streamed feedback', async () => {
+test('Windows reader preserves theme, submitted demos, retries and supplements through restart', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'papermaster-theme-'));
   const launch = colorScheme => chromium.launchPersistentContext(join(directory, 'browser-profile'), {
     channel: process.env.PAPERMASTER_BROWSER_CHANNEL || 'msedge', colorScheme, reducedMotion: 'reduce',
@@ -24,20 +25,21 @@ test('Windows reader switches themes in place during exploration and streamed fe
     page.setDefaultTimeout(10000);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    const quote = 'The largest score ranks first.';
+    const quote = 'The two angles add to a full turn.';
     await page.setContent('<svg width="120" height="48"><rect width="120" height="48" fill="#f32d75"/></svg><p>Figure 1: Score legend</p><p>' + quote + '</p>');
     const pdf = await page.pdf({ printBackground: true });
     const id = randomUUID(), versionId = randomUUID(), connectionId = randomUUID();
-    const question = { id: randomUUID(), prompt: { zh: '哪个分数排第一？', en: 'Which score ranks first?' },
-      answerLanguage: 'any', rubric: 'Explain ordering.' };
+    const question = { id: randomUUID(), prompt: { zh: '为什么回填 101°？', en: 'Why return 101°?' },
+      answerLanguage: 'any', rubric: 'Relate the two angles to a full turn.' };
     const evidence = [{ kind: 'paper', page: 1, quote }];
-    const module = { id: randomUUID(), title: 'Ordering', objective: 'Rank the candidates', topics: ['idea'],
+    const module = { id: randomUUID(), title: 'Angles', objective: 'Explain the angle conversion', topics: ['idea'],
       passCriteria: question.rubric, questions: [question], evidence };
     const source = { id: 'figure-1-1', page: 1, type: 'figure', number: 1, caption: 'Score legend' };
     const section = { key: 'ranking', title: '分数 · Scores', markdown: 'Compare 分数 $s_i$ with `score[i]`.', simulation: 'softmax' };
     const reading = { id: randomUUID(), references: [{ id, versionId }], connectionId, status: 'completed', mode: 'deep',
       sections: [section], formatVersion: 4, interaction: { sources: [source], components: {} } };
     const { graph, context: { repo } } = geometryFixture('angle');
+    question.simulation = graph.geometry;
     const repository = { key: 'angle', title: 'Angle study', searched: [], evidence: [], markdown: 'Inspect the angle.', walkthrough: graph };
     const repoJob = { ...reading, id: randomUUID(), mode: 'repo', repoId: repo.id, interaction: undefined,
       sections: [{ ...section, simulation: undefined, repository }] };
@@ -46,11 +48,15 @@ test('Windows reader switches themes in place during exploration and streamed fe
       guidedPlan: { paper: { paperId: id, versionId, title: 'Scores', version: 'v1' }, modules: [module], missing: [] },
       guidedPosition: { moduleId: module.id, questionId: question.id }, guidedExercise: { questions: {}, attempts: [], repairStack: [] } };
     const library = await openLibrary(directory);
+    const legacyAttempt = { id: randomUUID(), targetId: question.id, questionId: question.id, depth: 0,
+      answer: quote, connectionId, status: 'running', created: '2026-11-29T12:00:00Z' };
+    const legacy = { ...guided, id: randomUUID(), guidedExercise: { ...guided.guidedExercise, attempts: [legacyAttempt] } };
     try {
       library.put('papers', { id, title: 'Scores', versionId, versions: [{ id: versionId, name: 'Scores.pdf', pages: 1 }], repos: [repo] });
       library.put('connections', { id: connectionId, provider: 'openai', credential: 'vault', label: 'Test model', model: 'fixture' });
       for (const job of [skim, reading, repoJob]) library.put('jobs', job);
       library.put('jobs', guided);
+      library.put('jobs', legacy);
       await mkdir(library.path(id, ''));
       await writeFile(library.path(id, versionId + '.pdf'), pdf);
       await writeFile(library.path(id, versionId + '.json'), JSON.stringify([quote]));
@@ -58,23 +64,28 @@ test('Windows reader switches themes in place during exploration and streamed fe
 
     let finishFeedback;
     let calls = 0;
-    app = await createApp({ directory, vault: { get: async () => 'fixture' }, remoteFetch: async () => {
+    const prompts = [];
+    const options = { directory, vault: { get: async () => 'fixture' }, remoteFetch: async (url, init) => {
       calls++;
-      const beginning = '{"markdown":"Checking the order.';
-      const result = JSON.stringify({ markdown: 'Checking the order.\n\nThe ranking is correct.', assessments: [{
-        targetId: question.id, understanding: { status: 'passed', met: ['Ordering'], missing: [], excerpts: [quote] },
+      prompts.push(JSON.parse(JSON.parse(init.body).input.split('\n\n').at(-1)));
+      const partial = calls === 2;
+      const beginning = '{"markdown":"Checking the angles.';
+      const result = JSON.stringify({ markdown: 'Checking the angles.\n\nThe conversion is correct.', assessments: [{
+        targetId: question.id, understanding: { status: partial ? 'partial' : 'passed', met: ['Angle conversion'], missing: partial ? ['Reason'] : [], excerpts: [quote] },
         evidence, english: null,
-      }], repair: null, example: null });
+      }], repair: partial ? { markdown: 'Explain the subtraction.', prompt: question.prompt, rubric: question.rubric, answerLanguage: 'any' } : null, example: null });
       return new Response(new ReadableStream({ start(controller) {
         const send = event => controller.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(event) + '\n\n'));
         send({ type: 'response.output_text.delta', delta: beginning + '\\n\\n' });
         finishFeedback = () => {
-          send({ type: 'response.output_text.delta', delta: result.slice(beginning.length + 4) });
+          send({ type: 'response.output_text.delta', delta: calls === 1 ? 'incomplete' : result.slice(beginning.length + 4) });
           send({ type: 'response.completed' });
           controller.close();
         };
+        if (calls > 1) finishFeedback();
       } }), { headers: { 'content-type': 'text/event-stream' } });
-    } });
+    } };
+    app = await createApp(options);
     const link = job => app.url + '/?paper=' + id + '&job=' + job.id;
     const scheme = (page, value) => page.waitForFunction(value =>
       getComputedStyle(document.documentElement).colorScheme === value, value);
@@ -177,19 +188,116 @@ test('Windows reader switches themes in place during exploration and streamed fe
     await scheme(reopened, 'dark');
     const answer = reopened.getByRole('textbox', { name: 'Your answer' });
     await answer.fill(quote);
+    const button = name => reopened.getByRole('button', { name, exact: true });
+    const field = reopened.getByRole('spinbutton', { name: graph.geometry.inputs[0].label });
+    await reopened.setViewportSize({ width: 1600, height: 1000 });
+    await field.fill('259');
+    await button(graph.geometry.steps.at(-1).label).click();
+    await button('Expand focus workspace').click();
+    const visibleInViewport = locator => locator.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= innerHeight;
+    });
+    assert.ok(await visibleInViewport(answer));
+    assert.ok(await visibleInViewport(reopened.getByText(question.prompt.en, { exact: true })));
+    await reopened.setViewportSize({ width: 580, height: 900 });
+    await button('Dialogue').click();
+    assert.equal(await field.isVisible(), false);
+    assert.ok(await visibleInViewport(answer));
+    await button('Learning route').click();
+    await button('Conversation').click();
+    await button('Reading follow-up').click();
+    const sideQuestion = reopened.getByRole('complementary', { name: 'Reading follow-up' }).getByRole('textbox').last();
+    await sideQuestion.fill('Where is this discussed?');
+    await button('Hide sidebar').click();
+    await button('Reading follow-up').click();
+    assert.equal(await sideQuestion.inputValue(), 'Where is this discussed?');
+    await button('Hide sidebar').click();
+    await button('Demo').click();
+    assert.equal(await field.inputValue(), '259');
+    assert.equal(await button(graph.geometry.steps.at(-1).label).getAttribute('aria-pressed'), 'true');
+    assert.equal(await button('Return to inline demo').getAttribute('aria-expanded'), 'true');
+    assert.equal(await answer.inputValue(), quote);
+    assert.equal(calls, 0);
     await selector.selectOption('system');
     await scheme(reopened, 'light');
     assert.equal(await answer.inputValue(), quote);
     await reopened.emulateMedia({ colorScheme: 'dark' });
     await scheme(reopened, 'dark');
+    const api = app.url + '/api/jobs/' + guided.id;
+    const { token } = await (await fetch(app.url + '/api/session')).json();
+    const headers = { 'x-papermaster-session': token, 'content-type': 'application/json' };
+    const values = { raw: 259 };
+    const valid = { questionId: question.id, targetId: question.id, step: 'inner', mode: 'expanded', scenario: null,
+      values, readings: solveDemo(graph.geometry, values) };
+    for (const invalid of [undefined, { ...valid, questionId: module.id }, { ...valid, targetId: module.id },
+      { ...valid, step: 'missing' }, { ...valid, mode: 'other' }, { ...valid, scenario: 42 },
+      { ...valid, values: {} }, { ...valid, values: { raw: 361 } }, { ...valid, values: { raw: '259' } },
+      { ...valid, values: { ...values, extra: 0 } }, { ...valid, problem: 'invented' },
+      { ...valid, readings: { ...valid.readings, inner: 140 } }]) {
+      const response = await fetch(api + '/guided-exercise', { method: 'POST', headers, body: JSON.stringify({
+        action: 'submit', answer: quote, targetId: question.id, afterAttemptId: null, demoState: invalid,
+      }) });
+      assert.equal(response.status, 422);
+      assert.equal((await response.json()).code, 'invalid_demo_state');
+    }
+    const before = await (await fetch(api, { headers })).json();
+    assert.equal(before.guidedProgress.verified, 0);
+    assert.deepEqual(before.guidedExercise.attempts, []);
+    assert.equal(calls, 0);
+    const submission = reopened.waitForRequest(req => req.url().endsWith('/guided-exercise') && req.method() === 'POST');
     await reopened.getByRole('button', { name: 'Submit answer' }).click();
-    await reopened.getByText('Checking the order.', { exact: true }).waitFor();
+    const { demoState } = (await submission).postDataJSON();
+    assert.deepEqual([demoState.questionId, demoState.targetId, demoState.values.raw, demoState.readings.inner,
+      demoState.step, demoState.mode], [question.id, question.id, 259, 101, 'inner', 'expanded']);
+    await reopened.getByText('Checking the angles.', { exact: true }).waitFor();
     await selector.selectOption('light');
     await scheme(reopened, 'light');
     await reopened.getByText(question.prompt.en, { exact: true }).waitFor();
+    await button('Demo').click();
+    await field.fill('220');
+    await button('Dialogue').click();
     finishFeedback();
-    await reopened.getByText('The ranking is correct.', { exact: true }).waitFor();
-    assert.equal(calls, 1);
+    await button('Retry feedback').click();
+    await button('Submit expanded answer').waitFor();
+    assert.deepEqual(prompts[0].demoState, demoState);
+    assert.deepEqual(prompts[1], prompts[0]);
+    await answer.fill('Subtract 220 from a full turn to obtain 140.');
+    await button('Submit expanded answer').click();
+    await button('View learning report').waitFor();
+    assert.deepEqual(prompts[2].fragments.map(item => item.demoState.values.raw), [259, 220]);
+    assert.equal(prompts[2].demoState.readings.inner, 140);
+    const port = Number(new URL(app.url).port);
+    await app.close();
+    app = await createApp({ ...options, port });
+    await reopened.goto(link(guided));
+    await button('Dialogue').click();
+    const disclosures = reopened.getByText('Demo at submission', { exact: true });
+    for (const [index, raw, inner] of [[0, 259, 101], [1, 220, 140]]) {
+      const summary = disclosures.nth(index);
+      await summary.click();
+      const details = summary.locator('..');
+      assert.ok(await details.getByText(String(raw), { exact: true }).first().isVisible());
+      assert.ok(await details.getByText(String(inner), { exact: true }).isVisible());
+    }
+    assert.equal(await disclosures.count(), 2);
+    assert.equal(calls, 3);
+
+    // Retry an interrupted pre-snapshot answer, even when a client sends current control values.
+    await reopened.goto(link(legacy));
+    await button('Dialogue').click();
+    await button('Retry feedback').waitFor();
+    assert.equal(await disclosures.count(), 0);
+    const { token: restartedToken } = await (await fetch(app.url + '/api/session')).json();
+    const retry = await fetch(app.url + '/api/jobs/' + legacy.id + '/guided-exercise', { method: 'POST',
+      headers: { ...headers, 'x-papermaster-session': restartedToken }, body: JSON.stringify({ action: 'retry',
+        targetId: question.id, afterAttemptId: legacyAttempt.id, demoState: valid }) });
+    assert.equal(retry.status, 202);
+    const [retried] = (await retry.json()).guidedExercise.attempts;
+    assert.deepEqual([retried.id, retried.created, retried.demoState], [legacyAttempt.id, legacyAttempt.created, undefined]);
+    await reopened.reload();
+    await button('View learning report').waitFor();
+    assert.equal(prompts[3].demoState, undefined);
 
     await reopened.goto(app.url + '/?paper=' + id + '&pdf=' + versionId);
     const evidencePage = await context.newPage();

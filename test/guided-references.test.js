@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { geometryFixture } from './fixtures/geometry.mjs';
 import { guidedMaterial, guidedOverview, parseGuidedPlan } from '../server/guided-reading.js';
 
 test('guided overview and learning route resolve wrapped PDF quotes to the original page text', () => {
@@ -28,8 +29,18 @@ test('guided overview and learning route resolve wrapped PDF quotes to the origi
       rubric: 'Identify the auxiliary elements.', answerLanguage: 'any' }] };
   const missing = ['problem', 'workflow', 'mechanism', 'evidence', 'limitations', 'research']
     .map(topic => ({ topic, reason: 'Not supplied.' }));
-  const route = parseGuidedPlan(JSON.stringify({ modules: [module], missing }), material, source);
+  const parseRoute = () => parseGuidedPlan(JSON.stringify({ modules: [module], missing }), material, source);
+  const route = parseRoute();
   assert.deepEqual(route.modules[0].evidence[0], saved);
+
+  const question = module.questions[0];
+  assert.equal(route.modules[0].questions[0].simulation, undefined);
+  question.simulation = geometryFixture('area').proposal.geometry;
+  const stored = parseRoute().modules[0].questions[0].simulation;
+  assert.deepEqual(stored.outputs, ['surface']);
+  assert.deepEqual(stored.inputs, question.simulation.inputs);
+  question.simulation = { ...question.simulation, outputs: ['unknown'] };
+  assert.equal(parseRoute().modules[0].questions[0].simulation, undefined);
 
   for (const item of [{ ...reference, page: 2 }, { ...reference, quote: 'scorebased model' },
     { ...reference, page: 2, quote: 'The score increased from 6 to 9.' }]) {
