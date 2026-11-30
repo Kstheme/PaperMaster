@@ -1478,6 +1478,169 @@ test('skim reveals a resumable draft before model completion and replaces it in 
   assert.equal(graphCalls, 1);
 });
 
+test('related papers are generated manually from completed deep reads and retain evidence for both exact versions', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'papermaster-relationships-'));
+  let app;
+  t.after(async () => { await app?.close(); await rm(directory, { recursive: true, force: true, maxRetries: 3 }); });
+  const centerQuote = 'We prune the search tree using bounds to solve minimal route planning.';
+  const mechanismQuote = 'The optimizer prunes its search tree using bounds to select a feasible design.';
+  const problemQuote = 'For minimal route planning, we solve a linear program over feasible routes.';
+  const keywordQuote = 'We collect route planning surveys to document which topics appear in the literature.';
+  const earlierQuote = 'This earlier version searches candidate routes randomly without pruning.';
+  const prose = 'The following sections describe the implementation, evaluation data and limitations of the approach.';
+  let phase = 'bad-review';
+  let modelCalls = 0;
+  const rejected = [];
+  const began = Promise.withResolvers();
+  const proceed = Promise.withResolvers();
+  const codex = {
+    async generate({ model, prompt }) {
+      assert.equal(model, 'relationships-model');
+      modelCalls += 1;
+      const input = JSON.parse(prompt.split('\n\n').at(-1));
+      if (input.proposals) {
+        if (phase === 'bad-review') return { text: '{"decisions":[]}' };
+        const decisions = input.proposals.map(proposal => {
+          const supported = proposal.candidate.title !== 'Keyword paper';
+          if (!supported) rejected.push(proposal.candidate.paperId);
+          return { id: proposal.id, supported };
+        });
+        return { text: JSON.stringify({ decisions }) };
+      }
+      if (phase === 'empty') return { text: '{"relations":[]}' };
+      if (phase === 'generate') {
+        began.resolve();
+        await proceed.promise;
+      }
+      assert.equal(input.center.paper.version, '2601.12001v2');
+      const side = ({ paper }, quote) => ({ paperId: paper.paperId, versionId: paper.versionId, page: 1, quote });
+      const relations = input.candidates.flatMap(candidate => {
+        const center = side(input.center, centerQuote);
+        const relation = (kind, reason, quote) => ({ kind, reason, center, candidate: side(candidate, quote) });
+        if (candidate.paper.title === 'Mechanism paper') {
+          assert.equal(candidate.paper.version, '2601.12002v1');
+          const valid = relation('shared_mechanism', 'Both papers prune a search tree with bounds.', mechanismQuote);
+          return [
+            { ...valid, reason: 'Wrong center version', center: { ...center, quote: earlierQuote } },
+            { ...valid, reason: 'Wrong candidate version', candidate: { ...valid.candidate, versionId: mechanismLatest.versionId } },
+            { ...valid, reason: 'Wrong candidate quote', candidate: { ...valid.candidate, quote: earlierQuote } },
+            { ...valid, reason: 'Wrong candidate page', candidate: { ...valid.candidate, page: 2 } },
+            { ...valid, reason: 'Missing center evidence', center: undefined },
+            valid, valid,
+          ];
+        }
+        if (candidate.paper.title === 'Problem paper') {
+          return [relation('same_problem_different_methods',
+            'Both solve minimal route planning, using bounded tree search and linear programming respectively.', problemQuote)];
+        }
+        assert.equal(candidate.paper.title, 'Keyword paper');
+        return [
+          relation('keyword_only', 'Both mention route planning.', keywordQuote),
+          relation('shared_mechanism', 'The papers share a route planning mechanism.', keywordQuote),
+        ];
+      });
+      return { text: JSON.stringify({ relations }) };
+    },
+  };
+  app = await createApp({ directory, codex });
+  let headers = await sessionHeaders(app);
+  async function request(path, { method = 'GET', json, status = 200 } = {}) {
+    const response = await fetch(app.url + '/api/' + path, {
+      method, headers: { ...headers, ...(json && { 'content-type': 'application/json' }) },
+      body: json && JSON.stringify(json),
+    });
+    assert.equal(response.status, status, path);
+    return response.json();
+  }
+  async function upload(title, arxiv, quote) {
+    const bytes = pdf(title, (arxiv ? 'arXiv:' + arxiv + '\n' : '') + quote + '\n' + prose);
+    const response = await fetch(app.url + '/api/papers?name=' + encodeURIComponent(title + '.pdf'), {
+      method: 'POST', headers: { ...headers, 'content-type': 'application/pdf' }, body: bytes,
+    });
+    assert.equal(response.status, 201);
+    return { ...await response.json(), bytes };
+  }
+  const centerOld = await upload('Center paper', '2601.12001v1', earlierQuote);
+  const center = await upload('Center paper', '2601.12001v2', centerQuote);
+  const mechanism = await upload('Mechanism paper', '2601.12002v1', mechanismQuote);
+  const mechanismLatest = await upload('Mechanism paper', '2601.12002v2', earlierQuote);
+  const problem = await upload('Problem paper', null, problemQuote);
+  const keyword = await upload('Keyword paper', null, keywordQuote);
+  const skimmed = await upload('Skimmed paper', null, mechanismQuote);
+  const interrupted = await upload('Interrupted paper', null, mechanismQuote);
+  const connection = await request('connections', {
+    method: 'POST', status: 201, json: { provider: 'codex', model: 'relationships-model' },
+  });
+  const stored = await openLibrary(directory);
+  try {
+    const record = (paper, mode, status, day) => stored.put('jobs', {
+      id: randomUUID(), mode, status, updated: '2026-11-' + day + 'T00:00:00.000Z',
+      references: [{ id: paper.id, versionId: paper.versionId }],
+      sections: [{ key: 'mechanism', title: 'Method', markdown: 'A paper method description.' }],
+    });
+    record(centerOld, 'deep', 'completed', 15);
+    record(center, 'deep', 'completed', 16);
+    record(mechanism, 'deep', 'completed', 17);
+    record(mechanismLatest, 'deep', 'interrupted', 18);
+    record(problem, 'deep', 'completed', 18);
+    record(keyword, 'deep', 'completed', 19);
+    record(skimmed, 'skim', 'completed', 20);
+    record(interrupted, 'deep', 'interrupted', 21);
+  } finally {
+    stored.close();
+  }
+  const path = 'papers/' + center.id + '/relationships';
+  const input = { connectionId: connection.id, versionId: center.versionId };
+  const post = (json = input, status = 200) => request(path, { method: 'POST', json, status });
+  assert.equal((await request(path)).snapshot, null);
+  assert.deepEqual(await request('papers/' + interrupted.id + '/relationships'), { center: null, generating: false, snapshot: null });
+  assert.equal((await post({ ...input, versionId: centerOld.versionId }, 409)).code, 'reading_version_changed');
+  assert.equal(modelCalls, 0);
+  assert.equal((await post(input, 502)).code, 'invalid_model_output');
+  assert.equal((await request(path)).snapshot, null);
+  phase = 'generate';
+  const generating = post();
+  try {
+    await Promise.race([began.promise, generating.then(() => assert.fail('Generation finished before the model was called'))]);
+    assert.equal((await request(path)).generating, true);
+    assert.equal((await post(input, 409)).code, 'relationships_generating');
+  } finally {
+    proceed.resolve();
+  }
+  const graph = await generating;
+  assert.equal(graph.center.versionId, center.versionId);
+  assert.deepEqual(rejected, [keyword.id]);
+  assert.equal(graph.edges.length, 2);
+  const mechanismEdge = graph.edges.find(edge => edge.kind === 'shared_mechanism');
+  const problemEdge = graph.edges.find(edge => edge.kind === 'same_problem_different_methods');
+  assert.equal(mechanismEdge.reason, 'Both papers prune a search tree with bounds.');
+  assert.equal(mechanismEdge.center.quote, centerQuote);
+  assert.equal(mechanismEdge.candidate.quote, mechanismQuote);
+  assert.equal(problemEdge.candidate.versionId, problem.versionId);
+  assert.equal(problemEdge.candidate.quote, problemQuote);
+  for (const [side, paper] of [[mechanismEdge.center, center], [mechanismEdge.candidate, mechanism]]) {
+    assert.equal(side.paperId, paper.id);
+    assert.equal(side.versionId, paper.versionId);
+    assert.equal(side.page, 1);
+    const response = await fetch(app.url + '/api/papers/' + side.paperId + '/pdf/' + side.versionId, { headers });
+    assert.equal(response.status, 200);
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), paper.bytes);
+  }
+  const completedCalls = modelCalls;
+  assert.deepEqual(await post(), graph);
+  assert.equal(modelCalls, completedCalls);
+  phase = 'empty';
+  const empty = await request('papers/' + keyword.id + '/relationships', {
+    method: 'POST', json: { ...input, versionId: keyword.versionId },
+  });
+  assert.deepEqual(empty.edges, []);
+  await app.close();
+  app = await createApp({ directory, codex });
+  headers = await sessionHeaders(app);
+  assert.deepEqual((await request(path)).snapshot, graph);
+  assert.deepEqual((await request('papers/' + keyword.id + '/relationships')).snapshot, empty);
+});
+
 test('deep-read generation language follows the interface unless overridden', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'papermaster-language-'));
   const prompts = [];
