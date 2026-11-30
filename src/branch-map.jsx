@@ -18,7 +18,7 @@ function ModuleNode({ data }) {
 const nodeTypes = { module: ModuleNode };
 const fitOptions = { padding: 0.12, maxZoom: 1.2, minZoom: 0.05 };
 
-export default function BranchMap({ graph, active, onSelect, repo }) {
+export default function BranchMap({ graph, active, onSelect, repo, loop, onReturn }) {
   const { t } = useLocale();
   const [expanded, setExpanded] = useState(false);
   const [flow, setFlow] = useState(null);
@@ -85,7 +85,9 @@ export default function BranchMap({ graph, active, onSelect, repo }) {
         <div key={key}><strong>{t(key)}</strong>{links.map((edge, index) => {
           const details = annotation(edge);
           return <div key={index} className="branch-link">
-            <button onClick={() => onSelect(edge[end])}>{graph.nodes.find(node => node.id === edge[end]).title}</button>
+            {end === 'to' && edge.from === loop?.from && edge.to === loop.to
+              ? <button onClick={onReturn}>{t('nextIteration')} · {graph.nodes.find(node => node.id === edge.to).title}</button>
+              : <button onClick={() => onSelect(edge[end])}>{graph.nodes.find(node => node.id === edge[end]).title}</button>}
             {details && <details><summary>{details}</summary><EvidenceLinks items={[edge.evidence]}/></details>}
           </div>;
         })}</div>)}
