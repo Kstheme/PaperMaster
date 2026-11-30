@@ -36,17 +36,17 @@ export function ReadingFigure({ name, job, repo, supplements, onRetry, busy, onN
       : name.startsWith('graph') ? <AnimatedGraph graph={data} name={figureName} repo={repo} initialStep={initialStep}
         onTool={onTool && ((text, context) => onTool(text, { ...context, component: name }))} evidence={source}/>
         : name.startsWith('formula') ? <FormulaWorkbench key={job.id + name} demo={data} jobId={job.id} component={name}
-          implementation={repo && <FormulaSource demo={data} components={job.interaction.components} repo={repo} paperId={job.references[0]?.id}/>}
+          implementation={repo && <FormulaSource moduleId={original?.module} components={job.interaction.components} repo={repo} paperId={job.references[0]?.id}/>}
           onNote={onNote} evidence={source} onAsk={onTool && ask}/>
           : <ExperimentTable table={data} name={figureName} evidence={source} onAsk={onTool && ask}/>}
     {!supplement && job.mode !== 'deep' && record?.source && !data && <SourcePreview source={record.source} jobId={job.id}/>}
   </div>;
 }
 
-function FormulaSource({ demo, components, repo, paperId }) {
+function FormulaSource({ moduleId, components, repo, paperId }) {
   const { t } = useLocale();
   const graph = components.graph?.data ?? components.graphDetail?.data;
-  const node = graph?.nodes.find(item => item.id === demo.module);
+  const node = moduleId && graph?.nodes?.find(item => item.id === moduleId);
   if (!node?.code || !/^[0-9a-f]{40}$/i.test(repo.commit)) return <p className="muted">{t('missingImplementation')}</p>;
   const { file, line } = node.code;
   return <div><a className="module-source" href={repoSourceUrl(repo, file, line)} target="_blank" rel="noreferrer">
