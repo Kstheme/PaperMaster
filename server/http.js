@@ -37,13 +37,13 @@ const contentTypes = {
 export async function createApp({ directory, port = 0, remoteFetch, vault = credentialVault(), codex, zoteroFetch }) {
   const library = await openLibrary(directory);
   const models = modelServices(library, vault, remoteFetch, codex);
-  const reader = createReadingService(library, models);
+  const shutdown = new AbortController();
+  const relationships = paperRelationships(library, models, shutdown.signal);
+  const reader = createReadingService(library, models, relationships.readingCompleted);
   const followups = followupService(library, models);
   const highlights = highlightService(library);
   const tables = methodTables(library, models, readNote);
-  const relationships = paperRelationships(library, models);
   const zotero = zoteroLibrary(zoteroFetch);
-  const shutdown = new AbortController();
   const session = randomBytes(32).toString('hex');
   let mutation = Promise.resolve();
   function serialized(action) {
@@ -82,7 +82,13 @@ export async function createApp({ directory, port = 0, remoteFetch, vault = cred
       server.once('error', reject);
       server.listen(port, '127.0.0.1', () => { server.removeListener('error', reject); resolve(); });
     });
-  } catch (error) { await reader.close(); library.close(); throw error; }
+  } catch (error) {
+    shutdown.abort();
+    await reader.close();
+    await relationships.close();
+    library.close();
+    throw error;
+  }
   return {
     url: `http://127.0.0.1:${server.address().port}`,
     async close() {
@@ -90,6 +96,7 @@ export async function createApp({ directory, port = 0, remoteFetch, vault = cred
       shutdown.abort();
       await reader.close();
       await closed;
+      await relationships.close();
       await mutation;
       library.close();
     },
@@ -181,8 +188,12 @@ async function route(req, res, url, { library, reader, models, followups, highli
   if (resource === 'papers' && id) {
     const paper = get('papers', id);
     if (action === 'relationships' && !member && !parts[4]) {
-      if (method === 'GET') return json(res, relationships.get(id));
-      if (method === 'POST') return json(res, await relationships.generate(id, await body(req), signal));
+      if (method === 'GET') return json(res, await relationships.get(id, url.searchParams));
+      if (method === 'POST') return json(res, await relationships.generate(id, await body(req)));
+      if (method === 'PATCH') return json(res, relationships.configure(id, await body(req)));
+    }
+    if (action === 'relationships' && member === 'update' && !parts[4] && method === 'POST') {
+      return json(res, relationships.retry(id, await body(req)), 202);
     }
     if (action === 'repo' && method === 'POST') {
       const input = await body(req);
