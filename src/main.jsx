@@ -296,6 +296,7 @@ function StartReading({ paper, initialVersionId, library, connection, setConnect
             await onChanged();
           }
           const readingOptions = mode === 'guided' ? { guidedVersion: 1 } : {
+            ...(mode === 'deep' && interactive && { questionDemos: true }),
             repoId, interactive: canUseInteractive && interactive, sendImages: canUseInteractive && interactive && sendImages,
           };
           onJob(await api('jobs', { method: 'POST', json: { mode, papers, focus, connectionId: connection, effort, ...readingOptions } }));
@@ -490,7 +491,7 @@ function JobView({ job, paper, library, onJob, onError, onNote }) {
   const canFollow = job.references.length === 1 && job.mode !== 'compare' && visible.some(item => item.markdown);
   const currentChapter = visible.find(item => item.key === chapter && item.markdown) ??
     (guided ? visible.find(item => item.markdown) : undefined);
-  const figures = job.interaction ? Object.groupBy(figureKeys(job), key => figureChapter(job.mode, key)) : undefined;
+  const figures = job.interaction ? Object.groupBy(figureKeys(job), key => figureChapter(job, key)) : undefined;
   const canUpgrade = !guided && !active(job.status) && (job.mode === 'repo' ? (!job.repoWalkthroughVersion || !job.interaction)
     : ['skim', 'deep', 'guided'].includes(job.mode) && !(job.formatVersion >= 4));
   const repo = paper.repos.find(item => item.id === job.repoId);

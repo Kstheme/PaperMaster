@@ -5,12 +5,16 @@ export const components = {
 
 export function figureKeys(job) {
   if (!job.interaction) return [];
+  if (job.interaction.questionDemos) return Object.keys(job.interaction.components);
   if (job.mode === 'skim') return ['graph'];
   if (job.formatVersion < 4) return ['graph', 'formula', 'main', 'ablation'];
   return Object.keys(components);
 }
 
-export function figureChapter(mode, key) {
+export function figureChapter(job, key) {
+  const selected = job.interaction?.components[key]?.chapter;
+  if (selected) return selected;
+  const mode = job.mode ?? job;
   if (mode === 'skim') return 'skim';
   if (key === 'graph') return 'overview';
   if (key === 'main' || key === 'ablation') return 'evidence';
