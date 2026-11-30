@@ -8,6 +8,7 @@ import { Reader } from './reader.jsx';
 import { ReadingFigure, ReadingSources } from './interaction-reader.jsx';
 import { Followups } from './reading-tools.jsx';
 import { MethodWorkspace } from './method-workspace.jsx';
+import { PaperRelationships, RelatedPapersTabLabel } from './paper-relationships.jsx';
 import { ConnectionPicker, EffortField, paperMatches, useAction, useCodexCatalog, useConnectionChoice } from './workbench-fields.jsx';
 import { MotionTabsList, positionHighlight } from './interface-motion.jsx';
 import { FirstReading, firstReadingSkipped, rememberFirstReading } from './first-reading.jsx';
@@ -748,6 +749,7 @@ function App() {
           <MotionTabsList className="tabs" value={tab} aria-label={t('paperWorkspace')}>
             <Tabs.Trigger value="read">{t('tabRead')}</Tabs.Trigger><Tabs.Trigger value="result" disabled={!current}>{t('tabResult')}</Tabs.Trigger>
             <Tabs.Trigger value="history">{t('tabHistory')}</Tabs.Trigger><Tabs.Trigger value="note">{t('tabNote')}</Tabs.Trigger>
+            <Tabs.Trigger value="relationships"><RelatedPapersTabLabel/></Tabs.Trigger>
           </MotionTabsList>
           <Tabs.Content value="read"><StartReading key={paper.id} {...{ paper, library, connection, setConnection, onJob, onChanged: reload, onError: setError }}/></Tabs.Content>
           <Tabs.Content value="result">{current && <JobView key={current.id} job={current} {...{ paper, library, onJob, onError: setError, onNote: () => setNoteSignal(value => value + 1) }}/>}</Tabs.Content>
@@ -760,6 +762,8 @@ function App() {
             {!library.jobs.some(item => item.references[0]?.id === paper.id) && <p className="muted">{t('historyEmpty')}</p>}
           </section></Tabs.Content>
           <Tabs.Content value="note"><Note key={paper.id} paper={paper} jobs={library.jobs} onError={setError} revisionSignal={noteSignal}/></Tabs.Content>
+          <Tabs.Content value="relationships"><PaperRelationships key={paper.id} paperId={paper.id} connections={library.connections}
+            defaultConnection={connection}/></Tabs.Content>
         </Tabs.Root>
       </>}
       </>}
