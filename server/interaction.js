@@ -85,7 +85,8 @@ function buildInteractionPrompt(key, material, sources, graph, source, excerpt, 
   const kind = key.startsWith('graph') ? 'graph' : key.startsWith('formula') ? 'formula' : 'table';
   const implementation = repositoryContext(job.repositoryStudy, key === 'graph' ? 'overview' : kind === 'table' ? 'evidence' : 'mechanism');
   const paper = { title: material.paper.title, version: material.version.arxivVersion || material.version.name, focus: job.focus };
-  const prioritized = kind === 'formula'
+  const selectedPage = job.interaction.questionDemos && job.interaction.components[key].evidence?.page;
+  const prioritized = selectedPage ? [material.pages[selectedPage - 1]] : kind === 'formula'
     ? material.pages.filter(page => /\b(?:algorithm|equation|method|propose|loss|attention)\b/i.test(page)).slice(0, 9)
     : material.pages.slice(0, 10);
   const english = job.generationLanguage === 'en';

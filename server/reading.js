@@ -5,7 +5,7 @@ import { loadPaper } from './import.js';
 import { generateInteraction, formulaPrompt } from './interaction.js';
 import { optionalSimulation } from './interaction-schema.js';
 import { components, figureChapter, figureKeys } from './reading-figures.js';
-import { selectQuestionDemos, questionDemoInstructions } from './question-demos.js';
+import { selectQuestionDemos, questionDemoInstructions, numberedDemoPage } from './question-demos.js';
 import { sourcesIn } from './interaction-source.js';
 import { readingFigureParts } from './reading-markdown.js';
 import { generateRepositoryChapters, repositoryChapters, repositoryContext, repositoryFigure } from './repository-reading.js';
@@ -520,7 +520,8 @@ function buildPrompt(job, texts, repo, key, title, goal) {
   const material = texts.map(({paper, version, pages}) => ({
     title: paper.title, version: version.arxivVersion || version.name,
     material: selectText(chapterEvidence
-      ? pages.map((text, index) => text.trim() && '[PDF page ' + (index + 1) + ']\n' + text) : pages, job.focus, key, Math.floor((repo ? 48_000 : 72_000) / texts.length)),
+      ? pages.map((text, index) => text.trim() && (job.interaction?.questionDemos
+        ? numberedDemoPage(text, index + 1) : '[PDF page ' + (index + 1) + ']\n' + text)) : pages, job.focus, key, Math.floor((repo ? 48_000 : 72_000) / texts.length)),
   }));
   const already = job.sections.filter(item => item.markdown).map(item => ({
     title: item.title, summary: item.summary || readingFigureParts(item.markdown).map(part => part.markdown).join('\n\n').slice(0, 1000),
