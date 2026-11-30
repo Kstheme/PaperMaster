@@ -23,6 +23,7 @@ export function ReadingCard({
   evidence,
   evidenceLabel,
   onEvidenceOpen,
+  showEvidenceInline,
   save,
   saveLabel,
 }) {
@@ -35,7 +36,9 @@ export function ReadingCard({
     </header>
     {actions != null && <Region className="reading-card-actions" label={actionsLabel || t('cardActions')}>{actions}</Region>}
     {result != null && <Region className="reading-card-result" label={resultLabel || t('resultLabel')}>{result}</Region>}
-    {evidence != null && <EvidenceCard label={evidenceLabel} onOpen={onEvidenceOpen}>{evidence}</EvidenceCard>}
+    {evidence != null && (showEvidenceInline
+      ? <Region className="reading-card-evidence" label={evidenceLabel || t('cardEvidence')}>{evidence}</Region>
+      : <EvidenceCard label={evidenceLabel} onOpen={onEvidenceOpen}>{evidence}</EvidenceCard>)}
     {save != null && <Region className="reading-card-save" label={saveLabel || t('save')}>{save}</Region>}
   </section>;
 }

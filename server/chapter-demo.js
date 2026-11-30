@@ -4,10 +4,10 @@ import { parseDemo } from './interaction-schema.js';
 import { legacySoftmaxDemo } from './legacy-softmax.js';
 import { AppError } from './errors.js';
 
-export function readChapterDemo(simulation, translate) {
+export function readChapterDemo(simulation, translate, graph) {
   if (simulation === 'softmax') return legacySoftmaxDemo(translate);
   if (!simulation || typeof simulation !== 'object') return null;
-  try { return parseDemo(simulation); }
+  try { return parseDemo(simulation, Array.isArray(graph?.nodes) ? graph : undefined); }
   catch (error) {
     // Historical records with partial mappings still have their chapter prose and sample trace.
     if (error instanceof AppError) return null;
