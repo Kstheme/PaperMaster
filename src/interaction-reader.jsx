@@ -37,7 +37,7 @@ export function ReadingFigure({ name, job, repo, supplements, onRetry, busy, onN
       {typeof original?.explanation === 'string' && <Markdown>{original.explanation}</Markdown>}
       {source && <EvidenceCard>{source}</EvidenceCard>}
       {record?.status === 'failed' && <ComponentState name={name} record={record} job={job} onRetry={onRetry} canRetry={!busy && !working(job)}/>}
-      <DemoSupplement section={section} kind={name} repo={repo} supplements={supplements}/>
+      <DemoSupplement section={section} kind={name} repo={repo} supplements={supplements} onTool={onTool}/>
     </> : !data ? <ComponentState name={name} record={record} job={job} onRetry={onRetry} canRetry={!busy && !working(job)}/>
       : name.startsWith('graph') ? <AnimatedGraph graph={data} name={figureName} repo={repo} initialStep={initialStep}
         onTool={onTool && ((text, context) => onTool(text, { ...context, component: name }))} evidence={source}/>

@@ -129,9 +129,10 @@ try {
         const mapping = card.getByRole('tab').nth(1);
         await mapping.click();
         const code = step.evidence.find(item => item.kind === 'code');
-        const comparison = card.locator('.repository-comparison');
+        await card.getByRole('button', { name: /View the source for this step|查看这一步的源码/ }).click();
+        const comparison = card;
         assert.equal(await comparison.locator('.repository-implementation a').getAttribute('href'), code.url);
-        assert.equal(await comparison.locator('pre').textContent(), step.snippet);
+        assert.equal(await comparison.locator('.repository-implementation pre').textContent(), step.snippet);
         await slider.press('ArrowRight');
         await page.getByRole('button', { name: /Return to inline demo|收回到正文/ }).click();
         assert.equal(await mapping.getAttribute('aria-selected'), 'true');
@@ -143,6 +144,9 @@ try {
       await page.goto(app.url + '/?paper=' + paperId + '&job=' + historical.id + '&chapter=mechanism');
       if (!writes.length) await page.getByRole('button', { name: /Complete this demo|补全此演示/ }).click();
       const workbench = page.locator('.repository-workbench');
+      await workbench.getByRole('button', { name: /View the source for this step|查看这一步的源码/ }).click();
+      await workbench.getByText(/Implementation unavailable in this revision|当前版本未定位到实现/, { exact: true }).waitFor();
+      assert.equal(await workbench.getByRole('button', { name: /Copy selected lines|复制所选行段/ }).count(), 0);
       const widthInput = workbench.getByRole('slider', { name: 'Width', exact: true });
       await widthInput.press('ArrowRight');
       await page.getByRole('button', { name: /Expand focus workspace|展开专注工作台/ }).click();

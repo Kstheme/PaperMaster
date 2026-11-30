@@ -42,7 +42,7 @@ test('Draw2Think and Softmax through the Windows library and reading history', a
     const [banner] = await Promise.race([once(lines, 'line'), exited.then(() => { throw Error('CLI exited before startup'); })]);
     const url = banner.match(/http:\/\/127\.0\.0\.1:\d+/)[0];
     browser = await chromium.launch({ channel: process.env.PAPERMASTER_BROWSER_CHANNEL || 'msedge' });
-    const page = await browser.newPage({ reducedMotion: 'reduce' });
+    const page = await browser.newPage({ reducedMotion: 'reduce', permissions: ['clipboard-read', 'clipboard-write'] });
     page.setDefaultTimeout(8000);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -86,6 +86,11 @@ test('Draw2Think and Softmax through the Windows library and reading history', a
         assert.equal(await slider.inputValue(), '259');
         const output = page.locator('.repository-sample dd output').last();
         assert.equal(await output.innerText(), '101');
+        const disclosure = button(/View the source for this step|查看这一步的源码/);
+        assert.equal(await disclosure.getAttribute('aria-expanded'), 'false');
+        await button(new RegExp(graph.nodes[1].title)).click();
+        assert.equal(await disclosure.getAttribute('aria-expanded'), 'false');
+        await disclosure.press('Enter');
         for (const node of graph.nodes) {
           const step = button(new RegExp(node.title));
           await step.press('Enter');
@@ -102,6 +107,24 @@ test('Draw2Think and Softmax through the Windows library and reading history', a
           assert.equal(await source.getByRole('link').getAttribute('href'), node.evidence.find(item => item.kind === 'code').url);
           assert.equal(await source.locator('pre').innerText(), node.snippet);
           await assertReadable(source.locator('pre'));
+          if (node === graph.nodes[1]) {
+            await source.getByText(/Implementation unavailable in this revision|当前版本未定位到实现/).waitFor();
+          }
+          if (node === graph.nodes[0]) {
+            await source.getByRole('button', { name: /Pass observation/ }).click();
+            const selected = node.evidence.at(-1);
+            assert.equal(await source.getByRole('link').getAttribute('href'), selected.url);
+            await source.getByRole('button', { name: /Copy selected lines|复制所选行段/ }).click();
+            assert.equal((await page.evaluate(() => navigator.clipboard.readText())).replaceAll('\r\n', '\n'), selected.raw);
+            await source.getByRole('button', { name: /Explain selected lines|解释所选行段/ }).click();
+            assert.ok((await page.locator('.reading-context').innerText()).includes(selected.file + ' L1070–L1071'));
+            assert.ok(await page.locator('.followup-sidebar form textarea').last().inputValue());
+            await page.locator('.followup-header button').click();
+            await disclosure.click();
+            assert.equal(await page.locator('.repository-implementation pre').count(), 0);
+            await disclosure.click();
+            assert.equal(await source.getByRole('link').getAttribute('href'), selected.url);
+          }
         }
         await button(/Expand focus workspace|展开专注工作台/).press('Enter');
         assert.equal(await slider.inputValue(), '259');
