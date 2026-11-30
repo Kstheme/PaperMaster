@@ -42,7 +42,7 @@
   .repository-view[data-state=active] {
     animation: content-enter var(--motion-content) var(--motion-out);
   }
-  .repository-step-entry, .settings-form, .repository-view [role=status] > :first-child {
+  .settings-form, .repository-view [role=status] > :first-child {
     animation: content-enter var(--motion-control) var(--motion-out);
   }
   .repository-readout-change { animation: readout-enter var(--motion-content) var(--motion-out); }
