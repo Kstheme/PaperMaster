@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { BookOpen, Pause, Play, RotateCcw } from 'lucide-react';
+import { BookOpen, Check, Pause, Play, RotateCcw } from 'lucide-react';
 import { api } from './api.js';
 import { FormulaLab } from './formula-lab.jsx';
 import { Markdown } from './markdown.jsx';
@@ -89,7 +89,7 @@ function AnimatedGraph({ graph, name, repo, onTool, repository = false, evidence
     current.code.file.split('/').map(encodeURIComponent).join('/') + (current.code.line ? '#L' + current.code.line : '')} target="_blank" rel="noreferrer">
     {current.code.file}{current.code.symbol && ' · ' + current.code.symbol}</a>
     : <p className="muted">{t('repoUnconfirmed')}</p>);
-  return <ReadingCard className="inline-flow engineering-card" label={t('architectureCard')} kicker={graph.title ? name : t('architectureCard')} title={graph.title || name}
+  return <ReadingCard className="inline-flow explorer-card" label={t('architectureCard')} kicker={graph.title ? name : t('architectureCard')} title={graph.title || name}
     intro={graph.intro && <Markdown>{graph.intro}</Markdown>}
     actions={<>
       <div className="reading-card-toolbar flow-controls">
@@ -101,7 +101,7 @@ function AnimatedGraph({ graph, name, repo, onTool, repository = false, evidence
           <button type="button" disabled={index === 0} onClick={() => select(order[index - 1].id)}>{t('previousStep')}</button>
           <button type="button" disabled={last} onClick={() => select(order[index + 1].id)}>{t('nextStep')}</button>
         </div>
-        <span className="muted" aria-live={playing ? 'off' : 'polite'}>{index + 1} / {order.length} · {current.title}</span>
+        <span className="flow-progress" aria-live={playing ? 'off' : 'polite'}>{index + 1} / {order.length} · {current.title}</span>
       </div>
       <FlowMap graph={graph} active={current} onSelect={select} playing={playing} repository={repository}/>
     </>}
@@ -171,7 +171,7 @@ function FlowMap({ graph, active, onSelect, playing, repository }) {
         {graph.nodes.map(node => {
           const point = positions.get(node.id);
           return <button key={node.id} title={node.title} className="flow-node" aria-pressed={node.id === active?.id}
-            style={{ left: point.x, top: point.y }} onClick={() => onSelect(node.id)}><span>{node.title}</span></button>;
+            style={{ left: point.x, top: point.y }} onClick={() => onSelect(node.id)}>{node.id === active.id && <Check size={14} aria-hidden="true"/>}<span>{node.title}</span></button>;
         })}
       </div>
     </div>
@@ -206,21 +206,25 @@ function ExperimentTable({ table, name, evidence, onAsk }) {
     chosen.every(row => row.values[metric] !== null)
     ? Number((chosen[1].values[metric] - chosen[0].values[metric]).toFixed(8)) : null;
   const blank = value => value ?? t('unconfirmed');
-  return <ReadingCard className="experiment-table" label={t('experimentCard')} kicker={t('reportedResults', { name })} title={table.title}
+  return <ReadingCard className="experiment-table explorer-card" label={t('experimentCard')} kicker={t('reportedResults', { name })} title={table.title}
     intro={<Markdown>{table.claim}</Markdown>}
-    actions={<div className="actions experiment-controls">
-      <label>{t('datasetOrTask')}<select value={dataset} onChange={event => { setDataset(event.target.value); setComparison([]); }}>
-        <option value="">{t('allDatasets')}</option>{datasets.map(item => <option key={item}>{item}</option>)}</select></label>
-      <label>{t('compareMetric')}<select value={metric} onChange={event => setMetric(Number(event.target.value))}>
-        {table.columns.map((item, index) => <option key={item.id} value={index}>{item.label}</option>)}</select></label>
-      <label>{t('sortLabel')}<select value={sortable ? sort : 'original'} disabled={!sortable}
-        title={sortable ? undefined : t('sortNeedsDataset')} onChange={event => setSort(event.target.value)}>
-        <option value="original">{t('paperOrder')}</option><option value="desc">{t('sortDesc')}</option><option value="asc">{t('sortAsc')}</option></select></label>
-    </div>}
+    actions={<>
+      <div className="actions experiment-controls">
+        <label>{t('datasetOrTask')}<select value={dataset} onChange={event => { setDataset(event.target.value); setComparison([]); }}>
+          <option value="">{t('allDatasets')}</option>{datasets.map(item => <option key={item}>{item}</option>)}</select></label>
+        <label>{t('compareMetric')}<select value={metric} onChange={event => setMetric(Number(event.target.value))}>
+          {table.columns.map((item, index) => <option key={item.id} value={index}>{item.label}</option>)}</select></label>
+        <label>{t('sortLabel')}<select value={sortable ? sort : 'original'} disabled={!sortable}
+          title={sortable ? undefined : t('sortNeedsDataset')} onChange={event => setSort(event.target.value)}>
+          <option value="original">{t('paperOrder')}</option><option value="desc">{t('sortDesc')}</option><option value="asc">{t('sortAsc')}</option></select></label>
+      </div>
+      {!sortable && <p className="muted">{t('sortNeedsDataset')}</p>}
+    </>}
     result={<>
       <div className="markdown-table experiment-scroll" tabIndex={0} role="region" aria-label={table.title}>
         <table><thead><tr><th scope="col">{t('comparison')}</th><th scope="col">{t('methodColumn')}</th><th scope="col">{t('datasetColumn')}</th><th scope="col">{t('experimentCondition')}</th>
-          {table.columns.map(item => <th scope="col" key={item.id}>{item.label}{item.unit && ' (' + item.unit + ')'}</th>)}</tr></thead>
+          {table.columns.map((item, index) => <th scope="col" key={item.id} data-metric={index === metric}
+            aria-sort={index === metric && sortable && sort !== 'original' ? (sort === 'asc' ? 'ascending' : 'descending') : undefined}>{item.label}{item.unit && ' (' + item.unit + ')'}</th>)}</tr></thead>
           <tbody>{rows.map(row => <tr key={row.index} data-selected={comparison.includes(row.index)}>
             <td><input type="checkbox" aria-label={t('compareRow', { method: row.method, dataset: row.dataset, condition: row.condition ? ' ' + row.condition : '' })}
               checked={comparison.includes(row.index)} onChange={event => setComparison(current => event.target.checked
@@ -230,7 +234,8 @@ function ExperimentTable({ table, name, evidence, onAsk }) {
         </table>
       </div>
       {chosen.length === 2 && <div className="experiment-compare" role="status">
-        {chosen.map(row => <div key={row.index}><strong>{row.method}</strong><span>{row.condition || row.dataset}</span><b>{blank(row.values[metric])}</b></div>)}
+        {chosen.map(row => <div key={row.index}><strong>{row.method}</strong><span>{row.dataset}{row.condition && ' · ' + row.condition}</span>
+          <b>{column.label} · {blank(row.values[metric])}{row.values[metric] != null && column.unit && ' ' + column.unit}</b></div>)}
         {difference !== null && <p>{t('metricDifference', { label: column.label, value: difference, unit: column.unit ? ' ' + column.unit : '' })}</p>}
         {difference === null && <p>{t('differenceNeedsData')}</p>}
       </div>}

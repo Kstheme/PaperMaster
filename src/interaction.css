@@ -30,7 +30,7 @@
 .flow-neighbors span { font-size: 13px; color: var(--muted); }
 .flow-neighbors button { font-size: 13px; flex-wrap: wrap; }
 .flow-neighbors small { color: var(--muted); font-weight: 400; }
-.module-detail, .experiment-table { padding: clamp(14px, 2.4vw, 25px); border: 1px solid var(--line);
+.module-detail { padding: clamp(14px, 2.4vw, 25px); border: 1px solid var(--line);
   border-radius: 9px; background: var(--surface); min-width: 0; }
 .reading-card { display: grid; padding: clamp(14px, 2.4vw, 25px); border: 1px solid var(--line);
   border-radius: 9px; background: var(--surface); min-width: 0; container-type: inline-size; }
@@ -57,7 +57,7 @@
 .reading-card-evidence pre, .repository-pane pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .module-detail { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); gap: 18px 28px; }
 .module-detail dl { display: grid; gap: 3px; margin: 0; }
-.module-detail dl > div { display: grid; grid-template-columns: 2.5em minmax(0, 1fr); align-items: baseline; gap: 10px; border-bottom: 1px solid var(--line); }
+.module-detail dl > div { display: grid; grid-template-columns: 5.5em minmax(0, 1fr); align-items: baseline; gap: 10px; border-bottom: 1px solid var(--line); }
 .module-detail dl > div:last-child { border-bottom: 0; }
 .module-detail dt { color: var(--accent); font-weight: 650; }
 .module-detail dd { margin: 0; }
@@ -96,12 +96,19 @@
 .experiment-scroll th, .experiment-scroll td { text-align: left; border-bottom: 1px solid var(--line); padding: 7px 10px; min-width: 70px; }
 .experiment-scroll thead { background: var(--inset); }
 .experiment-scroll th:first-child, .experiment-scroll td:first-child { min-width: 60px; }
-.experiment-scroll [data-metric="true"] { font-variant-numeric: tabular-nums; font-weight: 650; }
+.experiment-scroll thead [data-metric="true"] { box-shadow: inset 0 -2px var(--signal); }
+.experiment-scroll [data-metric="true"] { color: var(--signal); font-variant-numeric: tabular-nums; font-weight: 650; }
 .experiment-scroll tr[data-selected="true"] { background: var(--tint); }
 .experiment-compare { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; margin: 10px 0; color: var(--accent); }
 .experiment-compare div, .experiment-compare p { padding: 8px 11px; background: var(--tint); border-radius: 5px; }
-.experiment-compare span { display: block; font-size: 13px; }
+.experiment-compare span { display: block; color: var(--text); overflow-wrap: anywhere; font-size: 13px; }
 .experiment-compare p { grid-column: 1 / -1; }
+.experiment-compare b { color: var(--signal); font-variant-numeric: tabular-nums; }
+.explorer-card { border: 0; border-block: 1px solid var(--line); border-radius: 0; }
+.explorer-card .reading-card-actions, .explorer-card .reading-card-result { border: 0; padding-top: 0; }
+.flow-progress { color: var(--accent); font-weight: 650; overflow-wrap: anywhere; }
+.flow-node[aria-pressed="true"] { gap: 4px; box-shadow: inset 0 0 0 1px var(--accent); }
+.flow-node svg { position: static; flex: none; }
 .source-preview { border-bottom: 1px solid var(--line); padding: 9px 0; min-width: 0; }
 .source-preview summary { display: flex; align-items: center; gap: 7px; font-size: 14px; color: var(--accent); }
 .source-preview summary::after { content: "+"; }
@@ -170,7 +177,7 @@
 .repository-formula .markdown > p { margin: 0; }
 .repository-formula .markdown > p > .katex { overflow: visible; }
 .repository-fields { margin: 12px 0; }
-.repository-fields > div { display: grid; grid-template-columns: 2.5em minmax(0, 1fr); gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.repository-fields > div { display: grid; grid-template-columns: 5.5em minmax(0, 1fr); gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
 .repository-fields dt, .repository-caption, .repository-readout { color: var(--muted); font-size: 14px; }
 .repository-fields dt { font-weight: 650; }
 .repository-fields dd, .repository-fields dd p, .repository-readout p { margin: 0; }
