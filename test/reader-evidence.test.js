@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { graphCodeEvidence, readerEvidenceHref, readerEvidenceMarkdown } from '../server/evidence.js';
+import { graphCodeEvidence, matchesSnapshot, readerEvidenceHref, readerEvidenceMarkdown } from '../server/evidence.js';
 
 test('reader and export resolve saved locators independently of mutable URL hints', () => {
   const paper = { kind: 'paper', paperId: randomUUID(), versionId: randomUUID(), title: 'Ranking',
@@ -19,6 +19,9 @@ test('reader and export resolve saved locators independently of mutable URL hint
   const range = { ...code, to: 14, url: repo.url + '/blob/main/src/rank.py' };
   const href = repo.url + '/blob/' + repo.commit + '/src/rank%20v2.py#L11-L14';
   assert.equal(readerEvidenceHref(range), href);
+  assert.ok(matchesSnapshot(range, repo));
+  assert.equal(matchesSnapshot(range, { ...repo, commit: 'b'.repeat(40) }), false);
+  assert.equal(matchesSnapshot(range, { ...repo, url: repo.url + '-fork' }), false);
   assert.ok(readerEvidenceMarkdown(range).includes(href));
   for (const change of [{ commit: 'main' }, { from: 0 }, { to: 10 }, { file: '../rank.py' }]) {
     assert.equal(readerEvidenceHref({ ...range, ...change }), null);

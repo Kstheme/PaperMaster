@@ -1,3 +1,4 @@
+import { useResolvedTheme } from './reader-theme.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import * as Slider from '@radix-ui/react-slider';
 import { init, use } from 'echarts/core';
@@ -19,6 +20,7 @@ function softmax(values) {
 export default function Softmax() {
   const { t, language } = useLocale();
   const [value, setValue] = useState(2);
+  const resolvedTheme = useResolvedTheme();
   const host = useRef(null);
   const chart = useRef(null);
   const weight = softmax([value, 1, 0]);
@@ -40,13 +42,16 @@ export default function Softmax() {
         textStyle: { color: color('--text') }, valueFormatter: item => Number(item).toFixed(3) },
       xAxis: { type: 'value', min: 0, max: 1, interval: .25,
         splitLine: { lineStyle: { color: color('--line'), type: 'dashed' } },
+        axisPointer: { lineStyle: { color: color('--line-strong') } },
         axisLabel: { color: color('--muted'), formatter: item => (item * 100) + '%' } },
-      yAxis: { type: 'category', inverse: true, data: ['A', 'B', 'C'].map(letter => t('softmaxCandidate', { letter })), axisLabel: { color: color('--muted') } },
+      yAxis: { type: 'category', inverse: true, data: ['A', 'B', 'C'].map(letter => t('softmaxCandidate', { letter })),
+        axisLine: { lineStyle: { color: color('--line-strong') } },
+        axisPointer: { lineStyle: { color: color('--line-strong') } }, axisLabel: { color: color('--muted') } },
       series: [{ name: t('softmaxWeight'), type: 'bar', barMaxWidth: 14,
-        data: weight.map((item, index) => ({ value: item, itemStyle: { color: color(index === 0 ? '--accent' : '--chart-3'), borderRadius: [0, 3, 3, 0] } })),
+        data: weight.map((item, index) => ({ value: item, itemStyle: { color: color(index === 0 ? '--signal' : '--chart-3'), borderRadius: [0, 3, 3, 0] } })),
         label: { show: true, position: 'right', color: color('--text'), formatter: ({ value }) => value.toFixed(3) } }],
     });
-  }, [value, language]);
+  }, [value, language, resolvedTheme]);
   return <ReadingCard className="softmax-lab engineering-card" label={t('formulaCard')} kicker={t('teachingDemo')} title={t('softmaxTitle')}
     actions={<div className="sample">
       <div className="slider-label"><label id="softmax-score">{t('softmaxScore')}</label><output>{value.toFixed(1)}</output></div>

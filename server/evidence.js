@@ -52,10 +52,8 @@ export function codeLocation(repo, file, from, to = from) {
 }
 
 export function matchesSnapshot(item, repo) {
-  if (item.kind !== 'code') return true;
-  return Boolean(repo && /^[0-9a-f]{40}$/i.test(repo.commit) && item.commit === repo.commit && item.repo === repo.url &&
-    typeof item.file === 'string' && item.file && Number.isInteger(item.from) && item.from > 0 &&
-    Number.isInteger(item.to) && item.to >= item.from && item.url === repoSourceUrl(repo, item.file, item.from, item.to));
+  if (item?.kind !== 'code') return Boolean(item);
+  return Boolean(repo && item.commit === repo.commit && item.repo === repo.url && readerEvidenceHref(item));
 }
 
 const compact = text => text.trim().replace(/\s+/g, ' ').toLowerCase();
