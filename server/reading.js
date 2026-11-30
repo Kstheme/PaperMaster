@@ -5,7 +5,7 @@ import { advertisedRepository, attachRepository, loadPaper } from './import.js';
 import { generateInteraction, formulaPrompt } from './interaction.js';
 import { optionalSimulation } from './interaction-schema.js';
 import { components, figureChapter, figureKeys } from './reading-figures.js';
-import { selectQuestionDemos, questionDemoInstructions } from './question-demos.js';
+import { selectQuestionDemos, questionDemoInstructions, numberedDemoPage } from './question-demos.js';
 import { sourcesIn } from './interaction-source.js';
 import { readingFigureParts } from './reading-markdown.js';
 import { generateRepositoryChapters, repositoryChapters, repositoryContext, repositoryFigure } from './repository-reading.js';
@@ -374,7 +374,7 @@ export function createReadingService(library, models, onDeepReadCompleted) {
           job = update(job, { draft: { key, title, markdown } });
         };
         const result = await models.generate(connection, buildPrompt(job, texts, job.integratedRepo ? null : repo, key, title, goal), {
-          signal, onDelta: prose?.observe(saveDraft),
+          signal, jsonObject: true, onDelta: prose?.observe(saveDraft),
           maxTokens: key === 'evidence' ? 4200 : 3400,
         });
         run.controller.signal.throwIfAborted();
@@ -536,7 +536,8 @@ function buildPrompt(job, texts, repo, key, title, goal) {
   const material = texts.map(({paper, version, pages}) => ({
     title: paper.title, version: version.arxivVersion || version.name,
     material: selectText(chapterEvidence
-      ? pages.map((text, index) => text.trim() && '[PDF page ' + (index + 1) + ']\n' + text) : pages, job.focus, key, Math.floor((repo ? 48_000 : 72_000) / texts.length)),
+      ? pages.map((text, index) => text.trim() && (job.interaction?.questionDemos
+        ? numberedDemoPage(text, index + 1) : '[PDF page ' + (index + 1) + ']\n' + text)) : pages, job.focus, key, Math.floor((repo ? 48_000 : 72_000) / texts.length)),
   }));
   const already = job.sections.filter(item => item.markdown).map(item => ({
     title: item.title, summary: item.summary || readingFigureParts(item.markdown).map(part => part.markdown).join('\n\n').slice(0, 1000),
@@ -571,15 +572,15 @@ function buildPrompt(job, texts, repo, key, title, goal) {
       'The chapter must tell the paper and the repository as one line. When explaining a formula, say which quantities correspond to variables, state, or operations in the code. Along the given sample, explain the entry point, the data passed between modules, construction or validation conditions, and how the output is used. When discussing innovation, limits, or transfer, cite the relevant engineering evidence and the conditions required to reuse an engineering practice. State what the paper supports and what the code supports. Use only the repository information provided below. Do not add a detached repository appendix.',
       '章节正文必须把论文和仓库讲成一条线。解释公式时逐项说清哪些量对应代码中的变量、状态或操作。沿给定样本说明入口、模块之间传递的数据、构造或校验条件，以及输出如何被使用。讨论创新、局限及迁移时引用相关工程证据，说明工程做法的迁移前提。明确论文与代码各自支持什么，只使用下方已提供的仓库信息。不要另起一个脱节的仓库附录。') : '',
     chapterEvidence ? 'Include optional chapter evidence as evidence:[{kind:"paper",page,quote}]. Use the numbered PDF page and a short verbatim passage supporting the chapter. Omit unsupported citations.' : '',
-    job.interaction?.questionDemos ? questionDemoInstructions(key) : '',
     demo ? 'simulation — ' + formulaPrompt : '',
     figures.length ? choosePrompt(language,
       'First explain in words what question each figure answers. Place its marker on its own line immediately after the matching paragraph, with blank lines around it. Use each marker once. After the figure, write one sentence about what the reader should observe.',
       '先用文字解释每张图要解决的问题，在紧接对应段落处把 marker 单独放一行，前后留空行。每个 marker 出现一次。图后写一句用户应观察的现象。') : '',
-    JSON.stringify({ focus: job.focus, question: job.question, answer: job.answer, already, papers: material,
+    JSON.stringify({ focus: job.focus, question: job.question, answer: job.answer, papers: material, already,
       ...(figures.length && { figures }),
       ...(implementation.length && { implementation }),
       ...(repo ? { repository: repo.map(file => ({ ...file, content: file.content.slice(0, 5200) })) } : {}) }),
+    ...(job.interaction?.questionDemos ? [questionDemoInstructions(key)] : []),
   ].join('\n\n');
 }
 

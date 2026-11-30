@@ -9,7 +9,11 @@ import { createApp } from '../server/http.js';
 import { openLibrary } from '../server/library.js';
 import { circumcenter } from '../test/fixtures/circumcenter.mjs';
 
-test('record collinear and valid constructions, retry feedback and reopen independent submission state', async t => {
+test('record collinear and valid constructions, retry feedback and reopen independent submission state', t => exercise(t, false));
+test('supplement one recorded construction with a collinear observation and reopen both submissions', t => exercise(t, true));
+
+async function exercise(t, supplement) {
+  const finding = 'At fixed base the circumcenter disappears when C reaches AB.';
   const directory = await mkdtemp(join(tmpdir(), 'papermaster-circumcenter-'));
   const browser = await chromium.launch({ channel: process.env.PAPERMASTER_BROWSER_CHANNEL || 'msedge' });
   let app;
@@ -44,14 +48,14 @@ test('record collinear and valid constructions, retry feedback and reopen indepe
     await writeFile(library.path(id, versionId + '.json'), JSON.stringify([quote]));
   } finally { library.close(); }
   const prompts = [];
-  const finding = 'The collinear setting leaves only the base length, while the other setting has a unique center.';
   const options = { directory, port: 0, vault: { get: async () => 'fixture' }, remoteFetch: async (_url, init) => {
     const payload = JSON.parse(JSON.parse(init.body).input.split('\n\n').at(-1));
-    prompts.push({ observations: payload.observations, demoState: payload.demoState });
+    prompts.push(payload);
     if (prompts.length === 1) return new Response('retry', { status: 400 });
-    const feedback = { markdown: payload.demoState.problem, assessments: [{ targetId: 'core',
+    const feedback = { markdown: payload.demoState.problem || 'The cited positions support the answer.', assessments: [{ targetId: 'core',
       understanding: { status: 'passed', met: [quote], missing: [], excerpts: [quote] }, evidence, english: null,
-      observation: { kind: 'singleComparison', variable: 'cy', status: 'sufficient', citations: [1, 2], feedback: finding } }], repair: null, example: null };
+      observation: { kind: 'singleComparison', variable: 'cy', status: 'sufficient', citations: payload.fragments || payload.observations.length === 2 ? [1, 2] : [1],
+        feedback: finding } }], repair: null, example: null };
     const events = [{ type: 'response.output_text.delta', delta: JSON.stringify(feedback) }, { type: 'response.completed' }];
     return new Response(events.map(event => 'data: ' + JSON.stringify(event) + '\n\n').join(''), { headers: { 'content-type': 'text/event-stream' } });
   } };
@@ -64,7 +68,7 @@ test('record collinear and valid constructions, retry feedback and reopen indepe
   const readings = page.locator('.lab-results > [data-selected] output');
   assert.deepEqual(await readings.allTextContents(), ['3', '3', '3', '6']);
   async function drag(cy) {
-    await plot.scrollIntoViewIfNeeded();
+    await plot.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
     const start = await object('C').boundingBox();
     const a = await object('A').boundingBox(), b = await object('B').boundingBox();
     const unit = (b.x - a.x) / 6;
@@ -88,6 +92,8 @@ test('record collinear and valid constructions, retry feedback and reopen indepe
   const [a, b, c, o] = await Promise.all(['A', 'B', 'C', 'O'].map(point));
   const unit = (b[0] - a[0]) / 6;
   for (const [x, y] of [a, b, c]) assert.ok(Math.abs(Math.hypot(x - o[0], y - o[1]) / unit - 3.125) < 0.03);
+  const record = page.getByRole('button', { name: /Record this observation|记录这次观察/ });
+  if (supplement) await record.click();
   await drag(0);
   const reason = await page.locator('.formula-lab .error').innerText();
   assert.match(reason, /O.*平行/);
@@ -97,23 +103,25 @@ test('record collinear and valid constructions, retry feedback and reopen indepe
   assert.deepEqual(await readings.allTextContents(), ['6']);
   for (const id of ['O', 'circumcircle']) assert.equal(await object(id).isVisible(), false);
   for (const id of ['A', 'B', 'C', 'p', 'q']) assert.ok(await object(id).evaluate(el => getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden'), id);
-  const record = page.getByRole('button', { name: /Record this observation|记录这次观察/ });
-  const cy = page.getByRole('spinbutton', { name: 'cy', exact: true });
-  await record.click();
-  await cy.fill('4');
-  await record.click();
-  await cy.fill('0');
-  await page.getByRole('spinbutton', { name: 'cx', exact: true }).fill('1');
+  if (!supplement) {
+    const cy = page.getByRole('spinbutton', { name: 'cy', exact: true });
+    await record.click();
+    await cy.fill('4');
+    await record.click();
+    await cy.fill('0');
+    await page.getByRole('spinbutton', { name: 'cx', exact: true }).fill('1');
+  }
   await page.getByRole('textbox', { name: /Your answer|你的回答/ }).fill(quote);
   const submission = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/guided-exercise'));
   await page.getByRole('button', { name: /Submit answer|提交作答/ }).click();
   const retry = page.getByRole('button', { name: /Retry feedback|重试反馈/ });
   await retry.waitFor();
   const { observations, demoState } = (await submission).postDataJSON();
-  assert.deepEqual(prompts[0], { observations, demoState });
-  assert.equal(observations.length, 2);
-  const [degenerate, valid] = observations;
-  for (const [state, x] of [[degenerate, 0], [demoState, 1]]) {
+  assert.deepEqual(prompts[0].observations, observations);
+  assert.deepEqual(prompts[0].demoState, demoState);
+  const [degenerate, valid] = supplement ? [demoState, observations[0]] : observations;
+  assert.equal(observations.length, supplement ? 1 : 2);
+  for (const [state, x] of [[degenerate, 0], [demoState, supplement ? 0 : 1]]) {
     assert.equal(state.problem, reason);
     assert.deepEqual([state.values.cx, state.values.cy, state.readings.base], [x, 0, 6]);
     for (const id of ['O', 'circumcircle', 'dA', 'dB', 'dC']) assert.equal(Object.hasOwn(state.readings, id), false);
@@ -126,24 +134,54 @@ test('record collinear and valid constructions, retry feedback and reopen indepe
   assert.ok(await object('circumcircle').isVisible());
   assert.deepEqual(await readings.allTextContents(), ['3.125', '3.125', '3.125', '6']);
   await retry.click();
-  await page.getByText(reason, { exact: true }).filter({ visible: true }).first().waitFor();
-  await page.getByText(finding).first().waitFor();
-  assert.deepEqual(prompts[1], prompts[0]);
+  if (supplement) {
+    await page.getByText(/(观察不足|Insufficient observations).*cy/).waitFor();
+    await page.getByText(/(解释 · 论文理解已验证|Explanation · Paper understanding verified)/).waitFor();
+    assert.deepEqual(prompts[1], prompts[0]);
+    await drag(0);
+    await record.click();
+    await drag(3);
+    await page.getByRole('textbox', { name: /Your answer|你的回答/ }).fill('The collinear observation has only the base length.');
+    await page.getByRole('button', { name: /Submit expanded answer|提交补充回答/ }).click();
+    await page.getByText(/(观察充分|Sufficient observations).*At fixed base the circumcenter disappears/).waitFor();
+    assert.deepEqual(prompts[2].fragments.flatMap(fragment => fragment.observations).map(o => [o.values.cy, o.readings.dC, o.problem]),
+      [[4, 3.125, undefined], [0, undefined, reason]]);
+    assert.equal(prompts[2].demoState.readings.dC, 3);
+  } else {
+    await page.getByText(reason, { exact: true }).filter({ visible: true }).first().waitFor();
+    await page.getByText(finding).first().waitFor();
+    assert.deepEqual(prompts[1], prompts[0]);
+  }
   await app.close();
   app = await createApp(options);
   await open();
-  for (const [label, state] of [[/^(Observation|观察) 1$/, degenerate], [/^(Observation|观察) 2$/, valid],
-    [/Demo at submission|作答时的演示/, demoState]]) {
-    const disclosure = page.locator('summary').filter({ hasText: label }).first();
+  if (supplement) {
+    const disclosure = page.getByText(/Demo at submission|作答时的演示/).first();
     await disclosure.click();
     const saved = disclosure.locator('..');
-    for (const id of ['cx', 'cy', 'base', 'dA', 'dB', 'dC']) {
-      const term = saved.locator('dt').filter({ hasText: new RegExp('^' + id + '$') });
-      const expected = state.readings[id];
-      if (expected === undefined) assert.equal(await term.count(), 0);
-      else assert.equal(await term.last().locator('+ dd').innerText(), String(expected));
+    assert.ok(await saved.getByText(reason, { exact: true }).isVisible());
+    assert.equal(await saved.getByText('dC', { exact: true }).count(), 0);
+    const cited = page.getByText(/^(Observation|观察) 2$/).first();
+    await cited.click();
+    assert.ok(await cited.locator('..').getByText(reason, { exact: true }).isVisible());
+    const supplementState = page.getByText(/Demo at submission|作答时的演示/).last();
+    await supplementState.click();
+    const radius = supplementState.locator('..').getByText('dC', { exact: true }).locator('..');
+    assert.equal(await radius.locator('dd').innerText(), '3');
+  } else {
+    for (const [label, state] of [[/^(Observation|观察) 1$/, degenerate], [/^(Observation|观察) 2$/, valid],
+      [/Demo at submission|作答时的演示/, demoState]]) {
+      const disclosure = page.locator('summary').filter({ hasText: label }).first();
+      await disclosure.click();
+      const saved = disclosure.locator('..');
+      for (const id of ['cx', 'cy', 'base', 'dA', 'dB', 'dC']) {
+        const term = saved.locator('dt').filter({ hasText: new RegExp('^' + id + '$') });
+        const expected = state.readings[id];
+        if (expected === undefined) assert.equal(await term.count(), 0);
+        else assert.equal(await term.last().locator('+ dd').innerText(), String(expected));
+      }
+      assert.equal(await saved.getByText(reason, { exact: true }).isVisible(), Boolean(state.problem));
     }
-    assert.equal(await saved.getByText(reason, { exact: true }).isVisible(), Boolean(state.problem));
   }
   assert.deepEqual(errors, []);
-});
+}
