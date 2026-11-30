@@ -1,3 +1,4 @@
+import { captureSurface } from './design-evidence.js';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -68,6 +69,7 @@ test('Windows reader explores configured stages and reported experiments in both
         await rank.press('Enter');
         assert.equal(await rank.getAttribute('aria-pressed'), 'true');
         await page.getByText('Sort passages by score', { exact: true }).waitFor();
+        await captureSurface(page, 'pipeline', page.locator('.flow-frame'));
         await assertReadable(rank);
         await page.getByRole('button', { name: locale === 'en' ? 'Play the flow' : '播放流程' }).click();
         await page.getByText('Return two passages', { exact: true }).waitFor();
@@ -97,6 +99,7 @@ test('Windows reader explores configured stages and reported experiments in both
         await page.getByText('News · Top 10', { exact: true }).waitFor();
         await theme.selectOption(mode === 'dark' ? 'light' : 'dark');
         await delta.waitFor();
+        await captureSurface(page, 'experiments', page.locator('.experiment-table'));
         assert.equal(await dataset.inputValue(), 'News');
         assert.equal(await sort.inputValue(), 'desc');
         await dataset.selectOption('Books');

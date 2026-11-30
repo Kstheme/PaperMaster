@@ -1,3 +1,4 @@
+import { captureSurface } from './design-evidence.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -323,6 +324,7 @@ test('Windows reader preserves theme, submitted demos, retries and supplements t
     await reopened.goto(link(legacy));
     await button('Dialogue').click();
     await button('Retry feedback').waitFor();
+    await captureSurface(reopened, 'guided');
     assert.equal(await disclosures.count(), 0);
     const { token: restartedToken } = await (await fetch(app.url + '/api/session')).json();
     const retry = await fetch(app.url + '/api/jobs/' + legacy.id + '/guided-exercise', { method: 'POST',

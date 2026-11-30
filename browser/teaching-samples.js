@@ -1,3 +1,4 @@
+import { captureSurface } from './design-evidence.js';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -110,6 +111,7 @@ test('Draw2Think and Softmax through the Windows library and reading history', a
         });
         assert.equal(await degrees(), 259);
         await capture(page.locator('.repository-pair'), 'angle-' + locale + '-' + theme);
+        if (locale === 'en' && theme === 'dark') await captureSurface(page, 'geometry', page.locator('.repository-pair'));
         for (let i = 0; i < 39; i++) await slider.press('ArrowLeft');
         await button(/Return to inline demo|收回到正文/).press('Enter');
         assert.equal(await slider.inputValue(), '220');
@@ -138,6 +140,7 @@ test('Draw2Think and Softmax through the Windows library and reading history', a
           widths.forEach((w, i) => assert.ok(Math.abs(w / widths[0] - weights[i] / weights[0]) < .015));
         }
         await capture(page.locator('.formula-lab'), 'softmax-' + locale + '-' + theme);
+        if (locale === 'en' && theme === 'dark') await captureSurface(page, 'math', page.locator('.lab-stage'));
         t.diagnostic([locale, theme, browser.version(), '259/101 → 220/140; pinned steps; 3 normalized weights'].join(' | '));
       }
     }
