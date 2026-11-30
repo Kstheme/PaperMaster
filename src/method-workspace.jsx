@@ -86,6 +86,9 @@ function TableEditor({ table, onChange, library, defaultConnection, onError }) {
   const [query, setQuery] = useState('');
   const [topicScope, setTopicScope] = useState('');
   const [selected, setSelected] = useState([]);
+  const [allRead, setAllRead] = useState(null);
+  const [progress, setProgress] = useState(null);
+  const allReadCount = allRead?.filter(paper => paper.included).length;
   const [draft, setDraft] = useState(null);
   const [choices, setChoices] = useState({});
   const [deliveries, setDeliveries] = useState([]);
@@ -106,17 +109,39 @@ function TableEditor({ table, onChange, library, defaultConnection, onError }) {
   function choose(candidate, changes) {
     setChoices(current => ({ ...current, [candidate.id]: { ...current[candidate.id], ...changes } }));
   }
+  function preselectAllRead() {
+    run(async () => {
+      const papers = await api(root + '/all-read');
+      setAllRead(papers.map(paper => ({ ...paper, included: true })));
+    });
+  }
+  function changeReadSelection(id, changes) {
+    setAllRead(papers => papers.map(paper => paper.id === id ? { ...paper, ...changes } : paper));
+  }
   function requestCandidates(event) {
     event.preventDefault();
     run(async () => {
-      const next = await api(root + '/candidates', { method: 'POST', json: { papers: selected, connectionId: connection, topicScope } });
+      const papers = allRead ? allRead.filter(paper => paper.included).map(({ id, versionId }) => ({ id, versionId })) : selected;
+      if (allRead) {
+        setDraft(null);
+        setMessage('');
+      }
+      let next;
+      try {
+        next = await api(root + (allRead ? '/all-read' : '/candidates'), {
+          method: 'POST', json: { papers, connectionId: connection, topicScope },
+          ...(allRead && { onProgress: setProgress }),
+        });
+      } finally {
+        setProgress(null);
+      }
       setChoices(Object.fromEntries(next.rows.map(row => {
         const match = table.rows.find(item => item.id === row.matchId);
         const suggested = Object.fromEntries(fieldKeys.filter(key => !match?.fields[key].text && row.fields[key].text).map(key => [key, 'adopt']));
         return [row.id, { included: true, targetId: row.matchId || '', relatedId: row.relatedId || '', fields: suggested, carry: [] }];
       })));
       setDraft(next);
-      setMessage(next.rows.length ? '' : 'methodNone');
+      setMessage(next.outcomes || next.rows.length ? '' : 'methodNone');
     });
   }
   function updateTable(updated) {
@@ -127,8 +152,9 @@ function TableEditor({ table, onChange, library, defaultConnection, onError }) {
     run(async () => {
       const items = Object.entries(choices).filter(([, item]) => item.included).map(([id, item]) => ({ ...item, id }));
       updateTable(await api(root + '/apply', { method: 'POST', json: { token: draft.token, items } }));
+      if (draft.outcomes) setAllRead(null);
+      else setSelected([]);
       setDraft(null);
-      setSelected([]);
       setMessage('methodApplied');
     });
   }
@@ -193,10 +219,25 @@ function TableEditor({ table, onChange, library, defaultConnection, onError }) {
           <textarea rows={2} maxLength={1200} value={topicScope} onChange={event => setTopicScope(event.target.value)}
             placeholder={t('topicQuestionPlaceholder')}/></label>
         <div className="input-row">
-          <label>{t('findPaper')}<input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder={t('findPaperPlaceholder')}/></label>
+          {!allRead && <label>{t('findPaper')}<input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder={t('findPaperPlaceholder')}/></label>}
           <ConnectionPicker library={library} value={connection} onChange={setConnection} {...connectionLabels}/>
         </div>
-        <fieldset><legend>{t('chooseVersions')}</legend>
+        <div className="actions">
+          {allRead
+            ? <button type="button" disabled={busy} onClick={() => setAllRead(null)}>{t('methodManualSelection')}</button>
+            : <button type="button" disabled={busy} onClick={preselectAllRead}>{t('methodAllRead')}</button>}
+        </div>
+        {allRead ? <fieldset disabled={busy}><legend>{t('methodReadSelection')}</legend>
+          {!allRead.length && <p className="muted">{t('methodNoReadPapers')}</p>}
+          <div className="method-paper-list">{allRead.map(paper => <div className="row-between" key={paper.id}>
+            <label className="check"><input type="checkbox" checked={paper.included}
+              onChange={event => changeReadSelection(paper.id, { included: event.target.checked })}/>{paper.title}</label>
+            <select aria-label={t('methodVersionFor', { title: paper.title })} value={paper.versionId} disabled={!paper.included}
+              onChange={event => changeReadSelection(paper.id, { versionId: event.target.value })}>
+              {paper.versions.map(version => <option key={version.id} value={version.id}>{version.label}</option>)}
+            </select>
+          </div>)}</div>
+        </fieldset> : <fieldset disabled={busy}><legend>{t('chooseVersions')}</legend>
           <div className="method-paper-list">{library.papers.filter(paper => paperMatches(paper, query)).map(paper =>
             <div key={paper.id}>
               <strong>{paper.title}</strong>
@@ -207,18 +248,23 @@ function TableEditor({ table, onChange, library, defaultConnection, onError }) {
                 }}/>{version.arxivVersion || version.name}
               </label>)}</div>
             </div>)}</div>
-        </fieldset>
-        <div className="actions"><button className="primary" disabled={busy || !selected.length || selected.length > 12 || !connection}>
-          {busy ? t('methodBusy') : t('generateCandidates')}</button><span className="muted">{t('versionsSelected', { count: selected.length })}</span></div>
+        </fieldset>}
+        <div className="actions"><button className="primary" disabled={busy || !connection || (allRead ? !allReadCount : !selected.length || selected.length > 12)}>
+          {busy ? t('methodBusy') : t('generateCandidates')}</button>
+          <span className="muted">{allRead ? t('methodReadSelected', { count: allReadCount }) : t('versionsSelected', { count: selected.length })}</span>
+        </div>
+        {progress && <p className="message" role="status">{progress.phase === 'extracting'
+          ? t('methodExtracting', { ...progress, title: progress.paper.title }) : t('methodReviewing', progress)}</p>}
       </form>
     </section>
 
-    {!!draft?.rows.length && <section className="panel">
+    {draft && (draft.rows.length > 0 || draft.outcomes) && <section className="panel">
       <h2>{t('candidatePreview')}</h2>
+      {draft.outcomes && <BatchOutcomes outcomes={draft.outcomes}/>}
       {draft.rows.map(candidate => <Candidate key={candidate.id} candidate={candidate} table={table} batch={draft.rows} choice={choices[candidate.id]}
         onChoice={updates => choose(candidate, updates)}/>)}
-      <div className="actions"><button className="primary" disabled={busy || !Object.values(choices).some(choice => choice.included)}
-        onClick={applyCandidates}>{t('confirmApply')}</button><button disabled={busy} onClick={() => setDraft(null)}>{t('cancelPreview')}</button></div>
+      <div className="actions">{draft.rows.length > 0 && <button className="primary" disabled={busy || !Object.values(choices).some(choice => choice.included)}
+        onClick={applyCandidates}>{t('confirmApply')}</button>}<button disabled={busy} onClick={() => setDraft(null)}>{t('cancelPreview')}</button></div>
     </section>}
 
     <section className="panel">
@@ -257,6 +303,22 @@ function TableEditor({ table, onChange, library, defaultConnection, onError }) {
           <button disabled={busy} onClick={() => exportDelivery(item, 'json')}>{t('exportAutoResearch')}</button></div>
       </div>)}
     </section>}
+  </>;
+}
+
+function BatchOutcomes({ outcomes }) {
+  const { t } = useLocale();
+  const unmatched = outcomes.filter(outcome => outcome.status !== 'matched');
+  return <>
+    <p className="muted">{t('methodBatchComplete', {
+      total: outcomes.length, count: outcomes.reduce((sum, outcome) => sum + outcome.count, 0),
+    })}</p>
+    {unmatched.length > 0 && <ul>
+      {unmatched.map(({ paper, status, count }) => <li key={paper.paperId}>
+        <strong>{identify(paper)}</strong> · {t(status === 'no_match' ? 'methodReadNoMatch' :
+          count ? 'methodReadPartlyFailed' : 'methodReadFailed', { count })}
+      </li>)}
+    </ul>}
   </>;
 }
 

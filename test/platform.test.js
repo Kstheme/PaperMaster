@@ -935,6 +935,144 @@ test('meta-method candidates keep one evidence record for each practice', async 
   assert.deepEqual(missing.rows, []);
 });
 
+test('all-read method selection batches exact versions into one confirmed preview with per-paper outcomes', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'papermaster-all-read-'));
+  const releaseFirstPaper = Promise.withResolvers();
+  const calls = [];
+  let failLastReview = false;
+  const quote = 'Bounded proposals reduce the search space before verification.';
+  const source = [{ kind: 'paper', page: 1, quote }];
+  const codex = {
+    models: async () => [{ id: 'full', label: 'Full', efforts: [], isDefault: true }],
+    async generate({ model, prompt }) {
+      const content = JSON.parse(prompt.split('\n\n').at(-1));
+      if (content.items) {
+        calls.push({ review: content.items.map(item => item.title) });
+        if (failLastReview && content.items.some(item => item.title === 'Paper 14')) throw new Error('Unavailable reviewer');
+        return { model, text: JSON.stringify({ decisions: content.items.filter(item => item.name !== 'Omitted practice')
+          .map(item => ({ id: item.id, direct: item.title !== 'Paper 2' })) }) };
+      }
+      calls.push(content.paper);
+      if (calls.length === 1) await releaseFirstPaper.promise;
+      if (content.paper.title === 'Paper 0') throw new Error('Unavailable generator');
+      const candidate = {
+        relevance: { kind: 'direct', reason: 'The bounded mechanism matches the topic', evidence: source },
+        metaMethod: { structuralProblem: { text: 'Search space grows' }, mechanism: { text: 'Propose and verify' },
+          conditions: { text: 'Proposals can be bounded' } },
+        practice: { text: 'Verify local proposals', evidence: source },
+        fields: { name: { text: 'Local proposals' } },
+      };
+      const rows = content.paper.title === 'Paper 1' ? [] : [candidate];
+      if (content.paper.title === 'Paper 3') rows.push({ ...candidate,
+        fields: { name: { text: 'Omitted practice' } }, practice: { ...candidate.practice, text: 'Verify global proposals' } });
+      if (content.paper.title === 'Paper 4') candidate.practice = { ...candidate.practice, evidence: [] };
+      return { model, text: JSON.stringify({ rows }) };
+    },
+  };
+  const app = await createApp({ directory, codex });
+  let library;
+  t.after(async () => {
+    releaseFirstPaper.resolve();
+    await app.close();
+    library?.close();
+    await rm(directory, { recursive: true, force: true, maxRetries: 3 });
+  });
+  const { token } = await (await fetch(app.url + '/api/session')).json();
+  function request(path, options) {
+    return fetch(app.url + '/api/' + path, { ...options,
+      headers: { 'X-PaperMaster-Session': token, ...options?.headers } });
+  }
+  function post(path, input) {
+    return request(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) });
+  }
+  async function upload(title, arxiv = '') {
+    const response = await request('papers?name=' + encodeURIComponent(title + '.pdf'), { method: 'POST',
+      headers: { 'content-type': 'application/pdf' }, body: pdf(title, [quote, arxiv,
+        'The paper describes its full method and the constraints on its reported verification steps.'].join('\n')) });
+    assert.equal(response.status, 201);
+    return response.json();
+  }
+  const papers = [];
+  for (let index = 15; index >= 0; index--) papers[index] = await upload('Paper ' + index, index === 5 ? 'arXiv:2611.12345v1' : '');
+  const multi = papers[5] = await upload('Paper 5', 'arXiv:2611.12345v2');
+  papers[5] = await upload('Paper 5', 'arXiv:2611.12345v3');
+  const unread = await upload('Unread');
+  const failedOnly = await upload('Failed-only reading');
+  library = await openLibrary(directory);
+  function reading(paper, versionId, { updated = '2026-11-27T00:00:00.000Z', status = 'completed', ...fields } = {}) {
+    library.put('jobs', { id: randomUUID(), mode: 'deep', status, updated, references: [{ id: paper.id, versionId }],
+      sections: [{ key: 'overview', markdown: 'Reading content' }], ...fields });
+  }
+  for (const paper of papers) reading(paper, paper.versions[0].id);
+  reading(multi, multi.versionId, { completedAt: '2026-11-26T00:00:00.000Z', updated: '2026-11-30T00:00:00.000Z' });
+  reading(papers[5], papers[5].versionId, { status: 'failed', updated: '2026-11-29T00:00:00.000Z' });
+  reading(papers[5], papers[5].versionId, { mode: 'feedback', updated: '2026-11-29T00:00:00.000Z' });
+  reading(failedOnly, failedOnly.versionId, { status: 'failed' });
+  const table = await (await post('method-tables', { title: 'Bounded search' })).json();
+  const root = 'method-tables/' + table.id;
+  const endpoint = root + '/all-read';
+  const connection = await (await post('connections', { provider: 'codex', model: 'full' })).json();
+  const selection = await (await request(endpoint)).json();
+  assert.equal(selection.length, 16);
+  assert.ok(selection.every(paper => paper.id !== unread.id && paper.id !== failedOnly.id));
+  const choice = selection.find(paper => paper.id === multi.id);
+  assert.equal(choice.versionId, multi.versions[0].id, 'use reading completion order, independent of import and edit order');
+  assert.ok(choice.versions.some(version => version.id === multi.versionId));
+  const submitted = selection.filter(paper => paper.id !== papers[15].id)
+    .map(({ id, versionId }) => ({ id, versionId: id === multi.id ? multi.versionId : versionId }));
+  const input = { papers: submitted, connectionId: connection.id, topicScope: 'Bound the search space.' };
+  assert.equal((await post(root + '/candidates', input)).status, 400, 'manual selection retains its limit');
+  assert.equal((await post(endpoint, { ...input, papers: [{ id: unread.id, versionId: unread.versionId }] })).status, 400);
+  assert.equal((await post(endpoint, { ...input, papers: [submitted[0], submitted[0]] })).status, 400);
+  const response = await post(endpoint, input);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-type'), /application\/x-ndjson/);
+  const stream = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  const first = await stream.read();
+  const firstProgress = JSON.parse(first.value);
+  assert.equal(firstProgress.type, 'progress');
+  assert.equal(firstProgress.current, 1);
+  assert.equal(firstProgress.total, 15);
+  assert.equal(firstProgress.batches, 2);
+  assert.equal(library.get('methodDrafts', table.id), undefined);
+  assert.equal((await post(endpoint, input)).status, 409);
+  releaseFirstPaper.resolve();
+  let rest = '';
+  for (let chunk = await stream.read(); !chunk.done; chunk = await stream.read()) rest += chunk.value;
+  const events = rest.trim().split('\n').map(line => JSON.parse(line));
+  assert.deepEqual(events.filter(event => event.phase === 'reviewing').map(event => event.batch), [1, 2]);
+  const results = events.filter(event => event.type === 'result');
+  assert.equal(results.length, 1);
+  assert.equal(events.at(-1), results[0]);
+  const { draft } = results[0];
+  assert.equal(draft.rows.length, 11);
+  assert.equal(draft.outcomes.length, submitted.length);
+  assert.deepEqual(draft.outcomes.map(({ paper }) => paper.versionId), submitted.map(paper => paper.versionId));
+  const outcomes = Object.fromEntries(draft.outcomes.map(outcome => [outcome.paper.title, outcome]));
+  assert.equal(outcomes['Paper 0'].status, 'failed');
+  assert.equal(outcomes['Paper 1'].status, 'no_match');
+  assert.equal(outcomes['Paper 2'].status, 'no_match');
+  assert.equal(outcomes['Paper 3'].status, 'failed');
+  assert.equal(outcomes['Paper 3'].count, 1);
+  assert.equal(outcomes['Paper 4'].status, 'no_match');
+  assert.equal(outcomes['Paper 5'].paper.versionId, multi.versionId);
+  assert.deepEqual(calls.flatMap((item, index) => item.review ? [index] : []), [12, 16]);
+  assert.ok(draft.rows.some(row => row.paper.title === 'Paper 14'), 'retain candidates from the final batch');
+  assert.ok(draft.rows.every(row => row.topicEvidence[0]?.page === 1 &&
+    row.topicEvidence[0]?.versionId === row.paper.versionId));
+  assert.deepEqual((await (await request(root)).json()).rows, [], 'preview does not change the table');
+  const picked = [draft.rows[0], draft.rows.at(-1)];
+  const applied = await (await post(root + '/apply', { token: draft.token, items: picked.map(row => ({ id: row.id })) })).json();
+  assert.deepEqual(applied.rows.map(row => row.id), picked.map(row => row.id));
+
+  failLastReview = true;
+  const failedReview = await post(endpoint, input);
+  const retried = (await failedReview.text()).trim().split('\n').map(line => JSON.parse(line)).at(-1).draft;
+  assert.equal(retried.rows.length, 8);
+  assert.equal(retried.outcomes.find(outcome => outcome.paper.title === 'Paper 14').status, 'failed');
+  assert.ok(retried.rows.every(row => draft.rows.some(previous => previous.paper.paperId === row.paper.paperId)));
+});
+
 test('a reading highlight is stored on its reading record and restored after reload', async t => {
   const quote = '阅读高亮落在这段正文里';
   const passage = `前文。${quote}。中段。${quote}。后文。`;
