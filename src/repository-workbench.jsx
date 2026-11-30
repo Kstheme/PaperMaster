@@ -12,6 +12,7 @@ import { EvidenceLinks } from './evidence-card.jsx';
 import { Markdown } from './markdown.jsx';
 import { ReadingCard } from './reading-card.jsx';
 import { DemoFocus } from './demo-focus.jsx';
+import { TransitionPanel } from './transition-panel.jsx';
 import { useLocale } from './locale.jsx';
 
 export function RepositoryWorkbench({ guide, repo, onTool, initialStep, exploration, onExplorationChange }) {
@@ -41,7 +42,7 @@ export function RepositoryWorkbench({ guide, repo, onTool, initialStep, explorat
   }
 
   const sample = demo && !demo.marks.length
-    ? <FormulaLab demo={demo} values={inputs} onValuesChange={values => change({ inputs: values })}/>
+    ? <FormulaLab demo={demo} values={inputs} quantities={current.quantities} onValuesChange={values => change({ inputs: values })}/>
     : demo && <GeometrySample demo={demo} inputs={inputs} quantities={current.quantities || []}
     onChange={delta => change({ inputs: { ...inputs, ...delta } })}/>;
   const formula = current.formula && <div className="repository-formula">{current.formula.split('\\quad').map((part, index) =>
@@ -81,7 +82,7 @@ export function RepositoryWorkbench({ guide, repo, onTool, initialStep, explorat
           {guide.sample && !sample && <p className="repository-caption repository-sample-description">{guide.sample}</p>}
           <div className={sample ? 'repository-pair' : undefined}>
             {sample}
-            <div key={current.id} className="repository-pane repository-step-entry">
+            <TransitionPanel step={current.id} className="repository-pane">
               <h4>{current.title}</h4>
               {current.concept && <p className="repository-caption">{current.concept}</p>}
               {formula}
@@ -89,12 +90,12 @@ export function RepositoryWorkbench({ guide, repo, onTool, initialStep, explorat
               {current.why && <Markdown>{current.why}</Markdown>}
               <dl className="repository-fields">{[[t('inputLabel'), current.input], [t('processLabel'), current.operation], [t('outputLabel'), current.output]].filter(([, value]) => value)
                 .map(([label, value]) => <div key={label}><dt>{label}</dt><dd><Markdown>{value}</Markdown></dd></div>)}</dl>
-            </div>
+            </TransitionPanel>
           </div>
           {guide.reuse && <section className="repository-reuse"><h4>{t('reusablePractice')}</h4><Markdown>{guide.reuse}</Markdown></section>}
         </Tabs.Content>
         <Tabs.Content value="mapping" className="repository-view">
-          <div key={current.id} className="repository-pane repository-step-entry">
+          <TransitionPanel step={current.id} className="repository-pane">
             <div className="repository-comparison">
               <div><h4>{t('paperSide')}</h4>
                 {(current.concept || !formula) && <p>{current.concept || t('formulaPending')}</p>}
@@ -106,7 +107,7 @@ export function RepositoryWorkbench({ guide, repo, onTool, initialStep, explorat
                 {implementation}
               </div>
             </div>
-          </div>
+          </TransitionPanel>
           {sample && <details open={expanded || undefined} className="repository-demo-details"><DisclosureTrigger>{t('checkWithSample')}</DisclosureTrigger>{sample}</details>}
         </Tabs.Content>
         {canPractice && <Tabs.Content value="practice" className="repository-view">
@@ -127,7 +128,7 @@ export function RepositoryWorkbench({ guide, repo, onTool, initialStep, explorat
       showEvidenceInline={expanded}
       evidence={evidenceReady ? <>
         <EvidenceLinks items={evidenceItems} implementation/>
-        {showSnippet && <details open={expanded || undefined} key={evidenceStep.id}><DisclosureTrigger>{t('viewStepSource')}</DisclosureTrigger><SourceExcerpt text={snippet} activeLine={followCode?.from}/></details>}
+        {showSnippet && <details open={expanded || undefined}><DisclosureTrigger>{t('viewStepSource')}</DisclosureTrigger><SourceExcerpt text={snippet} activeLine={followCode?.from}/></details>}
       </> : <p className="muted">{t('evidenceAfterAnswer')}</p>}
       save={followup || <p className="muted">{t('cannotAskStep')}</p>}/>
   </Tabs.Root></DemoFocus>;

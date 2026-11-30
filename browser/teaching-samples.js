@@ -30,6 +30,13 @@ test('Draw2Think and Softmax through the Windows library and reading history', a
       repository: { key: 'repoData', title: graph.title, graph, markdown: graph.title, evidence: [], searched: [] } });
     const versionId = crypto.randomUUID();
     seed({ id: crypto.randomUUID(), title: 'Softmax', versionId, versions: [{ id: versionId, name: 'Scores.pdf', pages: 1 }], repos: [] }, 'deep', { key: 'mechanism', title: 'Softmax', markdown: '[[PAPERMASTER_DEMO]]', simulation: softmaxFixture });
+    const scalarWalkthrough = { ...graph, geometry: { ...softmaxFixture, marks: [] },
+      nodes: [{ id: 'scores', title: 'Inspect scores', quantities: ['A'] },
+        { id: 'weights', title: 'Compare weights', quantities: ['wA', 'wB'] }] };
+    seed({ ...paper, id: crypto.randomUUID(), title: 'Scalar walkthrough' }, 'repo', {
+      key: 'repoData', title: 'Weights', markdown: '[[FIGURE:repoData]]',
+      repository: { key: 'repoData', title: 'Weights', graph: scalarWalkthrough, evidence: [], searched: [] },
+    });
   } finally { library.close(); }
 
   const server = spawn(process.execPath, ['bin/papermaster.js', '--data-dir', directory, '--port', '0', '--no-open'], {
@@ -145,6 +152,18 @@ test('Draw2Think and Softmax through the Windows library and reading history', a
         t.diagnostic([locale, theme, browser.version(), '259/101 → 220/140; pinned steps; 3 normalized weights'].join(' | '));
       }
     }
+    await openReading('Scalar walkthrough', /Repository deep read/);
+    const firstScore = page.getByRole('slider').first();
+    await firstScore.press('End');
+    const chart = page.locator('.lab-bars');
+    const originalChart = await chart.elementHandle();
+    await button(/Compare weights/).click();
+    assert.equal(await firstScore.inputValue(), '4');
+    assert.ok(await originalChart.evaluate(el => el.isConnected));
+    const emphasized = await chart.locator('li').evaluateAll(rows => rows
+      .filter(row => getComputedStyle(row.querySelector('output')).textDecorationLine.includes('underline'))
+      .map(row => row.firstElementChild.textContent));
+    assert.deepEqual(emphasized, ['wA', 'wB']);
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();
