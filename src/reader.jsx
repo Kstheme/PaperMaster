@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { memo, useMemo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import * as Tabs from '@radix-ui/react-tabs';
 import { ArrowLeft, ArrowRight, BookmarkPlus } from 'lucide-react';
 import { Sample } from './illustrations.jsx';
@@ -11,8 +11,8 @@ import { paintReadingHighlights, scrollToReadingOffset, selectionAnchor, selecti
 import { HighlightAnnotation } from './highlight-annotation.jsx';
 import { readingFigureParts, splitReadingMarkdown } from '../server/reading-markdown.js';
 import { useLocale } from './locale.jsx';
-
-const Softmax = lazy(() => import('./softmax.jsx'));
+import { FormulaLab } from './formula-lab.jsx';
+import { readChapterDemo } from './chapter-demo.js';
 
 export function sectionsWithDraft(sections, draft, generating) {
   if (!draft || sections.some(section => section.key === draft.key)) return sections;
@@ -295,10 +295,17 @@ const ChapterMarkdown = memo(function ChapterMarkdown({ children }) {
 
 function Chapter({ item, figures, renderFigure, repo, onTool, initialStep, bodyRef }) {
   const { t } = useLocale();
-  const sample = !figures?.length && Boolean(item.sample?.length);
-  const softmax = !figures?.length && item.simulation === 'softmax';
-  const { before, after } = splitReadingMarkdown(item.markdown, sample || softmax);
+  const sample = Boolean(item.sample?.length);
+  const demo = useMemo(() => readChapterDemo(item.simulation, t), [item.simulation, t]);
+  const { before, after } = splitReadingMarkdown(item.markdown, sample || demo);
   const keys = [...(figures || []), ...(item.repository ? [item.repository.key] : [])];
+  const leading = readingFigureParts(before, keys, false);
+  const remaining = keys.filter(key => !leading.some(part => part.key === key));
+  const trailing = readingFigureParts(after, remaining, !item.draftStatus || !figures);
+  const renderPart = (part, index) => part.key
+    ? <React.Fragment key={part.key}>{part.key === item.repository?.key
+      ? <RepositoryReading block={item.repository} repo={repo} onTool={onTool} initialStep={initialStep}/> : renderFigure(part.key)}</React.Fragment>
+    : <ChapterMarkdown key={index}>{part.markdown}</ChapterMarkdown>;
   return <>
     {item.summary && <div className="chapter-summary"><Markdown>{item.summary}</Markdown></div>}
     {!!item.takeaways?.length && <aside className="takeaways" aria-label={t('takeaways')}>
@@ -306,24 +313,16 @@ function Chapter({ item, figures, renderFigure, repo, onTool, initialStep, bodyR
       <ul>{item.takeaways.map((point, index) => <li key={index}><Markdown>{point}</Markdown></li>)}</ul>
     </aside>}
     <div className="chapter-body" ref={bodyRef}>
-      {readingFigureParts(before, keys, !item.draftStatus || !figures).map((part, index) => part.key
-        ? <React.Fragment key={part.key}>{part.key === item.repository?.key
-          ? <RepositoryReading block={item.repository} repo={repo} onTool={onTool} initialStep={initialStep}/> : renderFigure(part.key)}</React.Fragment>
-        : <ChapterMarkdown key={index}>{part.markdown}</ChapterMarkdown>)}
-      {sample && softmax ? <Tabs.Root className="chapter-demo" defaultValue="formula">
+      {leading.map(renderPart)}
+      {sample && demo ? <Tabs.Root className="chapter-demo" defaultValue="formula">
         <Tabs.List className="demo-tabs" aria-label={t('demoTabs')}>
           <Tabs.Trigger value="formula">{t('formulaDemo')}</Tabs.Trigger>
           <Tabs.Trigger value="sample">{t('sampleTrace')}</Tabs.Trigger>
         </Tabs.List>
-        <Tabs.Content value="formula"><Formula/></Tabs.Content>
+        <Tabs.Content value="formula"><FormulaLab key={item.key} demo={demo}/></Tabs.Content>
         <Tabs.Content value="sample"><Sample steps={item.sample}/></Tabs.Content>
-      </Tabs.Root> : sample ? <Sample steps={item.sample}/> : softmax ? <Formula/> : null}
-      {after && readingFigureParts(after).map((part, index) => <ChapterMarkdown key={'after-' + index}>{part.markdown}</ChapterMarkdown>)}
+      </Tabs.Root> : sample ? <Sample steps={item.sample}/> : demo ? <FormulaLab key={item.key} demo={demo}/> : null}
+      {trailing.map(renderPart)}
     </div>
   </>;
-}
-
-function Formula() {
-  const { t } = useLocale();
-  return <Suspense fallback={<p className="visual-loading muted" role="status">{t('loadingFormula')}</p>}><Softmax/></Suspense>;
 }

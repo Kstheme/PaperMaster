@@ -245,3 +245,20 @@
     color: var(--text);
   }
 }
+
+.lab-substitutions { margin: 0; display: grid; gap: .45rem; }
+.lab-substitutions dt { color: var(--muted); font-size: .85em; }
+.lab-substitutions dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.lab-substitutions output { color: var(--signal); font-weight: 650; }
+.formula-lab input[aria-invalid="true"] { border-color: var(--error); }
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .formula-lab {
+    color-scheme: dark;
+    --surface: #302f2b; --inset: #393832; --text: #f6f2e8; --muted: #c5c1b5;
+    --line: #55534a; --line-strong: #aaa798; --accent: #aecfa9; --tint: #394638;
+    --signal: #f2c979; --signal-tint: #493e2c; --diagram-grid: #57564d;
+    --chart-3: #a9c4ef; --chart-4: #d7b4de; --chart-5: #99c8aa; --chart-6: #eab2c6;
+    color: var(--text); background: var(--surface);
+  }
+}
