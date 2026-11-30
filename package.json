@@ -41,7 +41,7 @@
     "prepack": "npm run build",
     "test": "node --test",
     "test:explorers": "npm run build && node --test browser/explorers.js",
-    "test:reader-theme": "npm run build && node --test browser/reader-theme.js"
+    "test:reader-theme": "npm run build && node --test --test-concurrency=1 browser/reader-theme.js browser/auxiliary-themes.js"
   },
   "dependencies": {
     "@radix-ui/react-slider": "^1.3.0",

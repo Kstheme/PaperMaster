@@ -62,7 +62,7 @@ async function fetchArxivMetadata(paper) {
 }
 
 export async function openPdf(bytes) {
-  if (!bytes.subarray(0, 1024).includes(Buffer.from('%PDF-'))) throw new AppError('文件不是 PDF。');
+  if (!bytes.subarray(0, 1024).includes(Buffer.from('%PDF-'))) throw new AppError('文件不是 PDF。', 400, 'not_pdf');
   const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const packageRoot = join(require.resolve('pdfjs-dist/package.json'), '..');
   return getDocument({

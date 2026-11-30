@@ -4,12 +4,16 @@ import { evidenceHref, evidenceLabel } from '../server/evidence.js';
 import { useLocale } from './locale.jsx';
 
 export function useAction(onError) {
+  const { t } = useLocale();
   const [busy, setBusy] = useState(false);
   async function run(fn) {
     setBusy(true);
     onError('');
     try { return await fn(); }
-    catch (error) { onError(error.message); }
+    catch (error) {
+      const message = error.code && t(error.code);
+      onError(message && message !== error.code ? message : error.message);
+    }
     finally { setBusy(false); }
   }
   return [run, busy];
