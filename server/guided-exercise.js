@@ -3,7 +3,7 @@ import { AppError, requiredText } from './errors.js';
 import { modelObject } from './evidence.js';
 import { guidedAdditionPrompt, guidedMaterial, guidedReferences, parseGuidedAddition } from './guided-reading.js';
 import { createGuidedReport, guidedAnswerFragments, guidedProgress, guidedTurn, maxRepairDepth, questionPosition } from './guided-progress.js';
-import { guidedDemoState } from './guided-demo-state.js';
+import { guidedDemoState, guidedObservations } from './guided-demo-state.js';
 import { loadPaper } from './import.js';
 import { readingProse } from './stream-markdown.js';
 
@@ -63,9 +63,9 @@ function attemptPrompt(job, attempt, targets, source, answer, fragments) {
       : 'At the maximum repair depth return repair as null. If the active result does not pass, return example as a Markdown string with a complete worked example on a different case, so the reader can retry the original independently.',
     'Return example as null unless a complete worked example was requested. A repair answer can assess only its active repair target.',
     'The answer includes the reader’s preceding fragments when supplementing. Assess only those reader words. For repair decisions, count any previously passed understanding or English dimension indicated on the target. Return repair as null when all required dimensions have now passed.',
-    'Use the demo state accompanying each answer only to interpret references in that fragment. Changing controls or producing a reading earns no understanding or academic English credit.',
-    JSON.stringify({ ...source, targetId, depth, answer, targets, demoState: attempt.demoState,
-      ...(fragments.length > 1 && { fragments: fragments.map(({ answer, demoState }) => ({ answer, demoState })) }) }),
+    'The ordered observations are the snapshots the reader chose to cite. demoState captures the controls at submission. Use them to interpret references in the corresponding answer fragment. Changing controls or producing a reading earns no understanding or academic English credit.',
+    JSON.stringify({ ...source, targetId, depth, answer, targets, observations: attempt.observations, demoState: attempt.demoState,
+      ...(fragments.length > 1 && { fragments: fragments.map(({ answer, observations, demoState }) => ({ answer, observations, demoState })) }) }),
   ].join('\n\n');
 }
 
@@ -251,8 +251,10 @@ export function createGuidedExercise({ library, models, get, update }) {
       if (command === 'retry' && !retryable(latest)) conflict();
       if (repairStack.length && (latest?.result?.example || latest?.result?.assessments.some(item => item.targetId === targetId && item.passed))) conflict();
       const answer = command === 'retry' ? latest.answer : requiredText(input.answer, '回答', 6000);
+      const question = coreQuestions(job.guidedPlan).find(item => item.id === coreId);
+      const observations = command === 'retry' ? latest.observations : guidedObservations(question, targetId, input.observations);
       const demoState = command === 'retry' ? latest.demoState :
-        guidedDemoState(coreQuestions(job.guidedPlan).find(question => question.id === coreId), targetId, input.demoState);
+        guidedDemoState(question, targetId, input.demoState);
       let supplementsAttemptId = command === 'retry' ? latest.supplementsAttemptId : undefined;
       if (command === 'submit' && input.supplement) {
         if (!turn.canSupplement) conflict();
@@ -265,7 +267,7 @@ export function createGuidedExercise({ library, models, get, update }) {
       if (closing) conflict();
       const attempt = {
         id: command === 'retry' ? latest.id : randomUUID(), targetId, questionId: coreId, depth: repairStack.length,
-        answer, ...(demoState && { demoState }), supplementsAttemptId, connectionId, effort, ...(connection.provider === 'codex' && { codexModel: connection.model }),
+        answer, ...(observations && { observations }), ...(demoState && { demoState }), supplementsAttemptId, connectionId, effort, ...(connection.provider === 'codex' && { codexModel: connection.model }),
         created: command === 'retry' ? latest.created : new Date().toISOString(), status: 'running',
         ...(command === 'retry' && { draft: latest.draft }),
       };

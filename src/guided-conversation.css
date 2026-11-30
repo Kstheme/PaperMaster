@@ -175,3 +175,6 @@
 .guided-chat-footer { background: var(--background); }
 .guided-reply { background: var(--surface); border-radius: var(--radius-panel); }
 .guided-reply:focus-within { outline: 1px solid var(--accent); }
+
+.guided-observations { max-height: 18dvh; overflow-y: auto; }
+.guided-observations > div { display: flex; align-items: start; gap: 8px; }
