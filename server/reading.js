@@ -13,6 +13,7 @@ import { choosePrompt } from './prompt-language.js';
 import { observeJsonText } from './json-text-draft.js';
 import { observeRenderableMarkdown, renderableStreamMarkdown } from './stream-markdown.js';
 import { guidedMaterial, guidedPrompt, guidedStages, observeGuidedOverview, parseGuidedOverview, parseGuidedPlan } from './guided-reading.js';
+import { createGuidedExercise } from './guided-exercise.js';
 
 const legacyDeep = [
   ['overview', '问题和方法全貌', '说明研究问题、约束和核心贡献，给出完整方法的输入、步骤和输出。'],
@@ -58,7 +59,8 @@ export const modes = {
 const date = () => new Date().toISOString();
 
 export function connectionInUse(jobs, connectionId) {
-  return jobs.some(job => job.connectionId === connectionId && (job.status === 'queued' || job.status === 'running'));
+  return jobs.some(job => (job.connectionId === connectionId && (job.status === 'queued' || job.status === 'running')) ||
+    job.guidedExercise?.attempts.some(attempt => attempt.connectionId === connectionId && attempt.status === 'running'));
 }
 const lessonModes = new Set(['deep', 'guided']);
 const illustratedModes = new Set(['skim', ...lessonModes]);
@@ -88,6 +90,7 @@ export function createReadingService(library, models, onDeepReadCompleted) {
   for (const job of library.all('jobs')) {
     if (job.status === 'running' || job.status === 'queued') library.put('jobs', { ...job, status: 'interrupted', updated: date() });
   }
+  const guidedExercise = createGuidedExercise({ library, models, get, update });
 
   function get(id) {
     const job = library.get('jobs', id);
@@ -434,10 +437,11 @@ export function createReadingService(library, models, onDeepReadCompleted) {
       if (['running', 'queued'].includes(job.status)) update(job, { status: 'interrupted' });
     }
     for (const run of active.values()) run.controller.abort();
-    await Promise.allSettled([...active.values()].map(run => run.promise));
+    await Promise.allSettled([guidedExercise.close(), ...[...active.values()].map(run => run.promise)]);
   }
 
-  return { start, upgrade, get, present, stop, retry, retryComponent, nextExercise: id => nextExercise(lesson(id)), answer, skip, close };
+  return { start, upgrade, get, present, stop, retry, retryComponent, nextExercise: id => nextExercise(lesson(id)), answer, skip,
+    guidedExercise: async (id, input) => present(await guidedExercise.action(id, input)), close };
 }
 
 function selectText(pages, focus, key, budget) {

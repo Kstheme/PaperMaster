@@ -369,6 +369,7 @@ mark.reading-highlight[data-color="rose"] { background: #f8d5dc; }
 .file-code { max-height: 370px; margin-top: 8px; }
 .feedback { margin: 6px 0 12px; border-left: 2px solid var(--green); padding: 8px 12px; background: var(--tint); }
 .exercise form { display: grid; gap: 8px; }
+.guided-answer { margin-inline: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .guided-route > ol { padding-inline-start: 22px; }
 .guided-route > ol > li { padding-block: 12px; }
 .guided-route > ol > li + li { border-top: 1px solid var(--line); }
