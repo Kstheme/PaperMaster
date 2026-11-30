@@ -533,7 +533,7 @@ function JobView({ job, paper, library, onJob, onError, onNote }) {
       onNote={onNote} canAppendNote={job.status === 'completed' && job.mode !== 'compare'}
       onAppend={job.status === 'completed' && job.mode !== 'compare' ? append : null}/>}
     {guided && <GuidedOverviewSources evidence={visible[0]?.evidence}/>}
-    {guided && job.guidedPlan && <GuidedReading {...{ job, library, onError }}/>}
+    {guided && job.guidedPlan && <GuidedReading {...{ job, library, onError, onNote }}/>}
     {job.integratedRepo && repositoryPanel}
     <ReadingSources job={job}/>
     {isLesson && <Exercise key={job.id} job={job} library={library} onError={onError}/>}

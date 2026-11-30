@@ -28,6 +28,7 @@ import { readFirstReading, saveFirstReading } from './first-reading.js';
 import { paperRelationships } from './paper-relationships.js';
 import { zoteroLibrary, zoteroSelection } from './zotero.js';
 import { zoteroNotes } from './zotero-note.js';
+import { guidedReportSelection } from './guided-progress.js';
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 const contentTypes = {
@@ -396,6 +397,31 @@ async function route(req, res, url, { library, reader, models, followups, highli
         const input = await body(req);
         const result = await serialized(() => reader.guidedExercise(id, input));
         return json(res, result, ['submit', 'retry'].includes(input.action) ? 202 : 200);
+      }
+      if (action === 'guided-route' && !member && method === 'POST') {
+        return json(res, await reader.reviseGuidedRoute(id, await body(req), serialized, signal));
+      }
+      if (action === 'guided-report' && !member && method === 'GET') {
+        const report = job.guidedReport;
+        if (!report) throw new AppError('学习报告尚未生成。', 404, 'guided_report_missing');
+        if (url.searchParams.get('format') !== 'markdown') return json(res, report);
+        res.writeHead(200, { 'Content-Type': 'text/markdown; charset=utf-8',
+          'Content-Disposition': 'attachment; filename="guided-reading-report.md"' });
+        return res.end(report.markdown);
+      }
+      if (action === 'guided-report' && member === 'note' && !parts[4] && method === 'POST') {
+        const { reportId, passageIds } = await body(req);
+        return json(res, await serialized(() => {
+          const current = get('jobs', id);
+          const selected = guidedReportSelection(current, reportId, passageIds);
+          return updateNote(library, current.references[0].id, markdown => {
+            const passages = selected.flatMap(item => {
+              const marker = '<!-- papermaster:guided:' + reportId + ':' + item.id + ' -->';
+              return markdown.includes(marker) ? [] : [marker + '\n\n' + item.markdown];
+            });
+            return passages.length ? markdown.trimEnd() + '\n\n' + passages.join('\n\n') + '\n' : null;
+          });
+        }));
       }
       if (action === 'exercise' && method === 'GET') return json(res, reader.nextExercise(id));
       if (action === 'answer' && method === 'POST') {

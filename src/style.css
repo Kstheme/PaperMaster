@@ -376,6 +376,10 @@ mark.reading-highlight[data-color="rose"] { background: #f8d5dc; }
 .guided-route dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 16px; margin-block: 8px 0; }
 .guided-route dt { font-weight: 600; }
 .guided-route dd { margin: 0; }
+.guided-deferred { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-block-start: 12px; }
+.guided-revision { margin-block-start: 16px; }
+.guided-revision form { margin-block-start: 12px; }
+.guided-passage { border-inline-start: 2px solid var(--line); padding-inline-start: 14px; margin-block-end: 16px; }
 .visual, .chapter-demo { border: 1px solid var(--line); border-radius: 7px; margin: 21px 0; background: var(--inset); min-width: 0; }
 .chapter-demo:has(.engineering-card) { border: 0; border-radius: 0; background: transparent; }
 .visual-loading { min-height: 265px; padding: 14px; }
