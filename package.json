@@ -48,9 +48,11 @@
   },
   "dependencies": {
     "@animate-ui/react": "^2.4.6",
+    "@xyflow/react": "^12.12.1",
     "katex": "^0.16.0",
     "lucide-react": "^0.468.0",
     "mafs": "^0.21.0",
+    "motion": "14.14.0",
     "pdfjs-dist": "^5.4.0",
     "radix-ui": "^1.8.1",
     "react": "^19.0.0",
