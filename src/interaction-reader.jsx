@@ -1,3 +1,5 @@
+import { QuantityBars } from './quantity-bars.jsx';
+import { SourceExcerpt } from './source-excerpt.jsx';
 import { EvidenceCard, EvidenceLinks } from './evidence-card.jsx';
 import { graphCodeEvidence, matchesSnapshot, numberedExcerpt, readerEvidenceHref } from '../server/evidence.js';
 import React, { useEffect, useId, useRef, useState } from 'react';
@@ -72,7 +74,7 @@ function PinnedExcerpt({ paperId, repo, file, line }) {
     }).catch(() => { /* The pinned link remains available when the local excerpt cannot be read. */ });
     return () => controller.abort();
   }, [paperId, repo.id, repo.commit, file, line]);
-  return excerpt && <pre className="file-code">{excerpt}</pre>;
+  return excerpt && <SourceExcerpt text={excerpt} activeLine={line}/>;
 }
 
 export function ReadingSources({ job }) {
@@ -154,14 +156,14 @@ function AnimatedGraph({ graph, name, repo, onTool, repository = false, evidence
       <FlowMap graph={graph} active={current} onSelect={select} playing={playing} repository={repository}/>
     </>}
     result={<div className="module-detail">
-      <div><h4>{current.title}</h4><Markdown>{current.why}</Markdown></div>
+      <details className="module-description" open key={current.id}><summary>{current.title}</summary><Markdown>{current.why}</Markdown></details>
       <dl>{[[t('inputLabel'), current.input], [t('operationLabel'), current.operation], [t('outputLabel'), current.output]].map(([label, value]) =>
         <div key={label}><dt>{label}</dt><dd><Markdown>{value}</Markdown></dd></div>)}</dl>
     </div>}
     onEvidenceOpen={() => setPlaying(false)}
     evidence={<>
       {implementation}
-      {current.snippet && codeSource && codeSource === sources.find(item => item.kind === 'code') && <details key={current.id}><summary>{t('viewSnippet')}</summary><pre className="file-code">{current.snippet}</pre></details>}
+      {current.snippet && codeSource && codeSource === sources.find(item => item.kind === 'code') && <details key={current.id}><summary>{t('viewSnippet')}</summary><SourceExcerpt text={current.snippet} activeLine={codeSource?.from}/></details>}
       {evidence}
       {!implementation && !evidence && <p className="muted">{t('noStepEvidence')}</p>}
     </>}
@@ -285,6 +287,9 @@ function ExperimentTable({ table, name, evidence, onAsk }) {
       {chosen.length === 2 && <div className="experiment-compare" role="status">
         {chosen.map(row => <div key={row.index}><strong>{row.method}</strong><span>{row.dataset}{row.condition && ' · ' + row.condition}</span>
           <b>{column.label} · {blank(row.values[metric])}{row.values[metric] != null && column.unit && ' ' + column.unit}</b></div>)}
+        {difference !== null && <QuantityBars label={column.label} rows={chosen.map(row => ({
+          id: String(row.index), name: row.method, value: row.values[metric],
+        }))}/>}
         {difference !== null && <p>{t('metricDifference', { label: column.label, value: difference, unit: column.unit ? ' ' + column.unit : '' })}</p>}
         {difference === null && <p>{t('differenceNeedsData')}</p>}
       </div>}

@@ -1,9 +1,10 @@
+import { formatReading } from './quantity-bars.jsx';
 import { EvidenceCard, EvidenceLinks } from './evidence-card.jsx';
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, ArrowUp, BookOpen, Check, ChevronDown, RotateCw, SlidersHorizontal, Square } from 'lucide-react';
 import { useLocale } from './locale.jsx';
 import { readChapterDemo } from './chapter-demo.js';
-import { formatReading, FormulaWorkbenchView, useFormulaSession } from './formula-lab.jsx';
+import { FormulaWorkbenchView, useFormulaSession } from './formula-lab.jsx';
 import { Markdown } from './markdown.jsx';
 import { ConnectionPicker, EffortField, modelTool, useConnectionChoice, useToolCatalog } from './workbench-fields.jsx';
 import './guided-conversation.css';

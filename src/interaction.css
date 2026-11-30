@@ -37,7 +37,7 @@
 .reading-card-header, .reading-card-region, .reading-card-body { min-width: 0; }
 .reading-card-header { display: grid; gap: 8px; }
 .reading-card-header h3, .module-detail h3, .experiment-table h3 { margin-top: 4px; font: 700 clamp(22px, 3vw, 28px)/1.24 var(--display); overflow-wrap: anywhere; }
-.reading-card-region { display: grid; gap: 10px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.reading-card-region { display: grid; grid-template-columns: minmax(0,1fr); gap: 10px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
 .reading-card-body { margin-top: 16px; }
 .reading-card-label { margin: 0; color: var(--accent); font: 650 12px/1.3 "Cascadia Mono", Consolas, monospace; }
 .reading-card-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
@@ -249,3 +249,36 @@
   }
   .demo-focus[data-expanded="true"] .repository-workbench .reading-card-actions { grid-column: 1 / -1; }
 }
+
+/* Shared teaching surface. Local scroll preserves scientific and source notation. */
+.reading-card, .reading-card.engineering-card {
+  border: 0; border-block: 1px solid var(--line);
+  border-radius: 0; box-shadow: none; padding: var(--space-6) 0;
+  background: transparent;
+}
+.reading-card-header { gap: var(--space-2); }
+.knowledge-kind { color: var(--muted); font: .8125rem/1.5 var(--body-font); }
+.reading-card-region { border: 0; margin-top: var(--space-4); padding: 0; }
+.reading-card-label { font: 650 .875rem/1.5 var(--body-font); color: var(--muted); }
+.reading-card-save { border-top: 1px solid var(--line); padding-top: var(--space-3); }
+.lab-stage { padding: var(--space-4); background: var(--background); border-radius: var(--radius-panel); align-items: center; }
+.lab-inputs { align-content: start; }
+.lab-input input[type=range] { padding: 0; cursor: pointer; accent-color: var(--accent); }
+.lab-results [data-selected=true] dt, .lab-bars [data-selected=true] output { color: var(--signal); font-weight: 700; text-decoration: underline; text-underline-offset: .22em; }
+.lab-substitutions > div[data-selected=true] { background: var(--signal-tint); }
+.lab-bars .bar-track { display: block; position: relative; }
+.lab-bars[data-signed=true] .bar-track { height: 1.125rem; }
+.lab-bars[data-signed=true] .bar-track::before { content: ''; position: absolute; left: 50%; height: 100%; border-left: 1px solid var(--line-strong); }
+.lab-bars[data-signed=true] i { position: absolute; top: calc(50% - 3px); }
+.source-excerpt { white-space: pre; overflow-wrap: normal; text-align: left; max-width: 100%; min-width: 0; padding: var(--space-3); font: .875rem/1.65 var(--mono); tab-size: 4; }
+.source-number { color: var(--muted); user-select: none; }
+.source-line[data-current=true] { background: var(--tint); color: var(--accent); }
+.module-description summary { font-weight: 650; padding-block: var(--space-2); }
+.module-description[open] summary { margin-bottom: var(--space-1); }
+.repository-implementation { min-width: 0; }
+.reading-card.repository-workbench .evidence-links a { display: inline-block; }
+@media (max-width: 570px) {
+  .reading-card, .reading-card.engineering-card { padding-block: var(--space-4); }
+  .lab-stage { padding: var(--space-3); }
+}
+.experiment-compare > .lab-bars { grid-column: 1 / -1; width: 100%; }

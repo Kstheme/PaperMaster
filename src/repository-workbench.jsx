@@ -1,7 +1,9 @@
+import { formatReading } from './quantity-bars.jsx';
+import { SourceExcerpt } from './source-excerpt.jsx';
 import React, { useState } from 'react';
 import * as Tabs from '@radix-ui/react-tabs';
 import { ArrowUpRight, GitCommitHorizontal } from 'lucide-react';
-import { FormulaLab, Geometry, formatReading } from './formula-lab.jsx';
+import { FormulaLab, Geometry } from './formula-lab.jsx';
 import { solveDemo } from '../server/interaction-math.js';
 import { matchesSnapshot, readerEvidenceHref } from '../server/evidence.js';
 import { EvidenceLinks } from './evidence-card.jsx';
@@ -53,7 +55,7 @@ export function RepositoryWorkbench({ guide, repo, onTool, initialStep, explorat
   const showSnippet = Boolean(evidenceReady && snippet && view !== 'mapping');
   const implementation = <div className="repository-implementation">
     {followCode ? <><EvidenceLinks items={[followCode]}/>
-      {snippet && <pre className="file-code">{snippet}</pre>}</>
+      {snippet && <SourceExcerpt text={snippet} activeLine={followCode?.from}/>}</>
       : <p className="muted">{t('implementationUnavailable')}</p>}
   </div>;
   const followup = onTool && <button type="button" onClick={() => onTool([followTarget.title, followTarget.operation].filter(Boolean).join('\n'),
@@ -124,7 +126,7 @@ export function RepositoryWorkbench({ guide, repo, onTool, initialStep, explorat
       showEvidenceInline={expanded}
       evidence={evidenceReady ? <>
         <EvidenceLinks items={evidenceItems} implementation/>
-        {showSnippet && <details open={expanded || undefined} key={evidenceStep.id}><summary>{t('viewStepSource')}</summary><pre className="file-code">{snippet}</pre></details>}
+        {showSnippet && <details open={expanded || undefined} key={evidenceStep.id}><summary>{t('viewStepSource')}</summary><SourceExcerpt text={snippet} activeLine={followCode?.from}/></details>}
       </> : <p className="muted">{t('evidenceAfterAnswer')}</p>}
       save={followup || <p className="muted">{t('cannotAskStep')}</p>}/>
   </Tabs.Root></DemoFocus>;

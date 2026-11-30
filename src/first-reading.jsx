@@ -1,5 +1,4 @@
 import React, { useEffect, useRef } from 'react';
-import { BookOpen } from 'lucide-react';
 import { api } from './api.js';
 import { useLocale } from './locale.jsx';
 
@@ -28,7 +27,6 @@ export function FirstReading({ step, onStep, paper, connections, onSkip, importP
 
   return <section className="first-reading" aria-label={t('guideLabel')}>
     <div className="first-reading-lead">
-      <p className="eyebrow"><BookOpen size={14} aria-hidden="true"/>{t('guideEyebrow')}</p>
       <h1>{t('guideTitle')}</h1>
       <p>{t('guideLead')}</p>
       <div className="actions"><button type="button" onClick={onSkip}>{t('guideSkip')}</button></div>

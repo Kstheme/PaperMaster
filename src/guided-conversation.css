@@ -168,3 +168,10 @@
   .guided-pane-switch button[aria-pressed="true"] { background: var(--tint); color: var(--accent); }
   [data-demo-pane="demo"] .guided-chat-scroll, [data-demo-pane="dialogue"] .guided-demo-scroll { display: none; }
 }
+.guided-conversation { border-radius: var(--radius-panel); }
+.guided-chat-tutor { max-width: var(--measure); }
+.guided-chat-scroll { gap: var(--space-6); background: var(--surface); }
+.guided-chat-header h2 { font-size: 1.2rem; }
+.guided-chat-footer { background: var(--background); }
+.guided-reply { background: var(--surface); border-radius: var(--radius-panel); }
+.guided-reply:focus-within { outline: 1px solid var(--accent); }

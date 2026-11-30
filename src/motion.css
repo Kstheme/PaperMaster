@@ -22,24 +22,6 @@
 }
 .moving-tabs[data-indicator]::after { opacity: 1; }
 
-.pointer-highlight { position: relative; isolation: isolate; overflow: clip; }
-.pointer-highlight::before {
-  content: "";
-  position: absolute;
-  width: 300px;
-  height: 300px;
-  top: 0;
-  left: 0;
-  z-index: -1;
-  border-radius: 50%;
-  background: radial-gradient(circle, var(--highlight-color) 0%, transparent 70%);
-  pointer-events: none;
-  opacity: 0;
-  transform: translate(calc(var(--highlight-x, 0px) - 150px), calc(var(--highlight-y, 0px) - 150px));
-}
-.mode-grid .pointer-highlight { --highlight-color: color-mix(in srgb, var(--accent) 18%, transparent); }
-.repository-canvas-frame { --highlight-color: color-mix(in srgb, var(--signal) 14%, transparent); }
-.repository-canvas-frame::before { z-index: 0; }
 .repository-readout-change { display: inline-block; transform-origin: right center; }
 .repository-canvas-frame {
   margin-bottom: 10px;
@@ -59,9 +41,6 @@
   .mode-grid button strong svg { transition: transform var(--motion-control) var(--motion-out), color var(--motion-control); }
 
   @media (hover: hover) and (pointer: fine) {
-    .pointer-highlight::before { transition: opacity var(--motion-content) var(--motion-out); }
-    .pointer-highlight:hover::before { opacity: 1; }
-    .mode-grid button:hover:not(:disabled) { box-shadow: 0 5px 14px #342f2114; }
     .mode-grid button:is(:hover, :focus-visible) strong svg { transform: translate(2px, -2px); color: var(--accent); }
   }
 

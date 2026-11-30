@@ -26,11 +26,3 @@ export function MotionTabsList({ className, value, children, ...props }) {
 
   return <Tabs.List ref={listRef} className={className + ' moving-tabs'} {...props}>{children}</Tabs.List>;
 }
-
-export function positionHighlight(event) {
-  if (event.pointerType !== 'mouse' || !matchMedia('(prefers-reduced-motion: no-preference)').matches) return;
-  const element = event.currentTarget;
-  const { left, top } = element.getBoundingClientRect();
-  element.style.setProperty('--highlight-x', (event.clientX - left) + 'px');
-  element.style.setProperty('--highlight-y', (event.clientY - top) + 'px');
-}

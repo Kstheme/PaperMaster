@@ -1,16 +1,17 @@
+import { LibraryRail } from './library-rail.jsx';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import * as Tabs from '@radix-ui/react-tabs';
-import { ArrowDownToLine, ArrowUpRight, BookOpen, Braces, ChevronRight, FileText, KeyRound, Layers3, Plus, Search, Sparkles } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpRight, BookOpen, Braces, Settings2, ChevronRight, KeyRound, Layers3, Plus, Search, Sparkles } from 'lucide-react';
 import { api, download, markdownBlob } from './api.js';
 import { Markdown } from './markdown.jsx';
 import { Reader, sectionsWithDraft } from './reader.jsx';
 import { ReadingFigure, ReadingSources } from './interaction-reader.jsx';
 import { Followups } from './reading-tools.jsx';
-import { MethodWorkspace } from './method-workspace.jsx';
+const MethodWorkspace = React.lazy(() => import('./method-workspace.jsx').then(module => ({ default: module.MethodWorkspace })));
 import { PaperRelationships, RelatedPapersTabLabel } from './paper-relationships.jsx';
 import { ConnectionPicker, EffortField, modelTool, paperMatches, useAction, useCodexCatalog, useConnectionChoice, useToolCatalog } from './workbench-fields.jsx';
-import { MotionTabsList, positionHighlight } from './interface-motion.jsx';
+import { MotionTabsList } from './interface-motion.jsx';
 import { FirstReading, firstReadingSkipped, rememberFirstReading } from './first-reading.jsx';
 import { ZoteroImport } from './zotero-import.jsx';
 import { GuidedReading, useGuidedViewport } from './guided-reading.jsx';
@@ -273,7 +274,6 @@ function StartReading({ paper, initialVersionId, library, connection, setConnect
       <div className="mode-grid">{Object.entries(library.modes).map(([key]) => {
         const upcoming = upcomingModes.has(key);
         return <button key={key} type="button" disabled={upcoming} aria-pressed={upcoming ? undefined : mode === key}
-          className={upcoming ? undefined : 'pointer-highlight'} onPointerMove={upcoming ? undefined : positionHighlight}
           onClick={() => { setMode(key); setFocus(''); }}>
           <strong>{t('mode.' + key)}{!upcoming && <ArrowUpRight size={16} aria-hidden="true"/>}</strong>
           <span>{upcoming ? t('comingSoon') : t('blurb.' + key)}</span>
@@ -692,6 +692,7 @@ function App() {
   const [current, setCurrent] = useState(null);
   const [tab, setTab] = useState('read');
   const [query, setQuery] = useState('');
+  const [preferencesOpen, setPreferencesOpen] = useState(false);
   const [connection, setConnection] = useState('');
   const [noteSignal, setNoteSignal] = useState(0);
   const [showImport, setShowImport] = useState(false);
@@ -791,15 +792,11 @@ function App() {
     </main></LocaleProvider>;
   }
   const PaperHeader = guidedSession ? 'details' : 'header';
-  return <LocaleProvider language={interfaceLanguage}><div className="workspace" data-guided-session={guidedSession || undefined}>
+  return <LocaleProvider language={interfaceLanguage}><div className="workspace" data-empty-library={ready && !library.papers.length || undefined} data-guided-session={guidedSession || undefined}>
     <a className="skip-link" href="#paper-workspace">{t('skipToReading')}</a>
     <header className="topbar">
       <div className="brand"><span><BookOpen size={19} aria-hidden="true"/></span>PaperMaster</div>
       <nav className="actions topbar-actions" aria-label={t('workspaceTools')}>
-        <ThemeSelector/>
-        <LanguageSettings language={library.language} busy={busy} onError={setError} onChange={async patch => {
-          setLanguage(await api('settings/language', { method: 'PUT', json: patch }));
-        }}/>
         <button aria-pressed={guide !== 'open' && tab === 'methods'} onClick={() => guide === 'open' ? skipGuide('methods') : setTab(tab === 'methods' ? (current ? 'result' : 'read') : 'methods')}>
           <Layers3 size={16}/>{t('methodTables')}</button>
         <button aria-pressed={guide === 'open' ? guideStep === 1 : tab === 'connections'} aria-label={guide !== 'open' && tab === 'connections' ? t('backToReading') : t('modelConnection')}
@@ -813,18 +810,17 @@ function App() {
         <button className="primary" aria-expanded={guide === 'open' ? guideStep === 0 : showImport || (ready && !paper && !['connections', 'methods'].includes(tab))}
           onClick={() => guide === 'open' ? setGuideStep(0) : setShowImport(value => !value)}><Plus size={16}/>{t('importPaper')}</button>
       </nav>
-    </header>
-    <aside className="rail" aria-labelledby="library-label">
-      <div className="rail-content">
-        <div className="rail-heading" id="library-label">{t('library')} <span>{library.papers.length}</span></div>
-        <div className="library-search-field"><Search size={16} aria-hidden="true"/>
-          <input className="library-search" aria-label={t('searchLibrary')} type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder={t('searchPlaceholder')}/>
-        </div>
-        <nav aria-label={t('paperLibraryNav')}>{foundPapers.map(item => <button key={item.id} aria-current={item.id === selected ? 'page' : undefined} onClick={() => select(item.id)}>
-          <FileText size={15}/><span>{item.title}</span></button>)}</nav>
-        {query.trim() && !foundPapers.length && <p className="rail-empty muted">{t('noMatch')}</p>}
+      <button className="preference-disclosure" type="button" aria-expanded={preferencesOpen} aria-controls="workspace-preferences"
+        onClick={() => setPreferencesOpen(open => !open)}><Settings2 size={16} aria-hidden="true"/>{t('displayPreferences')}</button>
+      <div className="workspace-preferences" id="workspace-preferences" data-open={preferencesOpen}>
+        <ThemeSelector/>
+        <LanguageSettings language={library.language} busy={busy} onError={setError} onChange={async patch => {
+          setLanguage(await api('settings/language', { method: 'PUT', json: patch }));
+        }}/>
       </div>
-    </aside>
+    </header>
+    <LibraryRail {...{ library, query, setQuery, foundPapers, selected, select }}/>
+
     <main id="paper-workspace" tabIndex={-1}>
       {error && <div className="error global" role="alert">{error}<button onClick={() => setError('')}>{t('close')}</button></div>}
       {guide === 'pending' && <p role="status">{t('loadingLibrary')}</p>}
@@ -841,7 +837,7 @@ function App() {
       }}/>}
       {tab === 'connections' && <Connections library={library} onError={setError} onUpdated={reload}
         onSaved={async item => { await reload(); setConnection(item.id); }}/>}
-      {tab === 'methods' && <MethodWorkspace library={library} defaultConnection={connection} onError={setError}/>}
+      {tab === 'methods' && <React.Suspense fallback={<p role="status">{t('loadingLibrary')}</p>}><MethodWorkspace library={library} defaultConnection={connection} onError={setError}/></React.Suspense>}
       {paper && !['connections', 'methods'].includes(tab) && <>
         <PaperHeader className={guidedSession ? 'guided-paper-details' : 'paper-header'} data-compact={tab !== 'read'}>
           {guidedSession && <summary title={t('paperFacts')}><BookOpen size={16} aria-hidden="true"/>

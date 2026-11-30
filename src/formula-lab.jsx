@@ -1,3 +1,4 @@
+import { QuantityBars, formatReading } from './quantity-bars.jsx';
 import React, { useId, useMemo, useRef, useState } from 'react';
 import { Archive, RotateCcw } from 'lucide-react';
 import { initialDemoValues, solveDemo, substituteDemoExpression } from '../server/interaction-math.js';
@@ -6,12 +7,6 @@ import { api } from './api.js';
 import { Markdown } from './markdown.jsx';
 import { ReadingCard } from './reading-card.jsx';
 import { useLocale } from './locale.jsx';
-
-export function formatReading(value) {
-  if (Array.isArray(value)) return '[' + value.map(formatReading).join(', ') + ']';
-  if (value !== 0 && Math.abs(value) < 0.0001) return value.toExponential(3);
-  return Number(value.toFixed(4)).toString();
-}
 
 const palette = Array.from({ length: 6 }, (_, i) => 'var(--chart-' + (i + 1) + ')');
 
@@ -92,10 +87,10 @@ export function FormulaLab({ demo, jobId, component, onNote, evidence, implement
       </div>
       <div className="lab-stage">
         <div className="lab-visual">
-          {demo.marks.length > 0 && <Geometry demo={demo} result={result} onDrag={delta => {
+          {demo.marks.length > 0 && <Geometry demo={demo} result={result} activeValues={[selected]} onDrag={delta => {
             setScenario(null); setValues({ ...values, ...delta });
           }}/>}
-          {result && <MiniCharts demo={demo} values={values} result={result}/>}
+          {result && <MiniCharts demo={demo} values={values} result={result} selected={selected}/>}
         </div>
         <div className="lab-inputs">
           {demo.inputs.map(input => <div className="lab-input" key={input.id}>
@@ -109,14 +104,14 @@ export function FormulaLab({ demo, jobId, component, onNote, evidence, implement
     resultLabel={t('computedResult')}
     result={<>
       {problem && <p role="status" className="error">{problem}</p>}
-      {result && <dl className="lab-results">{demo.outputs.map(id => <div key={id}>
+      {result && <dl className="lab-results">{demo.outputs.map(id => <div key={id} data-selected={selected === id}>
         <dt>{demo.steps.find(item => item.id === id)?.label || id}</dt><dd><output>{formatReading(result[id])}</output></dd>
       </div>)}</dl>}
       <details open={expanded || undefined}><summary>{t('formulaSymbols')}</summary>
         <Markdown>{'$$\n' + demo.latex.replace(/^\$+|\$+$/g, '') + '\n$$'}</Markdown>
         <dl className="lab-results">{demo.inputs.map(item => <div key={item.id}><dt>{item.label}</dt><dd>{item.id}</dd></div>)}</dl>
       </details>
-      {result && <dl className="lab-substitutions">{demo.steps.map(step => <div key={step.id}>
+      {result && <dl className="lab-substitutions">{demo.steps.map(step => <div key={step.id} data-selected={selected === step.id}>
         <dt><button type="button" aria-pressed={selected === step.id} onClick={() => (onStepChange ?? setLocalStep)(step.id)}>
           {step.label || step.id}</button></dt>
         <dd>{step.id} = {substituteDemoExpression(step.expr, result, formatReading)} = <output>{formatReading(result[step.id])}</output></dd>
@@ -192,7 +187,7 @@ export function Geometry({ demo, result, onDrag, activeValues = [] }) {
   }
   return <figure className="geometry">
     <svg ref={svg} viewBox="0 0 292 292" role="img" aria-label={t('geometryAria')}
-      onPointerMove={move} onPointerUp={() => { dragging.current = null; }} onPointerCancel={() => { dragging.current = null; }}>
+      onPointerMove={move} onLostPointerCapture={() => { dragging.current = null; }} onPointerUp={() => { dragging.current = null; }} onPointerCancel={() => { dragging.current = null; }}>
       <rect width="292" height="292" fill="var(--inset)"/>
       {[-1, -.75, -.5, -.25, 0, .25, .5, .75, 1].map(t => <g key={t} stroke={t === 0 ? 'var(--line-strong)' : 'var(--diagram-grid)'}>
         <path d={`M 22 ${y(t * extent)} H 270 M ${x(t * extent)} 22 V 270`}/></g>)}
@@ -234,38 +229,37 @@ export function Geometry({ demo, result, onDrag, activeValues = [] }) {
   </figure>;
 }
 
-function MiniCharts({ demo, values, result }) {
+function MiniCharts({ demo, values, result, selected }) {
   const { t } = useLocale();
   const bars = demo.bars.flatMap(id => {
     const value = result[id];
     const name = demo.steps.find(item => item.id === id)?.label || id;
-    return Array.isArray(value) ? value.map((item, index) => ({ name: name + ' ' + (index + 1), value: item }))
-      : [{ name, value }];
+    return Array.isArray(value) ? value.map((item, index) => ({ id, name: name + ' ' + (index + 1), value: item }))
+      : [{ id, name, value }];
   }).filter(item => Number.isFinite(item.value));
-  const scale = Math.max(...bars.map(item => Math.abs(item.value)), 1);
   const input = demo.inputs.find(item => item.id === demo.curve?.input);
-  let path = '', marker;
-  if (input) {
+  const curve = useMemo(() => {
+    if (!input) return null;
     const sweep = Array.from({ length: 65 }, (_, index) => {
-      try { return solveDemo(demo, { ...values, [input.id]: input.min + (input.max - input.min) * (index / 64) })[demo.curve.output]; }
+      try { return solveDemo(demo, { ...values, [input.id]: input.min + (input.max - input.min) * index / 64 })[demo.curve.output]; }
       catch { return null; }
     });
     const valid = sweep.filter(Number.isFinite);
-    if (valid.length) {
-      const minimum = Math.min(...valid), delta = Math.max(Math.max(...valid) - minimum, .001);
-      const ordinate = value => 108 - (value - minimum) / delta * 90;
-      path = sweep.map((value, index) => Number.isFinite(value)
-        ? `${Number.isFinite(sweep[index - 1]) ? 'L' : 'M'}${12 + index * 4} ${ordinate(value)}` : '').join(' ');
-      marker = { x: 12 + 256 * (values[input.id] - input.min) / (input.max - input.min), y: ordinate(result[demo.curve.output]) };
-    }
-  }
+    if (!valid.length) return null;
+    const min = Math.min(...valid);
+    const span = Math.max(Math.max(...valid) - min, .001);
+    const ordinate = value => 108 - (value - min) / span * 90;
+    const path = sweep.map((value, i) => Number.isFinite(value)
+      ? (Number.isFinite(sweep[i - 1]) ? 'L' : 'M') + (12 + i * 4) + ' ' + ordinate(value) : '').join(' ');
+    return { path, ordinate };
+  }, [demo, input, values]);
+  const marker = curve && { x: 12 + 256 * (values[input.id] - input.min) / (input.max - input.min),
+    y: curve.ordinate(result[demo.curve.output]) };
   return <>
-    {bars.length > 0 && <ul className="lab-bars">{bars.map((item, index) => <li key={index}>
-      <span>{item.name}</span><i style={{ width: Math.abs(item.value) / scale * 100 + '%', background: palette[index % palette.length] }}/><output>{formatReading(item.value)}</output>
-    </li>)}</ul>}
-    {!!path && <svg className="lab-curve" viewBox="0 0 280 120" role="img" aria-label={t('outputCurve', { label: input.label })}>
+    <QuantityBars rows={bars} selected={selected} label={t('computedResult')}/>
+    {curve && <svg className="lab-curve" viewBox="0 0 280 120" role="img" aria-label={t('outputCurve', { label: input.label })}>
       <path d="M12 12 V108 H268" stroke="var(--line-strong)" fill="none"/>
-      <path d={path} stroke="var(--chart-1)" strokeWidth="2" fill="none"/>
+      <path d={curve.path} stroke="var(--chart-1)" strokeWidth={selected === demo.curve.output ? 3 : 2} fill="none"/>
       {Number.isFinite(marker?.y) && <circle cx={marker.x} cy={marker.y} r="4" fill="var(--chart-2)"/>}
     </svg>}
   </>;
