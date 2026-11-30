@@ -13,16 +13,19 @@ const working = job => ['queued', 'running'].includes(job.status);
 export function ReadingFigure({ name, job, repo, onRetry, busy, onNote, onTool }) {
   const { t } = useLocale();
   const record = job.interaction.components[name];
-  const data = record?.data;
+  const data = record?.status === 'ready' ? record.data : undefined;
   const source = record?.source ? <SourcePreview source={record.source} jobId={job.id}/> : null;
   const ask = () => onTool([data.title, data.latex, data.claim, record.source?.caption].filter(Boolean).join('\n'), { component: name });
   const figureName = t('figure.' + name);
-  return <div className="chapter-figure">
+  const linked = new URLSearchParams(window.location.search);
+  const initialStep = linked.get('job') === job.id && linked.get('component') === name ? linked.get('step') : null;
+  return <div className="chapter-figure" data-reading-figure={name}>
     {!data ? <ComponentState name={name} record={record} job={job} onRetry={onRetry} canRetry={!busy && !working(job)}/>
-      : name.startsWith('graph') ? <AnimatedGraph graph={data} name={figureName} repo={repo} onTool={onTool} evidence={source}/>
+      : name.startsWith('graph') ? <AnimatedGraph graph={data} name={figureName} repo={repo} initialStep={initialStep}
+        onTool={onTool && ((text, context) => onTool(text, { ...context, component: name }))} evidence={source}/>
         : name.startsWith('formula') ? <FormulaLab demo={data} jobId={job.id} component={name} onNote={onNote} evidence={source} onAsk={onTool && ask}/>
           : <ExperimentTable table={data} name={figureName} evidence={source} onAsk={onTool && ask}/>}
-    {record?.source && !data && <SourcePreview source={record.source} jobId={job.id}/>}
+    {job.mode !== 'deep' && record?.source && !data && <SourcePreview source={record.source} jobId={job.id}/>}
   </div>;
 }
 
@@ -52,19 +55,21 @@ export function RepositoryReading({ block, repo, onTool, initialStep }) {
 function ComponentState({ name, record, job, onRetry, canRetry }) {
   const { t } = useLocale();
   const figureName = t('figure.' + name);
+  const deep = job.mode === 'deep';
+  const failed = record?.status === 'failed' && !(deep && working(job) && job.onlyComponent === name);
   return <div className="component-state">
-    <h3>{figureName}</h3>
-    {record?.status === 'failed' ? <>
-      <p>{record.error}</p>
+    {(!deep || !failed) && <h3>{figureName}</h3>}
+    {failed ? <>
+      <p>{deep ? t('componentFailed') : record.error}</p>
       <button disabled={!canRetry} onClick={() => onRetry(name)}><RotateCcw size={15}/>{t('retryComponentNamed', { name: figureName })}</button>
     </> : <p role="status" className="muted">{working(job) ? t('preparingComponent') : t('componentMissing')}</p>}
   </div>;
 }
 
-function AnimatedGraph({ graph, name, repo, onTool, repository = false, evidence }) {
+function AnimatedGraph({ graph, name, repo, onTool, repository = false, evidence, initialStep }) {
   const { t } = useLocale();
   const order = [...graph.nodes].sort((a, b) => a.stage - b.stage);
-  const [index, setIndex] = useState(0);
+  const [index, setIndex] = useState(() => Math.max(0, order.findIndex(node => node.id === initialStep)));
   const [playing, setPlaying] = useState(false);
   const current = order[index];
   const last = index === order.length - 1;
@@ -112,7 +117,8 @@ function AnimatedGraph({ graph, name, repo, onTool, repository = false, evidence
       {!implementation && !current.snippet && !evidence && <p className="muted">{t('noStepEvidence')}</p>}
     </>}
     save={onTool ? <div className="actions"><button type="button" onClick={() => onTool([current.title, current.operation].join('\n'),
-      { repoId: repo?.id, file: current.evidence?.[0]?.file || current.code?.file })}>{t('askStep')}</button></div>
+      { repoId: repo?.id, file: current.evidence?.find(item => item.kind === 'code')?.file || current.code?.file,
+        repositoryStep: current.id })}>{t('askStep')}</button></div>
       : <p className="muted">{t('cannotAskStep')}</p>}/>;
 }
 

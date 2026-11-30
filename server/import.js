@@ -114,19 +114,35 @@ export async function extractPdf(bytes) {
   }
 }
 
-export async function importPaper(library, { bytes, sourceName, arxiv, title }) {
+export async function importPaper(library, input) {
+  return (await importPaperVersion(library, input)).paper;
+}
+
+export async function importPaperVersion(library, { bytes, sourceName, arxiv, title, zoteroSource }) {
   let reference = arxiv ? arxivLink(arxiv) : null;
   const content = bytes ?? await fetchPdf(reference);
   const hash = createHash('sha256').update(content).digest('hex');
   const papers = library.all('papers');
   const duplicate = papers.find(entry => entry.versions.some(version => version.hash === hash));
   if (duplicate) {
-    if (reference && !duplicate.arxivId) {
-      const version = duplicate.versions.find(item => item.hash === hash);
-      return library.put('papers', { ...duplicate, arxivId: reference.baseId,
-        versions: duplicate.versions.map(item => item.id === version.id ? { ...item, url: reference.url, arxivVersion: reference.fullId } : item) });
+    const version = duplicate.versions.find(item => item.hash === hash);
+    const newReference = reference && !duplicate.arxivId;
+    const sources = version.zoteroSources || [];
+    const newSource = zoteroSource && !sources.some(source => source.serverId === zoteroSource.serverId &&
+      source.libraryId === zoteroSource.libraryId && source.itemKey === zoteroSource.itemKey &&
+      source.attachmentKey === zoteroSource.attachmentKey);
+    let paper = duplicate;
+    if (newReference || newSource) {
+      const updated = { ...version,
+        ...(newReference && { url: reference.url, arxivVersion: reference.fullId }),
+        ...(newSource && { zoteroSources: [...sources, zoteroSource] }),
+      };
+      paper = library.put('papers', { ...duplicate,
+        ...(newReference && { arxivId: reference.baseId }),
+        versions: duplicate.versions.map(item => item.id === version.id ? updated : item),
+      });
     }
-    return duplicate;
+    return { paper, versionId: version.id, reused: true };
   }
   const extracted = await extractPdf(content);
   if (extracted.arxivId && (!reference || (reference.baseId === extracted.arxivId.replace(/v\d+$/i, '') &&
@@ -139,16 +155,26 @@ export async function importPaper(library, { bytes, sourceName, arxiv, title }) 
   const version = {
     id: randomUUID(), hash, url: reference?.url, arxivVersion: reference?.fullId, pages: extracted.pages.length,
     name: sourceName || reference?.fullId + '.pdf', date: new Date().toISOString(),
+    ...(zoteroSource && { zoteroSources: [zoteroSource] }),
   };
+  const pdfPath = library.path(id, version.id + '.pdf');
+  const pagesPath = library.path(id, version.id + '.json');
   await mkdir(join(library.files, id), { recursive: true });
-  await writeAtomic(library.path(id, version.id + '.pdf'), content);
-  await writeAtomic(library.path(id, version.id + '.json'), JSON.stringify(extracted.pages));
-  return library.put('papers', {
-    id, arxivId: reference?.baseId, title: title?.trim() || existing?.title || identity.title || extracted.title || sourceName?.replace(/\.pdf$/i, '') || reference?.fullId || '导入论文',
-    authors: identity.authors || extracted.authors || existing?.authors || '',
-    versions: [...(existing?.versions || []), version], versionId: version.id,
-    repos: existing?.repos ?? [],
-  });
+  try {
+    await writeAtomic(pdfPath, content);
+    await writeAtomic(pagesPath, JSON.stringify(extracted.pages));
+    const requestedTitle = (zoteroSource && existing?.title) || title?.trim();
+    const paper = library.put('papers', {
+      id, arxivId: reference?.baseId, title: requestedTitle || existing?.title || identity.title || extracted.title || sourceName?.replace(/\.pdf$/i, '') || reference?.fullId || '导入论文',
+      authors: identity.authors || extracted.authors || existing?.authors || '',
+      versions: [...(existing?.versions || []), version], versionId: version.id,
+      repos: existing?.repos ?? [],
+    });
+    return { paper, versionId: version.id, reused: false };
+  } catch (error) {
+    await Promise.allSettled([rm(pdfPath, { force: true }), rm(pagesPath, { force: true })]);
+    throw error;
+  }
 }
 
 const codeFile = /(?:^|\/)(?:readme[^/]*|[^/]+\.(?:py|ts|tsx|js|rs|go|cpp|c|h|java|ipynb))$/i;

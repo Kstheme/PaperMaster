@@ -7,14 +7,19 @@ import { api } from './api.js';
 import { EffortInfo, EvidenceLinks } from './workbench-fields.jsx';
 import { RepositoryReading } from './interaction-reader.jsx';
 import { readingHighlightColors } from '../server/highlight-anchor.js';
-import { paintReadingHighlights, selectionAnchor, selectionBox } from './reading-highlights.js';
+import { paintReadingHighlights, scrollToReadingOffset, selectionAnchor, selectionBox } from './reading-highlights.js';
 import { HighlightAnnotation } from './highlight-annotation.jsx';
 import { readingFigureParts, splitReadingMarkdown } from '../server/reading-markdown.js';
 import { useLocale } from './locale.jsx';
 
 const Softmax = lazy(() => import('./softmax.jsx'));
 
-export function Reader({ id, sections, onAppend, busy, figures, renderFigure, onTool, repo, onNote, canAppendNote = false }) {
+export function sectionsWithDraft(sections, draft, generating) {
+  if (!draft || sections.some(section => section.key === draft.key)) return sections;
+  return [...sections, { ...draft, draftStatus: generating ? 'generating' : 'incomplete' }];
+}
+
+export function Reader({ id, sections, onAppend, busy, figures, renderFigure, onTool, onChapter, repo, onNote, canAppendNote = false }) {
   const storageKey = 'papermaster.chapter.' + id;
   const [selected, setSelected] = useState(() => localStorage.getItem(storageKey));
   const activeIndex = Math.max(0, sections.findIndex(item => item.key === selected));
@@ -29,9 +34,12 @@ export function Reader({ id, sections, onAppend, busy, figures, renderFigure, on
   const [annotationId, setAnnotationId] = useState(null);
   const linkedHighlight = useRef(new URLSearchParams(window.location.search));
   const appliedLink = useRef(false);
+  const scrolledFollowup = useRef(false);
   const scrolledAnnotation = useRef('');
   const incoming = linkedHighlight.current;
-  const initialStep = incoming.get('job') === id && incoming.get('chapter') === active.key ? incoming.get('step') : null;
+  const linkedChapter = incoming.get('job') === id && incoming.get('chapter') === active.key;
+  const initialStep = linkedChapter ? incoming.get('step') : null;
+  const linkedComponent = linkedChapter ? incoming.get('component') : null;
   const { t } = useLocale();
   const openHighlightLabel = t('openHighlight');
   const highlightColorLabel = {
@@ -40,6 +48,20 @@ export function Reader({ id, sections, onAppend, busy, figures, renderFigure, on
     blue: t('highlightBlue'),
     rose: t('highlightRose'),
   };
+
+  useEffect(() => { onChapter?.(active.key); }, [active.key, onChapter]);
+
+  useEffect(() => {
+    if (!linkedChapter || !incoming.has('thread') || scrolledFollowup.current) return;
+    const frame = requestAnimationFrame(() => {
+      scrolledFollowup.current = true;
+      if (incoming.has('at') && scrollToReadingOffset(bodyRef.current, Number(incoming.get('at')))) return;
+      const figure = linkedComponent && article.current?.querySelector(`[data-reading-figure="${CSS.escape(linkedComponent)}"]`);
+      const repository = initialStep && article.current?.querySelector('.repository-workbench');
+      (figure || repository || heading.current)?.scrollIntoView({ block: 'start' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [incoming, initialStep, linkedChapter, linkedComponent]);
 
   useEffect(() => {
     let ignore = false;
@@ -77,7 +99,7 @@ export function Reader({ id, sections, onAppend, busy, figures, renderFigure, on
       }
     }
     return () => paintReadingHighlights(root, []);
-  }, [highlights, active.key, active.markdown, annotationId, openHighlightLabel]);
+  }, [highlights, active.key, active.markdown, active.draftStatus, annotationId, openHighlightLabel]);
 
   useEffect(() => {
     const show = () => {
@@ -133,7 +155,8 @@ export function Reader({ id, sections, onAppend, busy, figures, renderFigure, on
     const selection = window.getSelection();
     const selected = selection && article.current?.contains(selection.anchorNode) && article.current.contains(selection.focusNode)
       ? selection.toString().trim() : '';
-    onTool({ section: active.key, title: active.title, text: (text || selected || '').slice(0, 3500), ...context });
+    const anchor = context || text ? null : selectionAnchor(bodyRef.current);
+    onTool({ section: active.key, title: active.title, text: (text || selected || '').slice(0, 3500), at: anchor?.start, ...context });
   }
 
   function select(key) {
@@ -231,19 +254,23 @@ export function Reader({ id, sections, onAppend, busy, figures, renderFigure, on
           <div><h2 ref={heading} tabIndex={-1}>{active.title}</h2><EffortInfo entry={active} localize/>
             {active.model && <p className="muted">模型 · {active.model}</p>}</div>
           <div className="actions">
-            {onTool && <button onMouseDown={event => event.preventDefault()} onClick={() => openTool()}>{t('askHere')}</button>}
+            {onTool && !active.draftStatus && <button onMouseDown={event => event.preventDefault()} onClick={() => openTool()}>{t('askHere')}</button>}
             {onAppend && <button disabled={busy} onClick={() => onAppend(active.key)}><BookmarkPlus size={15}/>{t('addToNote')}</button>}
           </div>
         </div>
         {highlightError && <p className="error" role="alert">{highlightError}</p>}
-        <Chapter item={active} figures={figures?.[active.key]} repo={repo} initialStep={initialStep} bodyRef={bodyRef} onTool={onTool ? openTool : undefined}
-          renderFigure={name => renderFigure(name, onTool ? openTool : undefined)}/>
-        {toolbar && <div className="reading-highlight-toolbar" role="toolbar" aria-label={t('readingHighlight')} style={{ top: toolbar.top, left: toolbar.left }}
+        {active.draftStatus && <p className="muted" role="status">{t('draft.' + active.draftStatus)}</p>}
+        <Chapter item={active} figures={figures?.[active.key]} repo={repo} initialStep={initialStep}
+          bodyRef={active.draftStatus ? undefined : bodyRef} onTool={onTool && !active.draftStatus ? openTool : undefined}
+          renderFigure={name => renderFigure(name, onTool && !active.draftStatus ? openTool : undefined)}/>
+        {toolbar && !active.draftStatus && <div className="reading-highlight-toolbar" role="toolbar" aria-label={t('readingHighlight')} style={{ top: toolbar.top, left: toolbar.left }}
           onPointerDown={event => event.preventDefault()}>
           <span className="reading-highlight-label">{t('readingHighlight')}</span>
           {readingHighlightColors.map(color => <button key={color.id} type="button" data-color={color.id} aria-label={highlightColorLabel[color.id]} title={highlightColorLabel[color.id]}
             onClick={() => chooseColor(color.id)}/>)}
           <button type="button" className="reading-highlight-write" onClick={startAnnotation}>{t('writeAnnotation')}</button>
+          {onTool && <button type="button" className="reading-highlight-write"
+            onClick={() => openTool(toolbar.anchor.quote, { at: toolbar.anchor.start })}>{t('askSelection')}</button>}
           {toolbarHighlight && <button type="button" className="reading-highlight-write" onClick={() => deleteHighlight(toolbarHighlight)}>{t('deleteHighlight')}</button>}
         </div>}
         {active.searched && <aside className="repo-reading-evidence">
@@ -279,7 +306,7 @@ function Chapter({ item, figures, renderFigure, repo, onTool, initialStep, bodyR
       <ul>{item.takeaways.map((point, index) => <li key={index}><Markdown>{point}</Markdown></li>)}</ul>
     </aside>}
     <div className="chapter-body" ref={bodyRef}>
-      {readingFigureParts(before, keys).map((part, index) => part.key
+      {readingFigureParts(before, keys, !item.draftStatus || !figures).map((part, index) => part.key
         ? <React.Fragment key={part.key}>{part.key === item.repository?.key
           ? <RepositoryReading block={item.repository} repo={repo} onTool={onTool} initialStep={initialStep}/> : renderFigure(part.key)}</React.Fragment>
         : <ChapterMarkdown key={index}>{part.markdown}</ChapterMarkdown>)}

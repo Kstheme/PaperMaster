@@ -10,6 +10,11 @@ import { generateRepositoryChapters, repositoryChapters, repositoryContext, repo
 import { readingRepositoryBlock } from './draw2think-reading.js';
 import { readLanguage } from './language.js';
 import { choosePrompt } from './prompt-language.js';
+import { readingProse } from './stream-markdown.js';
+import { readingCompletionTime } from './reading-history.js';
+import { guidedMaterial, guidedOverview, guidedPrompt, guidedStages, parseGuidedPlan } from './guided-reading.js';
+import { createGuidedExercise } from './guided-exercise.js';
+import { createGuidedReport, guidedProgress, guidedReportDifference, guidedTurn } from './guided-progress.js';
 
 const legacyDeep = [
   ['overview', '问题和方法全貌', '说明研究问题、约束和核心贡献，给出完整方法的输入、步骤和输出。'],
@@ -55,7 +60,8 @@ export const modes = {
 const date = () => new Date().toISOString();
 
 export function connectionInUse(jobs, connectionId) {
-  return jobs.some(job => job.connectionId === connectionId && (job.status === 'queued' || job.status === 'running'));
+  return jobs.some(job => (job.connectionId === connectionId && (job.status === 'queued' || job.status === 'running')) ||
+    job.guidedExercise?.attempts.some(attempt => attempt.connectionId === connectionId && attempt.status === 'running'));
 }
 const lessonModes = new Set(['deep', 'guided']);
 const illustratedModes = new Set(['skim', ...lessonModes]);
@@ -68,18 +74,28 @@ const stepsFor = job => {
   return job.mode === 'guided' ? [...legacyDeep, modes.guided.steps.at(-1)] : legacyDeep;
 };
 function readingPlan(job) {
+  if (job.guidedVersion === 1) return guidedStages(job.generationLanguage);
   const keys = figureKeys(job);
   const chapters = stepsFor(job).map(([key, title, goal]) => ({ key, title, goal }));
   const figures = keys.map(key => ({ key, title: components[key], figure: true }));
   if (job.formatVersion < 4) return [...figures, ...chapters];
-  return chapters.flatMap(chapter => [...figures.filter(figure => figureChapter(job.mode, figure.key) === chapter.key), chapter]);
+  return chapters.flatMap(chapter => {
+    const cards = figures.filter(figure => figureChapter(job.mode, figure.key) === chapter.key);
+    return job.mode === 'deep' ? [chapter, ...cards] : [...cards, chapter];
+  });
 }
 
-export function createReadingService(library, models) {
+export function createReadingService(library, models, onDeepReadCompleted) {
   const active = new Map();
   const pending = new Set();
   for (const job of library.all('jobs')) {
     if (job.status === 'running' || job.status === 'queued') library.put('jobs', { ...job, status: 'interrupted', updated: date() });
+  }
+  const guidedExercise = createGuidedExercise({ library, models, get, update });
+  for (const job of library.all('jobs')) {
+    if (!job.guidedPlan || !job.guidedExercise || job.guidedReport) continue;
+    const progress = guidedProgress(job.guidedPlan, job.guidedExercise);
+    if (progress.masteredAll) update(job, { guidedReport: createGuidedReport(job, progress) });
   }
 
   function get(id) {
@@ -89,7 +105,15 @@ export function createReadingService(library, models) {
   }
 
   function update(job, fields) {
-    return library.put('jobs', { ...job, ...fields, updated: date() });
+    const updated = date();
+    const completedAt = readingCompletionTime(job) ?? (fields.status === 'completed' ? updated : undefined);
+    const next = { ...job, ...fields, completedAt, updated };
+    if (next.guidedPlan && (fields.guidedPlan || fields.guidedExercise?.attempts.at(-1)?.status === 'completed')) {
+      const progress = guidedProgress(next.guidedPlan, next.guidedExercise);
+      if (next.guidedExercise) next.guidedExercise = { ...next.guidedExercise, questions: progress.questions };
+      if (progress.masteredAll && !next.guidedReport) next.guidedReport = createGuidedReport(next, progress);
+    }
+    return library.put('jobs', next);
   }
 
   function present(job) {
@@ -99,12 +123,25 @@ export function createReadingService(library, models) {
     const paper = job.integratedRepo && library.get('papers', job.references[0].id);
     const version = paper?.versions.find(item => item.id === job.references[0].versionId);
     const repo = paper?.repos.find(item => item.id === job.repoId);
-    return { ...visible, sections: job.sections.filter(item => item.key !== 'questions').map(section => {
-      if (!section.repository) return section;
-      return { ...section, repository: readingRepositoryBlock(section, paper, version, repo) };
-    }),
-      completedSteps: attempted + job.sections.length,
-      planned: plan.map(({ key, title }) => ({ key, title })) };
+    let guided;
+    if (job.guidedPlan) {
+      const progress = guidedProgress(job.guidedPlan, job.guidedExercise);
+      const { questions, ...summary } = progress;
+      const turn = guidedTurn(job);
+      guided = { guidedProgress: summary, guidedTurn: turn, guidedPosition: turn.position,
+        guidedReportDifference: guidedReportDifference(job.guidedReport, progress),
+        ...(job.guidedExercise && { guidedExercise: { ...job.guidedExercise, questions } }) };
+    }
+    return {
+      ...visible,
+      ...guided,
+      sections: job.sections.filter(item => item.key !== 'questions').map(section => {
+        if (!section.repository) return section;
+        return { ...section, repository: readingRepositoryBlock(section, paper, version, repo) };
+      }),
+      completedSteps: attempted + job.sections.length + Number(Boolean(job.guidedPlan)),
+      planned: plan.map(({ key, title }) => ({ key, title })),
+    };
   }
 
   async function start(input) {
@@ -121,6 +158,14 @@ export function createReadingService(library, models) {
       throw new AppError(mode === 'compare' ? '比较需要至少两篇不同论文。' : '当前方式只接受一篇论文。');
     }
     const focus = mode === 'question' || input.focus ? requiredText(input.focus, '阅读问题', 4000) : '';
+    if (input.guidedVersion !== undefined) {
+      if (mode !== 'guided' || input.guidedVersion !== 1) throw new AppError('请选择有效的引导精读版本。');
+      const job = await createJob(input.connectionId, {
+        mode, references, focus, guidedVersion: 1, generationLanguage: readLanguage(library).effective,
+      }, input.effort);
+      schedule(job.id);
+      return present(job);
+    }
     const repos = library.get('papers', references[0].id).repos;
     const acceptsRepo = mode === 'repo' || illustratedModes.has(mode);
     const requestedRepo = mode === 'repo' ? input.repoId || repos.at(-1)?.id : input.repoId ?? repos.at(-1)?.id;
@@ -146,7 +191,7 @@ export function createReadingService(library, models) {
 
   function upgrade(id, input) {
     const original = get(id);
-    if (!(illustratedModes.has(original.mode) || original.mode === 'repo') ||
+    if (original.guidedVersion === 1 || !(illustratedModes.has(original.mode) || original.mode === 'repo') ||
         (original.mode === 'repo' ? original.repoWalkthroughVersion && original.interaction : original.formatVersion >= 4)) {
       throw new AppError('请选择可升级的阅读记录。');
     }
@@ -161,7 +206,8 @@ export function createReadingService(library, models) {
     const effort = await models.resolveEffort(connection, selectedEffort);
     return library.put('jobs', {
       id: randomUUID(), status: 'queued', created: date(), updated: date(), connectionId,
-      sections: [], formatVersion: 2, ...(connection.provider === 'codex' && { codexModel: connection.model, effort }), ...values,
+      sections: [], formatVersion: 2, ...(connection.provider === 'codex' && { codexModel: connection.model, effort }),
+      ...(connection.provider === 'opencode' && { openCodeModel: connection.model, effort }), ...values,
     });
   }
 
@@ -182,6 +228,7 @@ export function createReadingService(library, models) {
   function lesson(id) {
     const job = get(id);
     if (job.mode !== 'guided' || job.status !== 'completed') throw new AppError('请先完成引导精读准备。');
+    if (job.guidedVersion === 1) throw new AppError('请从学习路线打开当前核心题。', 409, 'guided_version');
     return job;
   }
 
@@ -225,7 +272,10 @@ export function createReadingService(library, models) {
     const connection = connectionId ?? job.connectionId;
     const target = library.get('connections', connection);
     if (!target) throw new AppError('请选择模型连接。');
-    if (active.has(id) || !['cancelled', 'failed', 'interrupted'].includes(job.status)) throw new AppError('任务当前不能续跑。', 409);
+    const run = active.get(id);
+    if ((run && !run.controller.signal.aborted) || !['cancelled', 'failed', 'interrupted'].includes(job.status)) {
+      throw new AppError('任务当前不能续跑。', 409);
+    }
     if (job.mode === 'feedback') {
       const state = nextExercise(lesson(job.parentId));
       if (state.question?.id !== job.question.id || state.attempts.some(x => x.id !== id && ['queued', 'running'].includes(x.status))) {
@@ -234,6 +284,7 @@ export function createReadingService(library, models) {
     }
     const effort = await models.resolveEffort(target, selectedEffort ?? job.effort);
     const updated = update(job, { connectionId: connection, codexModel: target.provider === 'codex' ? target.model : undefined, effort,
+      openCodeModel: target.provider === 'opencode' ? target.model : undefined,
       status: 'queued', error: undefined, errorCode: undefined, onlyComponent: undefined });
     schedule(id);
     return present(updated);
@@ -273,9 +324,14 @@ export function createReadingService(library, models) {
       job = update(job, { status: 'running' });
       const saved = library.get('connections', job.connectionId);
       if (!saved) throw new AppError('原来的模型连接已删除。请改用现存连接续跑。', 409, 'connection_missing');
-      const connection = { ...saved, ...(saved.provider === 'codex' && job.codexModel !== undefined && { model: job.codexModel }), effort: job.effort };
+      const pinnedModel = saved.provider === 'codex' ? job.codexModel : saved.provider === 'opencode' ? job.openCodeModel : undefined;
+      const connection = { ...saved, model: pinnedModel ?? saved.model, effort: job.effort };
       const texts = await Promise.all(job.references.map(ref => loadPaper(library, ref.id, ref.versionId)));
       const signal = run.controller.signal;
+      if (job.guidedVersion === 1) {
+        await runGuided(job, connection, texts[0], signal);
+        return;
+      }
       const repo = !job.repoGuide && job.repoId && JSON.parse(await readFile(library.path(texts[0].paper.id, job.repoId + '.repo.json'), 'utf8'));
       if (job.integratedRepo && !job.repositoryStudy) {
         const repositoryStudy = await generateRepositoryChapters({ library, models, connection, job, material: texts[0], signal });
@@ -302,12 +358,28 @@ export function createReadingService(library, models) {
           job = update(job, { sections: [...job.sections, ...chapters] });
           continue;
         }
+        const prose = (job.mode === 'deep' || job.mode === 'skim')
+          ? readingProse({ language: job.generationLanguage, earlyProse: job.mode === 'skim' }) : null;
+        const saveDraft = markdown => {
+          signal.throwIfAborted();
+          if (!markdown || (job.draft?.key === key && job.draft.markdown === markdown)) return;
+          job = update(job, { draft: { key, title, markdown } });
+        };
         const result = await models.generate(connection, buildPrompt(job, texts, job.integratedRepo ? null : repo, key, title, goal), {
-          signal: run.controller.signal,
+          signal, onDelta: prose?.observe(saveDraft),
           maxTokens: key === 'evidence' ? 4200 : 3400,
         });
         run.controller.signal.throwIfAborted();
         const section = parseSection(result.text, key, title);
+        if (prose) {
+          section.markdown = prose.finish(section.markdown);
+          if (section.summary) section.summary = prose.finish(section.summary) || undefined;
+          if (section.takeaways) section.takeaways = section.takeaways.map(prose.finish).filter(Boolean);
+          const cards = figureKeys(job).filter(name => figureChapter(job.mode, name) === key);
+          if (!readingFigureParts(section.markdown, cards, false).some(part => part.markdown)) {
+            throw new AppError('模型未返回可用内容。可重试当前小节。', 502, 'invalid_model_output');
+          }
+        }
         const block = job.repositoryStudy?.find(item => item.key === repositoryFigure[key]);
         if (block) {
           if (!readingFigureParts(section.markdown, [block.key], false).some(part => part.key)) {
@@ -316,17 +388,48 @@ export function createReadingService(library, models) {
           section.repository = block;
           section.evidence = block.evidence;
         }
-        job = update(job, { sections: [...job.sections, { ...section, model: result.model, connectionId: job.connectionId,
+        job = update(job, { draft: undefined, sections: [...job.sections, { ...section, model: result.model, connectionId: job.connectionId,
           effort: result.effort, effectiveEffort: result.effectiveEffort } ] });
       }
       const hasSections = stepsFor(job).every(([key]) => job.sections.some(item => item.key === key));
-      update(job, { status: hasSections ? 'completed' : 'interrupted', onlyComponent: undefined });
+      const completed = update(job, { status: hasSections ? 'completed' : 'interrupted', onlyComponent: undefined });
+      if (completed.mode === 'deep' && completed.status === 'completed' && !job.completedAt) {
+        onDeepReadCompleted?.(completed);
+      }
     } catch (error) {
       const current = get(job.id);
-      if (current.status !== 'running') return;
+      if (run.controller.signal.aborted || current.status !== 'running') return;
       update(current, { status: 'failed', error: error instanceof AppError ? error.message : '任务未能完成，请重试。',
         errorCode: error.code ?? (error.name === 'TimeoutError' ? 'model_timeout' : 'failed') });
     }
+  }
+
+  async function runGuided(job, connection, material, signal) {
+    const language = job.generationLanguage;
+    const source = guidedMaterial(material);
+    const [overview, plan] = readingPlan(job);
+    const prompt = stage => guidedPrompt(stage.key, { source, language, focus: job.focus });
+    signal.throwIfAborted();
+    if (!job.sections.some(section => section.key === overview.key)) {
+      const overviewText = guidedOverview(language);
+      const result = await models.generate(connection, prompt(overview), {
+        signal, maxTokens: 3400,
+        onDelta: overviewText.observe(markdown => {
+          signal.throwIfAborted();
+          job = update(job, { draft: { ...overview, markdown } });
+        }),
+      });
+      signal.throwIfAborted();
+      const section = overviewText.parse(result.text, material, source, overview);
+      job = update(job, { draft: undefined, sections: [{ ...section, model: result.model, connectionId: job.connectionId,
+        effort: result.effort, effectiveEffort: result.effectiveEffort }] });
+    }
+    const result = await models.generate(connection, prompt(plan), { signal, maxTokens: 6500 });
+    signal.throwIfAborted();
+    const guidedPlan = { ...parseGuidedPlan(result.text, material, source), model: result.model,
+      connectionId: job.connectionId, effort: result.effort, effectiveEffort: result.effectiveEffort };
+    const guidedPosition = guidedProgress(guidedPlan).nextPosition;
+    update(job, { status: 'completed', guidedPlan, guidedPosition });
   }
 
   async function runInteraction(initial, connection, material, repo, key, signal) {
@@ -360,10 +463,12 @@ export function createReadingService(library, models) {
       if (['running', 'queued'].includes(job.status)) update(job, { status: 'interrupted' });
     }
     for (const run of active.values()) run.controller.abort();
-    await Promise.allSettled([...active.values()].map(run => run.promise));
+    await Promise.allSettled([guidedExercise.close(), ...[...active.values()].map(run => run.promise)]);
   }
 
-  return { start, upgrade, get, present, stop, retry, retryComponent, nextExercise: id => nextExercise(lesson(id)), answer, skip, close };
+  return { start, upgrade, get, present, stop, retry, retryComponent, nextExercise: id => nextExercise(lesson(id)), answer, skip,
+    guidedExercise: async (id, input) => present(await guidedExercise.action(id, input)),
+    reviseGuidedRoute: async (...args) => present(await guidedExercise.reviseRoute(...args)), close };
 }
 
 function selectText(pages, focus, key, budget) {
@@ -429,6 +534,10 @@ function buildPrompt(job, texts, repo, key, title, goal) {
     choosePrompt(language,
       'Write in English. Keep a technical term in its usual form when translating it would be less precise. When you include formulas, use Markdown $ or $$. Do not invent evidence, page numbers, or citations. Separate claims in the paper, experimental results, and teaching inferences. Mark anything the materials do not provide. Label teaching samples as demonstrations. Return one JSON object only, without a code fence.',
       '使用中文，保留关键英文术语。给出公式时使用 Markdown 的 $ 或 $$。不虚构证据，不造页码或引文。区分论文陈述、实验结果与教学推断。未提供的内容标明缺失。教学样本注明为演示。只输出一个 JSON 对象，不要用代码围栏。'),
+    job.mode === 'skim' ? '先输出 markdown 字段，让读者尽快开始阅读。然后输出 summary 和 takeaways。'
+      : job.mode === 'deep' ? choosePrompt(language,
+        'Output markdown first, then summary and takeaways. Separate paragraphs and tables with blank lines. Put display math on its own lines between matching $$ delimiters. Give each table a header, alignment separator, and complete rows with matching column counts. Escape literal dollar signs.',
+        '先输出 markdown 字段，再输出 summary 和 takeaways。段落和表格的前后留空行。独立公式用各占一行的成对 $$ 包围。表格包含表头、分隔线和列数一致的完整数据行。对字面美元符号使用转义。') : '',
     key === 'questions' || key === 'feedback' ? '一次处理一个学习目标，反馈点到必要的推理步骤。'
       : choosePrompt(language,
         'Write this as a web chapter. Do not repeat the chapter title or the summary in the body. First state the specific question this chapter should make clear, then group the body under 2–4 third-level headings. Keep each paragraph to 1–3 sentences and leave a blank line between paragraphs. A short list or compact table is fine for comparisons in the same group. About 200–450 words is enough. When a formula, experimental number, or comparison needs more room, open another group and keep the details the materials support. Prefer a shorter chapter when the materials do not support more. Do not add an opening pleasantry or repeat other chapters.',

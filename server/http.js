@@ -10,7 +10,7 @@ import { create } from 'tar';
 import { openLibrary, writeAtomic } from './library.js';
 import { credentialVault } from './credentials.js';
 import { AppError, requiredText } from './errors.js';
-import { attachRepository, importPaper, loadPaper, PDF_LIMIT } from './import.js';
+import { attachRepository, importPaper, importPaperVersion, loadPaper, PDF_LIMIT } from './import.js';
 import { connectionInUse, createReadingService, modes } from './reading.js';
 import { readingFigureParts, splitReadingMarkdown } from './reading-markdown.js';
 import { components, figureChapter, figureKeys } from './reading-figures.js';
@@ -25,6 +25,10 @@ import { traceRepository } from './repository-reading.js';
 import { readingRepositoryBlock } from './draw2think-reading.js';
 import { readLanguage, saveLanguage } from './language.js';
 import { readFirstReading, saveFirstReading } from './first-reading.js';
+import { paperRelationships } from './paper-relationships.js';
+import { zoteroLibrary, zoteroSelection } from './zotero.js';
+import { zoteroNotes } from './zotero-note.js';
+import { guidedReportSelection } from './guided-progress.js';
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 const contentTypes = {
@@ -32,14 +36,16 @@ const contentTypes = {
   '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml',
   '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf',
 };
-export async function createApp({ directory, port = 0, remoteFetch, vault = credentialVault(), codex }) {
+export async function createApp({ directory, port = 0, remoteFetch, vault = credentialVault(), codex, openCodeConnect, zoteroFetch }) {
   const library = await openLibrary(directory);
-  const models = modelServices(library, vault, remoteFetch, codex);
-  const reader = createReadingService(library, models);
+  const models = modelServices(library, vault, remoteFetch, codex, openCodeConnect);
+  const shutdown = new AbortController();
+  const relationships = paperRelationships(library, models, shutdown.signal);
+  const reader = createReadingService(library, models, relationships.readingCompleted);
   const followups = followupService(library, models);
   const highlights = highlightService(library);
   const tables = methodTables(library, models, readNote);
-  const shutdown = new AbortController();
+  const zotero = zoteroLibrary(zoteroFetch);
   const session = randomBytes(32).toString('hex');
   let mutation = Promise.resolve();
   function serialized(action) {
@@ -47,6 +53,7 @@ export async function createApp({ directory, port = 0, remoteFetch, vault = cred
     mutation = work.catch(() => {});
     return work;
   }
+  const noteReturn = zoteroNotes(library, zotero, readNote, serialized);
   const server = createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
@@ -63,7 +70,7 @@ export async function createApp({ directory, port = 0, remoteFetch, vault = cred
         return json(res, { token: session });
       }
       if (req.headers['x-papermaster-session'] !== session) throw new AppError('请刷新页面以恢复本地会话。', 403);
-      await route(req, res, url, { library, reader, models, tables, followups, highlights, serialized, signal: shutdown.signal });
+      await route(req, res, url, { library, reader, models, tables, followups, highlights, relationships, zotero, noteReturn, serialized, signal: shutdown.signal });
     } catch (error) {
       if (res.headersSent || res.destroyed) { if (!res.writableEnded) res.destroy(); return; }
       if (error instanceof AppError) json(res, { error: error.message, code: error.code }, error.status);
@@ -78,21 +85,28 @@ export async function createApp({ directory, port = 0, remoteFetch, vault = cred
       server.once('error', reject);
       server.listen(port, '127.0.0.1', () => { server.removeListener('error', reject); resolve(); });
     });
-  } catch (error) { await reader.close(); library.close(); throw error; }
+  } catch (error) {
+    shutdown.abort();
+    await reader.close();
+    await relationships.close();
+    library.close();
+    throw error;
+  }
   return {
     url: `http://127.0.0.1:${server.address().port}`,
     async close() {
       const closed = new Promise(resolve => server.close(resolve));
       shutdown.abort();
-      await reader.close();
+      await Promise.all([reader.close(), followups.close()]);
       await closed;
+      await relationships.close();
       await mutation;
       library.close();
     },
   };
 }
 
-async function route(req, res, url, { library, reader, models, followups, highlights, tables, serialized, signal }) {
+async function route(req, res, url, { library, reader, models, followups, highlights, tables, relationships, zotero, noteReturn, serialized, signal }) {
   const parts = url.pathname.slice('/api/'.length).split('/');
   const [resource, id, action, member] = parts;
   const method = req.method;
@@ -116,15 +130,18 @@ async function route(req, res, url, { library, reader, models, followups, highli
     if (!id && method === 'POST') return json(res, tables.create(await body(req)), 201);
     if (id && !action && method === 'GET') return json(res, tables.get(id));
     if (id && action === 'candidates' && method === 'POST') return json(res, await tables.preview(id, await body(req), signal));
+    if (id && action === 'all-read' && method === 'GET') {
+      tables.get(id);
+      return json(res, tables.allReadSelection());
+    }
+    if (id && action === 'all-read' && method === 'POST') {
+      return streamMethodDraft(res, tables, id, await body(req), signal);
+    }
     if (id && action === 'apply' && method === 'POST') return json(res, tables.apply(id, await body(req)));
     if (id && action === 'rows' && member && method === 'PATCH') return json(res, tables.edit(id, member, await body(req)));
     if (id && action === 'rows' && member && method === 'DELETE') return json(res, tables.remove(id, member, await body(req)));
     if (id && action === 'deliveries' && method === 'GET') return json(res, tables.deliveries(tables.get(id).id));
-    if (id && action === 'delivery-preview' && method === 'POST') {
-      const input = await body(req);
-      const table = tables.get(id);
-      return json(res, { topic: table.title, rows: tables.selectedDelivery(table, input) });
-    }
+    if (id && action === 'delivery-preview' && method === 'POST') return json(res, tables.previewDelivery(id, await body(req)));
     if (id && action === 'deliveries' && method === 'POST') return json(res, tables.deliver(id, await body(req)), 201);
     if (id && member && action === 'download' && method === 'GET') {
       const snapshot = get('deliveries', member);
@@ -134,6 +151,26 @@ async function route(req, res, url, { library, reader, models, followups, highli
         return res.end(deliveryMarkdown(snapshot));
       }
       return json(res, snapshot);
+    }
+  }
+  if (resource === 'zotero') {
+    if (id === 'items' && !action && method === 'GET') {
+      const start = Number(url.searchParams.get('start') ?? 0);
+      if (!Number.isSafeInteger(start) || start < 0) throw new AppError('无效的 Zotero 分页位置。');
+      return json(res, await zotero.list({ start, query: url.searchParams.get('q')?.trim().slice(0, 255) }));
+    }
+    if (id === 'items' && action && member === 'attachments' && method === 'GET') {
+      const selection = zoteroSelection({
+        itemKey: action, serverId: url.searchParams.get('serverId') || null,
+        libraryId: Number(url.searchParams.get('libraryId') ?? 0),
+      });
+      return json(res, await zotero.attachments(selection));
+    }
+    if (id === 'import' && !action && method === 'POST') {
+      const selection = zoteroSelection(await body(req));
+      const pdf = await zotero.readPdf(selection);
+      const result = await serialized(() => importPaperVersion(library, pdf));
+      return json(res, result, result.reused ? 200 : 201);
     }
   }
   if (resource === 'papers' && method === 'POST' && !id) {
@@ -149,6 +186,14 @@ async function route(req, res, url, { library, reader, models, followups, highli
   }
   if (resource === 'papers' && id) {
     const paper = get('papers', id);
+    if (action === 'relationships' && !member && !parts[4]) {
+      if (method === 'GET') return json(res, await relationships.get(id, url.searchParams));
+      if (method === 'POST') return json(res, await relationships.generate(id, await body(req)));
+      if (method === 'PATCH') return json(res, relationships.configure(id, await body(req)));
+    }
+    if (action === 'relationships' && member === 'update' && !parts[4] && method === 'POST') {
+      return json(res, relationships.retry(id, await body(req)), 202);
+    }
     if (action === 'repo' && method === 'POST') {
       const input = await body(req);
       return json(res, await attachRepository(library, paper, input), 201);
@@ -183,6 +228,10 @@ async function route(req, res, url, { library, reader, models, followups, highli
         return readNote(library, id);
       }));
     }
+    if (action === 'zotero-note' && method === 'POST' && !parts[4]) {
+      if (member === 'preview') return json(res, await noteReturn.preview(id, await body(req)));
+      if (member === 'confirm') return json(res, await noteReturn.confirm(id, await body(req)));
+    }
     if (action === 'append' && method === 'POST') {
       const input = await body(req);
       const job = get('jobs', input.jobId);
@@ -205,6 +254,9 @@ async function route(req, res, url, { library, reader, models, followups, highli
     if (id === 'codex' && action === 'models' && !member && method === 'GET') {
       return json(res, { models: await models.listCodexModels(url.searchParams.has('refresh')) });
     }
+    if (id === 'opencode' && action === 'models' && !member && method === 'GET') {
+      return json(res, await models.listOpenCodeModels());
+    }
     if (id === 'default' && method === 'PUT') {
       const connection = get('connections', (await body(req)).connectionId);
       return json(res, library.put('settings', { id: 'default', connectionId: connection.id }));
@@ -223,13 +275,7 @@ async function route(req, res, url, { library, reader, models, followups, highli
     }
     if (id && !action && method === 'PATCH') {
       const { model, effort } = await body(req);
-      return json(res, await serialized(async () => {
-        const connection = get('connections', id);
-        if (connection.provider !== 'codex') throw new AppError('此入口仅用于切换 Codex 模型。');
-        const nextModel = model === '' ? '' : requiredText(model, '模型名', 180);
-        const next = { ...connection, model: nextModel };
-        return library.put('connections', { ...next, effort: await models.resolveEffort(next, effort) });
-      }));
+      return json(res, await serialized(() => models.changeModel(get('connections', id), { model, effort })));
     }
   }
   if (resource === 'jobs') {
@@ -241,9 +287,15 @@ async function route(req, res, url, { library, reader, models, followups, highli
       const job = get('jobs', id);
       if (!action && method === 'GET') return json(res, reader.present(job));
       if (action === 'followups' && !member && method === 'GET') return json(res, followups.list(id));
-      if (action === 'followups' && member && method === 'DELETE') return json(res, followups.remove(id, member));
+      if (action === 'followups' && member && !parts[4] && method === 'DELETE') return json(res, followups.remove(id, member));
+      if (action === 'followups' && member && parts[4] === 'stop' && !parts[5] && method === 'POST') {
+        return json(res, await followups.stop(id, member, await body(req)));
+      }
       if (action === 'followups' && !member && method === 'POST') {
-        return json(res, await followups.ask(job, await body(req), signal));
+        const input = await body(req);
+        signal.throwIfAborted();
+        if (url.searchParams.get('background') === '1') return json(res, followups.start(job, input).thread, 202);
+        return json(res, await followups.ask(job, input));
       }
       if (action === 'highlights' && !member && method === 'GET') return json(res, highlights.list(id));
       if (action === 'highlights' && !member && method === 'POST') {
@@ -338,6 +390,36 @@ async function route(req, res, url, { library, reader, models, followups, highli
           return readNote(library, paperId);
         }));
       }
+      if (action === 'guided-exercise' && !member && method === 'POST') {
+        const input = await body(req);
+        const result = await serialized(() => reader.guidedExercise(id, input));
+        return json(res, result, ['submit', 'retry'].includes(input.action) ? 202 : 200);
+      }
+      if (action === 'guided-route' && !member && method === 'POST') {
+        return json(res, await reader.reviseGuidedRoute(id, await body(req), serialized, signal));
+      }
+      if (action === 'guided-report' && !member && method === 'GET') {
+        const report = job.guidedReport;
+        if (!report) throw new AppError('学习报告尚未生成。', 404, 'guided_report_missing');
+        if (url.searchParams.get('format') !== 'markdown') return json(res, report);
+        res.writeHead(200, { 'Content-Type': 'text/markdown; charset=utf-8',
+          'Content-Disposition': 'attachment; filename="guided-reading-report.md"' });
+        return res.end(report.markdown);
+      }
+      if (action === 'guided-report' && member === 'note' && !parts[4] && method === 'POST') {
+        const { reportId, passageIds } = await body(req);
+        return json(res, await serialized(() => {
+          const current = get('jobs', id);
+          const selected = guidedReportSelection(current, reportId, passageIds);
+          return updateNote(library, current.references[0].id, markdown => {
+            const passages = selected.flatMap(item => {
+              const marker = '<!-- papermaster:guided:' + reportId + ':' + item.id + ' -->';
+              return markdown.includes(marker) ? [] : [marker + '\n\n' + item.markdown];
+            });
+            return passages.length ? markdown.trimEnd() + '\n\n' + passages.join('\n\n') + '\n' : null;
+          });
+        }));
+      }
       if (action === 'exercise' && method === 'GET') return json(res, reader.nextExercise(id));
       if (action === 'answer' && method === 'POST') {
         const input = await body(req);
@@ -358,6 +440,29 @@ async function route(req, res, url, { library, reader, models, followups, highli
 function json(res, value, status = 200) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify(value));
+}
+
+async function streamMethodDraft(res, tables, id, input, signal) {
+  const disconnected = new AbortController();
+  const abort = () => disconnected.abort();
+  res.once('close', abort);
+  const send = event => {
+    if (!res.headersSent) res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8' });
+    res.write(JSON.stringify(event) + '\n');
+  };
+  try {
+    const draft = await tables.previewAllRead(id, input, AbortSignal.any([signal, disconnected.signal]),
+      progress => send({ type: 'progress', ...progress }));
+    send({ type: 'result', draft });
+  } catch (error) {
+    if (res.destroyed) return;
+    if (!res.headersSent) throw error;
+    if (!(error instanceof AppError)) console.error('PaperMaster method preview failed:', error.code || error.name);
+    send({ type: 'error', error: error instanceof AppError ? error.message : '本地服务无法完成请求。', code: error.code });
+  } finally {
+    res.removeListener('close', abort);
+    if (res.headersSent && !res.destroyed) res.end();
+  }
 }
 
 async function serveStatic(url, req, res) {
@@ -486,7 +591,7 @@ function exportJob(library, job, key, title = true) {
     if (section.evidence?.length) parts.push('本章证据\n\n' + section.evidence.map(source => '- ' + evidenceMarkdown(source)).join('\n'));
     if (section.searched) parts.push('已查阅文件：' + section.searched.map(markdownText).join('、'));
   }
-  if (!key && job.mode === 'guided') {
+  if (!key && job.mode === 'guided' && job.guidedVersion !== 1) {
     const items = job.sections.find(item => item.key === 'questions')?.questions || [];
     const completed = new Set(library.all('jobs').filter(attempt => attempt.parentId === job.id &&
       attempt.status === 'completed' && attempt.sections[0]?.passed).map(attempt => attempt.question.id));

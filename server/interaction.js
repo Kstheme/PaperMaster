@@ -4,6 +4,7 @@ import { prepareSource, sourcesIn } from './interaction-source.js';
 import { components } from './reading-figures.js';
 import { numberedExcerpt } from './evidence.js';
 import { repositoryContext } from './repository-reading.js';
+import { isRenderableMath } from './stream-markdown.js';
 
 const bad = message => new AppError(message, 422, 'interactive_content');
 const text = (value, max = 500) => typeof value === 'string' ? value.trim().slice(0, max) : '';
@@ -79,7 +80,7 @@ function parseDemo(value, graph) {
     ? { input: value.curve.input, output: value.curve.output } : undefined;
   const demo = { title: required(value.title, '演算标题', 120), latex: required(value.latex, '原理公式', 1000),
     objective: required(value.objective, '演算目标', 550), prediction: required(value.prediction, '预测提示', 350),
-    explanation: required(value.explanation, '结论解释', 750), module: graph.nodes.some(node => node.id === value.module) ? value.module : graph.focus,
+    explanation: required(value.explanation, '结论解释', 750), module: graph?.nodes.some(node => node.id === value.module) ? value.module : graph?.focus,
     inputs, steps, outputs, marks, bars, curve,
     domain: Number.isFinite(value.domain) ? Math.min(10000, Math.max(.5, Math.abs(value.domain))) : 5 };
   let initial;
@@ -188,7 +189,7 @@ export async function generateInteraction({ library, models, connection, job, ma
   const asset = source ? await prepareSource(library, material, source, signal) : null;
   if (source) onSource({ ...source, image: Boolean(asset.path) });
   const demoGraph = graph ?? job.interaction.components.graphDetail?.data;
-  if (formula && !demoGraph) throw bad('先补齐论文架构，再生成关键公式。');
+  if (formula && !demoGraph && job.mode !== 'deep') throw bad('先补齐论文架构，再生成关键公式。');
   if ((key === 'main' || key === 'ablation') && !asset) throw bad('未找到可确认的原表。可从论文图表目录查阅原始材料。');
   const images = job.interaction.sendImages && asset?.path ? [asset.path] : [];
   const excerpt = key === 'main' || key === 'ablation' ? asset.excerpt : '';
@@ -207,6 +208,9 @@ export async function generateInteraction({ library, models, connection, job, ma
     if (value.unavailable) throw new AppError(text(value.unavailable, 450) || '材料不足。', 422, 'interaction_unavailable');
     try {
       const data = layout ? parseGraph(value, sources, repo) : formula ? parseDemo(value, demoGraph) : readTable(value, asset);
+      if (job.mode === 'deep' && formula && !isRenderableMath(data.latex.replace(/^\$+|\$+$/g, ''), true)) {
+        throw bad('演算公式无法显示。');
+      }
       const first = job.interaction.components.formula?.data;
       if (key === 'formula2' && first?.latex.replace(/\s/g, '') === data.latex.replace(/\s/g, '')) throw bad('第二个演示重复了第一个公式。');
       return { data, model: response.model, effort: response.effort, effectiveEffort: response.effectiveEffort };
