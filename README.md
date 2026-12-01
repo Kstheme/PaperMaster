@@ -4,13 +4,13 @@
 
 **Follow a research idea from paper to implementation.**
 
-[简体中文](README.zh-CN.md) · [Try Draw2Think](https://kstheme.github.io/PaperMaster/#tour) · [Quick start](#quick-start) · [Tutorial](#tutorial) · [Releases](https://github.com/Kstheme/PaperMaster/releases)
+[简体中文](README.zh-CN.md) · [Project homepage](https://kstheme.github.io/PaperMaster/) · [Quick start](#quick-start) · [Tutorial](#tutorial) · [Releases](https://github.com/Kstheme/PaperMaster/releases)
 
 PaperMaster is a local paper-reading workspace. Import a PDF or arXiv paper, explore its methods with interactive figures and equations, trace the implementation at a pinned commit, and keep source-linked notes.
 
-![The Draw2Think geometry demo in PaperMaster, with implementation steps and source links](docs/images/home-workbench-en.webp)
+![The PaperMaster angle demo and source links for the Draw2Think paper](docs/images/home-workbench-en.webp)
 
-*Draw2Think repository reading. Set the ray to 285°, see why the implementation returns 75°, then open the paper and source code.*
+PaperMaster uses the [Draw2Think paper](https://arxiv.org/abs/2605.20743v1) as a repository reading example. In the [homepage angle demo](https://kstheme.github.io/PaperMaster/#tour), set the ray to 285° to see why the code returns 75°.
 
 ## Quick start
 

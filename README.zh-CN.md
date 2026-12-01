@@ -4,13 +4,13 @@
 
 **从论文的方法，读到仓库里的实现。**
 
-[English](README.md) · [体验 Draw2Think](https://kstheme.github.io/PaperMaster/?lang=zh-CN#tour) · [快速开始](#快速开始) · [使用教程](#教程) · [版本发布](https://github.com/Kstheme/PaperMaster/releases)
+[English](README.md) · [项目首页](https://kstheme.github.io/PaperMaster/?lang=zh-CN) · [快速开始](#快速开始) · [使用教程](#教程) · [版本发布](https://github.com/Kstheme/PaperMaster/releases)
 
 PaperMaster 是本地的论文阅读工作台。导入 PDF 或 arXiv 论文，用可操作的图和公式理解方法，沿固定提交核对实现，再把有出处的发现留在主笔记里。
 
-![PaperMaster 的 Draw2Think 仓库精读界面，展示可调角度、实现步骤和源码链接](docs/images/home-workbench-zh.webp)
+![PaperMaster 以 Draw2Think 论文为例，展示交互量角、实现步骤和源码链接](docs/images/home-workbench-zh.webp)
 
-*Draw2Think 仓库精读。把射线的读数调到 285°，看看实现为什么返回 75°，再打开对应的论文和源码。*
+PaperMaster 的仓库精读以 [Draw2Think 论文](https://arxiv.org/abs/2605.20743v1)为例。在[首页的交互量角演示](https://kstheme.github.io/PaperMaster/?lang=zh-CN#tour)中，把射线的读数调到 285°，看看代码为什么返回 75°。
 
 ## 快速开始
 
