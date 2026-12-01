@@ -1,3 +1,4 @@
+import { Button } from '@animate-ui/react/primitives/buttons/button';
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
 import { useLocale } from './locale.jsx';
@@ -28,7 +29,14 @@ export function HighlightAnnotation({ jobId, highlight, canAppend, onChange, onC
   const area = useRef(null);
   textRef.current = text;
 
-  useEffect(() => { area.current?.focus(); }, []);
+  const panel = useRef(null);
+  const opener = useRef(document.activeElement);
+  useEffect(() => {
+    if (placement === 'sheet') panel.current.showModal();
+    area.current?.focus();
+    const previous = opener.current;
+    return () => previous?.focus?.({ preventScroll: true });
+  }, [placement]);
 
   useEffect(() => {
     if (text.trim() === saved.current) return undefined;
@@ -39,10 +47,10 @@ export function HighlightAnnotation({ jobId, highlight, canAppend, onChange, onC
   }, [text]);
 
   useEffect(() => {
-    const onKey = event => { if (event.key === 'Escape') closePanel(); };
+    const onKey = event => { if (placement !== 'sheet' && event.key === 'Escape') closePanel(); };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [text]);
+  }, [text, placement, busy]);
 
   async function save(value) {
     const body = value.trim();
@@ -71,7 +79,7 @@ export function HighlightAnnotation({ jobId, highlight, canAppend, onChange, onC
   async function removeAnnotation() {
     if (busy) return;
     if (!textRef.current.trim() && !saved.current) return;
-    if (!confirm(t('deleteAnnotationConfirm'))) return;
+    if (!window.confirm(t('deleteAnnotationConfirm'))) return;
     setBusy(true);
     setError('');
     try {
@@ -91,7 +99,7 @@ export function HighlightAnnotation({ jobId, highlight, canAppend, onChange, onC
     }
   }
 
-  async function confirm(event) {
+  async function appendToNote(event) {
     event.preventDefault();
     setBusy(true);
     setError('');
@@ -112,32 +120,35 @@ export function HighlightAnnotation({ jobId, highlight, canAppend, onChange, onC
     }
   }
 
-  return <>
-    {placement === 'sheet' && <button type="button" className="highlight-annotation-backdrop" aria-label={t('closeAnnotation')} onClick={closePanel}/>}
-    <aside id="highlight-annotation" className="highlight-annotation" data-placement={placement}
-      role={placement === 'sheet' ? 'dialog' : 'complementary'} aria-labelledby="highlight-annotation-title">
+  const Panel = placement === 'sheet' ? 'dialog' : 'aside';
+  return <Panel ref={panel} id="highlight-annotation" className="highlight-annotation" data-placement={placement}
+      aria-labelledby="highlight-annotation-title" onCancel={event => { event.preventDefault(); closePanel(); }}
+      onClick={event => {
+        if (placement !== 'sheet' || event.target !== panel.current) return;
+        const box = panel.current.getBoundingClientRect();
+        if (event.clientY < box.top || event.clientY > box.bottom) closePanel();
+      }}>
       {placement === 'sheet' && <div className="highlight-annotation-handle" aria-hidden="true"/>}
       <div className="highlight-annotation-header">
         <h3 id="highlight-annotation-title">{t('annotationTitle')}</h3>
-        <button type="button" onClick={closePanel}>{t('close')}</button>
+        <Button type="button" onClick={closePanel}>{t('close')}</Button>
       </div>
       <p className="muted">{t('annotationHint')}</p>
       <p className="muted">{t('quoteExcerpt')}</p>
       <blockquote className="highlight-annotation-quote">{highlight.quote}</blockquote>
-      <form onSubmit={confirm}>
+      <form onSubmit={appendToNote}>
         <label className="highlight-annotation-field">
           <textarea ref={area} aria-label={t('annotationTitle')} rows={placement === 'sheet' ? 5 : 8} maxLength={8000} value={text} disabled={busy}
             placeholder={t('annotationPlaceholder')} onChange={event => { setText(event.target.value); setStatus(''); setError(''); }}/>
         </label>
         <div className="actions">
-          <button type="button" disabled={busy} onClick={() => onDeleteHighlight(highlight)}>{t('deleteHighlight')}</button>
-          <button type="button" disabled={busy || (!text.trim() && !highlight.annotation?.text)} onClick={removeAnnotation}>{t('deleteAnnotation')}</button>
-          <button type="button" disabled={busy} onClick={() => save(text).catch(failure => setError(failure.message || t('annotationSaveFailed')))}>{t('saveAnnotation')}</button>
-          {canAppend && <button className="primary" disabled={busy || !text.trim()}>{t('confirmAddNote')}</button>}
+          <Button type="button" disabled={busy} onClick={() => onDeleteHighlight(highlight)}>{t('deleteHighlight')}</Button>
+          <Button type="button" disabled={busy || (!text.trim() && !highlight.annotation?.text)} onClick={removeAnnotation}>{t('deleteAnnotation')}</Button>
+          <Button type="button" disabled={busy} onClick={() => save(text).catch(failure => setError(failure.message || t('annotationSaveFailed')))}>{t('saveAnnotation')}</Button>
+          {canAppend && <Button className="primary" disabled={busy || !text.trim()}>{t('confirmAddNote')}</Button>}
         </div>
       </form>
       {error && <p className="error" role="alert">{error}</p>}
       {status && <p className="message" role="status">{status}</p>}
-    </aside>
-  </>;
+    </Panel>;
 }

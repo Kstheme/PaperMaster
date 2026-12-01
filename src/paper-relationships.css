@@ -1,0 +1,65 @@
+.paper-relationships { display: grid; gap: 16px; }
+.paper-relationships h2 { margin: 0; }
+.paper-relationships h3 { margin: 0 0 10px; }
+.relationship-form { align-items: end; }
+.relationship-form > p { flex-basis: 100%; }
+.relationship-form label { display: grid; gap: 4px; min-width: 0; }
+.relationship-form select { width: 100%; }
+.relationship-auto-update { display: flex; align-items: center; gap: 8px; }
+
+.relationship-graph {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: center;
+  gap: 22px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: radial-gradient(var(--diagram-grid) .7px, transparent .7px) 0 0 / 12px 12px var(--background);
+}
+.relationship-center, .relationship-node {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  text-align: start;
+  overflow-wrap: anywhere;
+  border-radius: 8px;
+  padding: 12px;
+}
+.relationship-center { position: relative; color: var(--accent); background: var(--surface); border: 1px solid var(--accent); }
+.relationship-center::after, .relationship-neighbors li::before {
+  content: '';
+  position: absolute;
+  inset-block-start: 50%;
+  border-block-start: 1px solid var(--line-strong);
+}
+.relationship-center::after { inset-inline-start: 100%; width: 23px; }
+.relationship-neighbors, .relationship-list { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.relationship-neighbors { border-inline-start: 1px solid var(--line-strong); padding-inline-start: 22px; }
+.relationship-neighbors li { position: relative; }
+.relationship-neighbors li::before { inset-inline-end: 100%; width: 22px; }
+.relationship-node { display: grid; background: var(--surface); }
+.relationship-legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0 0 10px; padding: 0; list-style: none; color: var(--muted); font-size: .875rem; }
+.relationship-legend li { display: flex; align-items: center; gap: 7px; }
+.relationship-legend li::before { content: ''; width: 1.4em; border-block-start: 3px var(--edge-style) var(--edge-color); }
+.paper-relationships [data-kind="shared_mechanism"] { --edge-style: solid; --edge-color: var(--accent); }
+.paper-relationships [data-kind="same_problem_different_methods"] { --edge-style: dashed; --edge-color: var(--signal); }
+.relationship-node[data-kind] { border-inline-start: 3px var(--edge-style) var(--edge-color); }
+.relationship-center strong, .relationship-node strong { font-family: var(--display); font-size: 1.1rem; }
+.relationship-graph span, .relationship-entry > small { font-size: .85em; color: var(--muted); }
+
+.relationship-entry { border-block-start: 1px solid var(--line); padding-block: 12px; }
+.relationship-entry h4, .relationship-entry p { margin: 0 0 4px; overflow-wrap: anywhere; }
+.relationship-entry h4:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.relationship-sources { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 10px; }
+.relationship-evidence { min-width: 0; border-inline-start: 2px solid var(--line-strong); padding-inline-start: 10px; margin: 0; overflow-wrap: anywhere; }
+.relationship-evidence a { text-decoration: underline; text-underline-offset: 3px; }
+.relationship-evidence blockquote { margin: 6px 0 0; }
+
+@media (max-width: 620px) {
+  .relationship-graph, .relationship-sources { grid-template-columns: minmax(0, 1fr); }
+  .relationship-graph { gap: 10px; padding: 12px; }
+  .relationship-center::after { inset-block-start: 100%; inset-inline-start: 12px; width: 0; height: 11px; border-inline-start: 1px solid var(--line-strong); }
+  .relationship-neighbors { margin-inline-start: 12px; padding-inline-start: 12px; }
+  .relationship-neighbors li::before { width: 12px; }
+}

@@ -1,0 +1,85 @@
+Windows controlled regressions
+
+[unit]
+ok 1 - only the requested historical demo is supplemented; failure, retry and reopen preserve the lesson
+ok 2 - test\\fixtures\\geometry.mjs
+ok 3 - test\\fixtures\\pdf.js
+ok 4 - test\\fixtures\\softmax.mjs
+ok 5 - geometry steps retain their own checked formula and pinned source window
+ok 6 - unavailable sources and rejected mappings preserve independent geometry and prose
+ok 7 - repair submissions validate scenario presets and preserve a genuine domain error
+ok 8 - historical questions without usable simulations accept plain answers
+ok 9 - roadmap navigation restores saved work, reopens deferred questions and respects the active turn
+ok 10 - a controlled comparison needs two distinct settings of the named input
+ok 11 - every passage offered as a citation can be saved, including on pages with short footers
+ok 12 - overview resolves the passage shown to the model to the exact local PDF version and text
+ok 13 - overview rejects text present in the full PDF but absent from the supplied excerpt
+ok 14 - guided-plan resolves the passage shown to the model to the exact local PDF version and text
+ok 15 - guided-plan rejects text present in the full PDF but absent from the supplied excerpt
+ok 16 - reopening a guided reading recovers assessable answers, keeps its place and preserves its saved report
+ok 17 - guided overview and learning route resolve wrapped PDF quotes to the original page text
+ok 18 - recomputes overlap and the enclosing area when a rectangle moves
+ok 19 - rejects unknown operators and reports undefined math
+ok 20 - the legacy fixture shares its denominator across every weight and substitution
+ok 21 - display mappings require a computed scalar for a curve and numeric series for bars
+ok 22 - opening saved chapter data resolves legacy demos and tolerates incomplete mappings
+ok 23 - Zotero personal-library imports persist exact PDF provenance and reuse versions
+ok 24 - Zotero note return previews, writes, recovers, and reconfirms through the local API
+ok 25 - confirmed reading decisions flow from a pinned source to a matching immutable export
+ok 26 - local library, four API protocols, reading, retries, exercise recovery and backup
+ok 27 - startup recovers an active job as interrupted
+ok 28 - meta-method candidates keep one evidence record for each practice
+ok 29 - all-read method selection batches exact versions into one confirmed preview with per-paper outcomes
+ok 30 - a reading highlight is stored on its reading record and restored after reload
+ok 31 - a highlight annotation stays on its highlight until the reader confirms it into the main note
+ok 32 - a fresh data directory has no preset papers and an existing library still opens
+ok 33 - skim reveals a resumable draft before model completion and replaces it in place
+ok 34 - related papers are generated manually from completed deep reads and retain evidence for both exact versions
+ok 35 - deep reading streams a mixed chapter and retries just its invalid card
+ok 36 - guided reading streams a pinned overview and preserves exercises, progress, route changes, and reports through HTTP
+ok 37 - related papers update only eligible version pairs and preserve valid historical evidence through a local retry
+ok 38 - deep-read generation language follows the interface unless overridden
+ok 39 - deleting a model connection waits for queued and running jobs
+ok 40 - similar mechanisms group together while each paper keeps its own result
+ok 41 - follow-ups and method candidates follow the generation language without rewriting stored text
+ok 42 - import targets accept only the supported public hosts
+ok 43 - OpenCode v2 connects passively, streams reading and follow-ups, and interrupts at the tool
+ok 44 - sidebar follow-ups recover one pinned turn across disconnect, stop, failure and restart
+ok 45 - method tables and graphs use the same completion history for their respective reading modes
+ok 46 - reader and export resolve saved locators independently of mutable URL hints
+ok 47 - places each requested figure once and leaves fenced examples intact
+ok 48 - normalizes model wrappers, titles, and math while preserving code and GFM tables
+ok 49 - places a demo next to its formula and removes only prose markers
+ok 50 - early prose keeps its visible prefix when currency or inline math arrives in fragments
+ok 51 - inline formula damage is localized in finalized and streamed paragraphs
+ok 52 - currency, mathematical numbers, code spans and complete structural blocks retain their meanings
+ok 53 - the reader sees prices as text across deltas and keeps the plain line before a malformed table
+# tests 53
+# pass 53
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+
+[browser]
+ok 1 - a generated response curve follows the selected coordinate and parameter through reading
+ok 2 - import, stream a chapter, and operate a late source-backed demo in the deep reader
+# win32 | Edge 158.0.4370.45
+ok 3 - Windows reader preserves theme, submitted demos, retries and supplements through restart
+ok 4 - Geometry, vector transforms and Softmax through the Windows library and reading history
+# zh | light | 158.0.4370.45 | 259/101 → 220/140; before/after vectors; parameter curve; 3 normalized weights
+# zh | dark | 158.0.4370.45 | 259/101 → 220/140; before/after vectors; parameter curve; 3 normalized weights
+# en | light | 158.0.4370.45 | 259/101 → 220/140; before/after vectors; parameter curve; 3 normalized weights
+# en | dark | 158.0.4370.45 | 259/101 → 220/140; before/after vectors; parameter curve; 3 normalized weights
+# tests 4
+# pass 4
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+
+[focus]
+en light 1600 chapter, pinned formula, angle, rectangle and historical supplement round trips passed
+en light 480 chapter, pinned formula, angle, rectangle and historical supplement round trips passed
+en dark 1600 chapter, pinned formula, angle, rectangle and historical supplement round trips passed
+en dark 480 chapter, pinned formula, angle, rectangle and historical supplement round trips passed

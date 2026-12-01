@@ -1,0 +1,627 @@
+{
+  "id": "22320455-479f-4d2a-ad5a-4d13148b70b1",
+  "created": "2026-11-30T23:52:30.136Z",
+  "completedAt": "2026-12-01T00:04:09.209Z",
+  "status": "completed",
+  "focus": "",
+  "versionId": "1957391b-0695-4d59-a4fa-ed98cc960339",
+  "pdfSha256": "ced5c11bd7d473b924163181b733227de2dfe42e2397c3558e169f8740648890",
+  "extractionSha256": "0543734501b9636a989dbf12bef9e50204decbb17ff1a5ae18ab07a67d8bbb6c",
+  "model": "gpt-6.2-sol",
+  "language": "en",
+  "sendImages": false,
+  "chapterCount": 6,
+  "cardCount": 5,
+  "cards": [
+    {
+      "key": "formulaoverview1",
+      "status": "ready",
+      "page": 1
+    },
+    {
+      "key": "formulamechanism1",
+      "status": "ready",
+      "page": 2
+    },
+    {
+      "key": "formulainnovation1",
+      "status": "ready",
+      "page": 6
+    },
+    {
+      "key": "formulaevidence1",
+      "status": "ready",
+      "page": 8
+    },
+    {
+      "key": "formularesearch1",
+      "status": "ready",
+      "page": 4
+    }
+  ],
+  "repoId": null,
+  "relationshipPlan": [
+    {
+      "chapter": "overview",
+      "kind": "formula",
+      "sourceId": "p1b7",
+      "afterHeading": "Build a Varignon parallelogram",
+      "question": "What happens to the side midpoints and the area when you move a vertex of the quadrilateral?",
+      "preparation": "Take A, B, C, and D as four independent points in convex order. Construct M, N, P, and Q as the midpoints of AB, BC, CD, and DA. Move one vertex while preserving convexity. Check that opposite sides of MNPQ stay parallel, that MN and NP are parallel to AC and BD respectively, and that the area of MNPQ stays half the area of ABCD."
+    },
+    {
+      "chapter": "overview",
+      "kind": "formula",
+      "sourceId": "p1b10",
+      "afterHeading": "Recover vertices from fixed midpoints",
+      "question": "How can the same parallelogram come from different quadrilaterals?",
+      "preparation": "Take noncollinear M, N, and P and a movable A as independent inputs. Obtain Q from the parallels through M and P. Construct B from A across M, C from B across N, and D from C across P. For each step, use the other intersection of the line from the current vertex through the midpoint with the circle centered at that midpoint and passing through the current vertex. Check that the midpoint of DA stays at Q as A moves. Keep convex examples for comparison with the cyclic case."
+    },
+    {
+      "chapter": "mechanism",
+      "kind": "formula",
+      "sourceId": "p2b3",
+      "afterHeading": "Find the perpendiculars to the chords",
+      "question": "Where does the perpendicular from the circumcenter meet each side?",
+      "preparation": "Choose a center ω, a point defining the radius, and four independently movable points A, B, C, and D in order on the resulting circle. Construct their side midpoints and the perpendiculars from ω to the side lines. Check that each perpendicular foot coincides with its side midpoint. Avoid diameter sides here so that each line from ω to a midpoint is defined."
+    },
+    {
+      "chapter": "innovation",
+      "kind": "formula",
+      "sourceId": "p6b3",
+      "afterHeading": "Vary the circumcenter conic",
+      "question": "What happens to the equal-angle locus when the parallelogram becomes a rhombus?",
+      "preparation": "Vary the independent parameters a > 0, b > 0, and c < a. Form M = (c,b), N = (a,b), P = (−c,−b), and Q = (−a,−b). Plot the zero set of bx² − by² − (a+c)xy + b³ + abc and highlight its portion inside MNPQ. Check that the hyperbola is centered at the origin. At c = −b²/a, check that adjacent sides have equal length and that the zero set becomes the perpendicular lines y = (b/a)x and y = −(a/b)x."
+    }
+  ],
+  "overview": {
+    "key": "overview",
+    "title": "Paper overview",
+    "markdown": "Which points can be the circumcenter of a convex cyclic quadrilateral whose four side midpoints form a prescribed parallelogram?\n\n### Build a Varignon parallelogram\n\nTheorem 1.1 starts with a convex quadrilateral $ABCD$. Joining the successive side midpoints $M,N,P,Q$ gives a parallelogram with half the area of $ABCD$. In this demonstration, move one vertex while preserving convexity and check that $MN$ stays parallel to $AC$, $NP$ stays parallel to $BD$, and the area ratio stays fixed.\n\n[[FIGURE:formulaoverview1]]\n\n### Recover vertices from fixed midpoints\n\nTheorem 1.2 reverses the construction. Fix $M,N,P,Q$ and move $A$. Reflect $A$ through $M$ to get $B$, then $B$ through $N$ to get $C$, and $C$ through $P$ to get $D$. In this demonstration, the midpoint of $DA$ stays at $Q$ as $A$ moves, so the same midpoint data can describe different convex quadrilaterals.\n\n[[FIGURE:formulaoverview2]]\n\n### Find the admissible circumcenters\n\nCyclicity requires a single point $\\omega$ on all four perpendicular bisectors of the sides. The paper turns that requirement into angle conditions, translates them into a quadratic equation, and uses geometric restrictions to identify which portions of the curve are admissible. It treats interior, boundary, and exterior points separately.\n\nTheorem 2.9 gives the classification. The admissible centers lie on selected portions of a hyperbola, with a pair of perpendicular lines yielding line segments in the rhombus case. Open sides of the midpoint parallelogram contain no centers, while eligible obtuse vertices can be centers. These are proof results. The paper reports no experiments.\n\nFor a first pass, read Theorem 1.3 and Lemma 2.1 on PDF page 2 to see where the angle condition comes from. Then compare Theorem 2.2 on PDF page 6 with Theorem 2.9 on PDF pages 15–16 to see how the quadratic locus becomes the final classification.",
+    "summary": "Prescribing the four side midpoints leaves a family of convex quadrilaterals. The paper proves that the circumcenters of the cyclic members occupy restricted hyperbola arcs or, in the rhombus case, line segments.",
+    "takeaways": [
+      "With the midpoint parallelogram fixed, choosing one vertex determines the other three.",
+      "The perpendicular bisectors translate cyclicity into conditions on a candidate center.",
+      "The geometric restrictions determine which parts of the quadratic locus correspond to valid centers."
+    ],
+    "evidence": [
+      {
+        "kind": "paper",
+        "paperId": "e0f85a16-187e-4671-83b6-5ded7c1abcd9",
+        "versionId": "1957391b-0695-4d59-a4fa-ed98cc960339",
+        "title": "Cyclic_quadrilaterals_corresp_to_a_given_Varignon_parallelogram.dvi",
+        "version": "t14-varignon-ijgeometry.pdf",
+        "page": 1,
+        "quote": "then M N P Q is a parallelogram"
+      },
+      {
+        "kind": "paper",
+        "paperId": "e0f85a16-187e-4671-83b6-5ded7c1abcd9",
+        "versionId": "1957391b-0695-4d59-a4fa-ed98cc960339",
+        "title": "Cyclic_quadrilaterals_corresp_to_a_given_Varignon_parallelogram.dvi",
+        "version": "t14-varignon-ijgeometry.pdf",
+        "page": 1,
+        "quote": "there exist B, C, D so that, M, N, P, Q are midpoints of sides"
+      },
+      {
+        "kind": "paper",
+        "paperId": "e0f85a16-187e-4671-83b6-5ded7c1abcd9",
+        "versionId": "1957391b-0695-4d59-a4fa-ed98cc960339",
+        "title": "Cyclic_quadrilaterals_corresp_to_a_given_Varignon_parallelogram.dvi",
+        "version": "t14-varignon-ijgeometry.pdf",
+        "page": 8,
+        "quote": "cannot be situated on the open sides"
+      }
+    ],
+    "model": "gpt-6.2-sol",
+    "connectionId": "5fd3ed62-9f9d-44d2-abcf-397bb2bed575",
+    "effort": "default",
+    "effectiveEffort": "medium"
+  },
+  "key": "formulaoverview1",
+  "card": {
+    "chapter": "overview",
+    "question": "What happens to the side midpoints and the area when you move a vertex of the quadrilateral?",
+    "preparation": "Take A, B, C, and D as four independent points in convex order. Construct M, N, P, and Q as the midpoints of AB, BC, CD, and DA. Move one vertex while preserving convexity. Check that both pairs of opposite sides of MNPQ stay parallel, that MN and NP stay parallel to AC and BD respectively, and that the area ratio of MNPQ to ABCD stays at one half.",
+    "evidence": {
+      "kind": "paper",
+      "paperId": "e0f85a16-187e-4671-83b6-5ded7c1abcd9",
+      "versionId": "1957391b-0695-4d59-a4fa-ed98cc960339",
+      "title": "Cyclic_quadrilaterals_corresp_to_a_given_Varignon_parallelogram.dvi",
+      "version": "t14-varignon-ijgeometry.pdf",
+      "page": 1,
+      "quote": "Theorem 1.1   (Varignon Theorem, 1731) .   Let   ABCD   be a quadrilateral.\nIf   M, N, P, Q   are the midpoints of the sides   AB ,   BC ,   CD , and   DA   respec-\ntively, then   M N P Q   is a parallelogram and   2 T   [ M N P Q ] =   T   [ ABCD ] , where"
+    },
+    "primary": true,
+    "status": "ready",
+    "data": {
+      "title": "Move a vertex and watch the Varignon parallelogram",
+      "latex": "\\begin{gathered}\\overrightarrow{MN}=\\tfrac12\\overrightarrow{AC},\\qquad \\overrightarrow{NP}=\\tfrac12\\overrightarrow{BD}\\\\ MN\\parallel PQ,\\qquad NP\\parallel QM,\\qquad \\frac{T[MNPQ]}{T[ABCD]}=\\tfrac12\\end{gathered}",
+      "objective": "Drag A while holding B, C, and D fixed. Track which side midpoints move, which segments stay parallel, and how the two areas change.",
+      "prediction": "Before moving A, predict which midpoints will move and whether the area ratio will change. Try each scenario and check the two area values, their ratio, and the two vector differences.",
+      "explanation": "Theorem 1.1 on PDF page 1 states: “If   M, N, P, Q   are the midpoints of the sides   AB ,   BC ,   CD , and   DA   respec-\ntively, then   M N P Q   is a parallelogram and   2 T   [ M N P Q ] =   T   [ ABCD ] , where”. When only A moves, M and Q move by half of A’s displacement because AB and DA contain A. N and P stay fixed. Subtracting the midpoint coordinates cancels B in the vector from M to N and cancels C in the vector from N to P. The resulting vectors are half of AC and BD, respectively. The theorem’s parallelogram conclusion gives both pairs of opposite sides their parallel directions. Each vector difference measures how far a midpoint-side vector is from half its corresponding diagonal vector. The area readouts use half the absolu",
+      "inputs": [
+        {
+          "id": "ax",
+          "label": "A x-coordinate (teaching example)",
+          "min": -2.25,
+          "max": -0.75,
+          "value": -1.5,
+          "step": 0.25
+        },
+        {
+          "id": "ay",
+          "label": "A y-coordinate (teaching example)",
+          "min": -1.75,
+          "max": -0.25,
+          "value": -1,
+          "step": 0.25
+        },
+        {
+          "id": "bx",
+          "label": "B x-coordinate (teaching example)",
+          "min": 1.25,
+          "max": 1.75,
+          "value": 1.5,
+          "step": 0.25
+        },
+        {
+          "id": "by",
+          "label": "B y-coordinate (teaching example)",
+          "min": -1.25,
+          "max": -0.75,
+          "value": -1,
+          "step": 0.25
+        },
+        {
+          "id": "cx",
+          "label": "C x-coordinate (teaching example)",
+          "min": 1.25,
+          "max": 1.75,
+          "value": 1.5,
+          "step": 0.25
+        },
+        {
+          "id": "cy",
+          "label": "C y-coordinate (teaching example)",
+          "min": 0.75,
+          "max": 1.25,
+          "value": 1,
+          "step": 0.25
+        },
+        {
+          "id": "dx",
+          "label": "D x-coordinate (teaching example)",
+          "min": -1.75,
+          "max": -1.25,
+          "value": -1.5,
+          "step": 0.25
+        },
+        {
+          "id": "dy",
+          "label": "D y-coordinate (teaching example)",
+          "min": 0.75,
+          "max": 1.25,
+          "value": 1,
+          "step": 0.25
+        }
+      ],
+      "steps": [
+        {
+          "id": "showA",
+          "expr": "A",
+          "label": "A"
+        },
+        {
+          "id": "showM",
+          "expr": "M",
+          "label": "M, midpoint of AB"
+        },
+        {
+          "id": "showN",
+          "expr": "N",
+          "label": "N, midpoint of BC"
+        },
+        {
+          "id": "showP",
+          "expr": "P",
+          "label": "P, midpoint of CD"
+        },
+        {
+          "id": "showQ",
+          "expr": "Q",
+          "label": "Q, midpoint of DA"
+        },
+        {
+          "id": "vectorAC",
+          "expr": [
+            "minus",
+            "C",
+            "A"
+          ],
+          "label": "Vector from A to C"
+        },
+        {
+          "id": "vectorBD",
+          "expr": [
+            "minus",
+            "D",
+            "B"
+          ],
+          "label": "Vector from B to D"
+        },
+        {
+          "id": "vectorMN",
+          "expr": [
+            "minus",
+            "N",
+            "M"
+          ],
+          "label": "Vector from M to N"
+        },
+        {
+          "id": "vectorNP",
+          "expr": [
+            "minus",
+            "P",
+            "N"
+          ],
+          "label": "Vector from N to P"
+        },
+        {
+          "id": "errorMN",
+          "expr": [
+            "norm",
+            [
+              "minus",
+              "vectorMN",
+              [
+                "scale",
+                "vectorAC",
+                0.5
+              ]
+            ]
+          ],
+          "label": "Length of the difference between MN and half of AC"
+        },
+        {
+          "id": "errorNP",
+          "expr": [
+            "norm",
+            [
+              "minus",
+              "vectorNP",
+              [
+                "scale",
+                "vectorBD",
+                0.5
+              ]
+            ]
+          ],
+          "label": "Length of the difference between NP and half of BD"
+        },
+        {
+          "id": "crossDiagonals",
+          "expr": [
+            "dot",
+            "vectorAC",
+            [
+              "vec",
+              [
+                "index",
+                "vectorBD",
+                1
+              ],
+              [
+                "sub",
+                0,
+                [
+                  "index",
+                  "vectorBD",
+                  0
+                ]
+              ]
+            ]
+          ],
+          "label": "Cross product of AC and BD"
+        },
+        {
+          "id": "crossMidpointSides",
+          "expr": [
+            "dot",
+            "vectorMN",
+            [
+              "vec",
+              [
+                "index",
+                "vectorNP",
+                1
+              ],
+              [
+                "sub",
+                0,
+                [
+                  "index",
+                  "vectorNP",
+                  0
+                ]
+              ]
+            ]
+          ],
+          "label": "Cross product of MN and NP"
+        },
+        {
+          "id": "areaABCD",
+          "expr": [
+            "mul",
+            0.5,
+            [
+              "abs",
+              "crossDiagonals"
+            ]
+          ],
+          "label": "Area of ABCD"
+        },
+        {
+          "id": "areaMNPQ",
+          "expr": [
+            "abs",
+            "crossMidpointSides"
+          ],
+          "label": "Area of MNPQ"
+        },
+        {
+          "id": "areaRatio",
+          "expr": [
+            "div",
+            "areaMNPQ",
+            "areaABCD"
+          ],
+          "label": "Area of MNPQ divided by area of ABCD"
+        }
+      ],
+      "outputs": [
+        "showM",
+        "showN",
+        "showP",
+        "showQ",
+        "errorMN",
+        "errorNP",
+        "areaABCD",
+        "areaMNPQ",
+        "areaRatio"
+      ],
+      "marks": [
+        {
+          "type": "point",
+          "value": "showA",
+          "label": "A (drag to move)",
+          "drag": [
+            "ax",
+            "ay"
+          ]
+        }
+      ],
+      "bars": [
+        "areaABCD",
+        "areaMNPQ"
+      ],
+      "construction": [
+        {
+          "id": "A",
+          "type": "point",
+          "parents": [
+            "ax",
+            "ay"
+          ]
+        },
+        {
+          "id": "B",
+          "type": "point",
+          "parents": [
+            "bx",
+            "by"
+          ]
+        },
+        {
+          "id": "C",
+          "type": "point",
+          "parents": [
+            "cx",
+            "cy"
+          ]
+        },
+        {
+          "id": "D",
+          "type": "point",
+          "parents": [
+            "dx",
+            "dy"
+          ]
+        },
+        {
+          "id": "M",
+          "type": "midpoint",
+          "parents": [
+            "A",
+            "B"
+          ]
+        },
+        {
+          "id": "N",
+          "type": "midpoint",
+          "parents": [
+            "B",
+            "C"
+          ]
+        },
+        {
+          "id": "P",
+          "type": "midpoint",
+          "parents": [
+            "C",
+            "D"
+          ]
+        },
+        {
+          "id": "Q",
+          "type": "midpoint",
+          "parents": [
+            "D",
+            "A"
+          ]
+        },
+        {
+          "id": "sideAB",
+          "type": "segment",
+          "parents": [
+            "A",
+            "B"
+          ]
+        },
+        {
+          "id": "sideBC",
+          "type": "segment",
+          "parents": [
+            "B",
+            "C"
+          ]
+        },
+        {
+          "id": "sideCD",
+          "type": "segment",
+          "parents": [
+            "C",
+            "D"
+          ]
+        },
+        {
+          "id": "sideDA",
+          "type": "segment",
+          "parents": [
+            "D",
+            "A"
+          ]
+        },
+        {
+          "id": "sideMN",
+          "type": "segment",
+          "parents": [
+            "M",
+            "N"
+          ]
+        },
+        {
+          "id": "sideNP",
+          "type": "segment",
+          "parents": [
+            "N",
+            "P"
+          ]
+        },
+        {
+          "id": "sidePQ",
+          "type": "segment",
+          "parents": [
+            "P",
+            "Q"
+          ]
+        },
+        {
+          "id": "sideQM",
+          "type": "segment",
+          "parents": [
+            "Q",
+            "M"
+          ]
+        },
+        {
+          "id": "diagonalAC",
+          "type": "segment",
+          "parents": [
+            "A",
+            "C"
+          ]
+        },
+        {
+          "id": "diagonalBD",
+          "type": "segment",
+          "parents": [
+            "B",
+            "D"
+          ]
+        }
+      ],
+      "domain": 8,
+      "scenarios": [
+        {
+          "label": "Move A left (teaching example)",
+          "observe": "From the starting position, decrease A’s x-coordinate. M and Q move left by 0.375 units, and N and P stay fixed. The areas grow to 6.75 and 3.375 square units, respectively. Both vector differences stay zero and the rati",
+          "values": {
+            "ax": -2.25,
+            "ay": -1,
+            "bx": 1.5,
+            "by": -1,
+            "cx": 1.5,
+            "cy": 1,
+            "dx": -1.5,
+            "dy": 1
+          }
+        },
+        {
+          "label": "Move A up (teaching example)",
+          "observe": "From the starting position, increase A’s y-coordinate. M and Q move up by 0.375 units, and N and P stay fixed. The areas shrink to 4.875 and 2.4375 square units, respectively. Both vector differences stay zero and the ra",
+          "values": {
+            "ax": -1.5,
+            "ay": -0.25,
+            "bx": 1.5,
+            "by": -1,
+            "cx": 1.5,
+            "cy": 1,
+            "dx": -1.5,
+            "dy": 1
+          }
+        }
+      ]
+    },
+    "model": "gpt-6.2-sol",
+    "effort": "default",
+    "effectiveEffort": "medium"
+  },
+  "followup": {
+    "id": "9db23463-ae8a-4e63-8ffe-2840c1768885",
+    "question": "Which claim in this demonstration is explicitly stated by the paper, and how can I derive the two opposite-side vector equalities from the definitions? Distinguish the theorem from the numerical teaching examples and identify its PDF page.",
+    "position": {
+      "section": "overview",
+      "title": "Paper overview",
+      "text": "Move a vertex and watch the Varignon parallelogram\n\\begin{gathered}\\overrightarrow{MN}=\\tfrac12\\overrightarrow{AC},\\qquad \\overrightarrow{NP}=\\tfrac12\\overrightarrow{BD}\\\\ MN\\parallel PQ,\\qquad NP\\parallel QM,\\qquad \\frac{T[MNPQ]}{T[ABCD]}=\\tfrac12\\end{gathered}",
+      "component": "formulaoverview1",
+      "page": 1
+    },
+    "answer": "**Paper statement.** Theorem 1.1 (Varignon’s theorem) is on **PDF page 1** (printed page 5). It states that if $M,N,P,Q$ are the successive side midpoints of $ABCD$, then $MNPQ$ is a parallelogram and $2T[MNPQ]=T[ABCD]$. The paper then says it will consider convex quadrilaterals.\n\n**Derivation from the midpoint definitions.** Let $a,b,c,d$ be the position vectors of $A,B,C,D$. The midpoint position vectors are $m=(a+b)/2$, $n=(b+c)/2$, $p=(c+d)/2$, and $q=(d+a)/2$. Subtract the starting point from the ending point in each directed segment:\n\n- $\\overrightarrow{MN}=n-m=(c-a)/2=q\\!\\,\\text{ subtracted from }\\!p=\\overrightarrow{QP}=\\tfrac12\\overrightarrow{AC}$, since $p-q=(c-a)/2$.\n- $\\overrightarrow{NP}=p-n=(d-b)/2=\\overrightarrow{MQ}=\\tfrac12\\overrightarrow{BD}$, since $q-m=(d-b)/2$.\n\nReading the opposite sides as $QP$ and $MQ$ gives them the same directions as $MN$ and $NP$, respectively. These vector equalities follow from the midpoint definitions. The half-area claim is stated explicitly in the theorem.\n\n**Numerical teaching examples and checks.** Dragging a vertex illustrates the general result on individual configurations. The supplied material contains no numerical snapshots or implementation code, so specific displayed values and whether the interface preserves convexity during dragging remain unverified.",
+    "evidence": [
+      {
+        "kind": "paper",
+        "paperId": "e0f85a16-187e-4671-83b6-5ded7c1abcd9",
+        "versionId": "1957391b-0695-4d59-a4fa-ed98cc960339",
+        "title": "Cyclic_quadrilaterals_corresp_to_a_given_Varignon_parallelogram.dvi",
+        "version": "t14-varignon-ijgeometry.pdf",
+        "page": 1,
+        "label": "Theorem 1.1"
+      },
+      {
+        "kind": "paper",
+        "paperId": "e0f85a16-187e-4671-83b6-5ded7c1abcd9",
+        "versionId": "1957391b-0695-4d59-a4fa-ed98cc960339",
+        "title": "Cyclic_quadrilaterals_corresp_to_a_given_Varignon_parallelogram.dvi",
+        "version": "t14-varignon-ijgeometry.pdf",
+        "page": 1
+      }
+    ],
+    "status": "completed",
+    "attempt": 1,
+    "model": "gpt-6.2-sol",
+    "effort": "default",
+    "effectiveEffort": "medium"
+  }
+}

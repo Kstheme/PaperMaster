@@ -1,0 +1,183 @@
+{
+  "id": "5de28d06-b26a-40d6-9b56-4d263ac4cb4b",
+  "created": "2026-11-30T23:51:34.009Z",
+  "completedAt": "2026-12-01T00:07:59.051Z",
+  "status": "completed",
+  "focus": "",
+  "versionId": "f49d9c7f-9230-4cac-8128-efabe176f3f4",
+  "pdfSha256": "8601571a76e36a43793c9b9ef5c79535c2a0b2620ee3a5d54190e48bbc4e7b65",
+  "extractionSha256": "01932cf8d2e0ede0c0b14e854150ff16197599f1aded31cd772fc4912b95cc93",
+  "model": "gpt-6.2-sol",
+  "language": "zh",
+  "sendImages": true,
+  "chapterCount": 6,
+  "cardCount": 18,
+  "cards": [
+    {
+      "key": "formulaoverview1",
+      "status": "ready",
+      "page": 1
+    },
+    {
+      "key": "formulamechanism1",
+      "status": "ready",
+      "page": 1
+    },
+    {
+      "key": "formulamechanism2",
+      "status": "ready",
+      "page": 2
+    },
+    {
+      "key": "formulamechanism3",
+      "status": "ready",
+      "page": 2
+    },
+    {
+      "key": "formulamechanism4",
+      "status": "ready",
+      "page": 4
+    },
+    {
+      "key": "graphinnovation1",
+      "status": "ready",
+      "page": 3
+    },
+    {
+      "key": "graphevidence1",
+      "status": "ready",
+      "page": 5
+    },
+    {
+      "key": "graphevidence2",
+      "status": "ready",
+      "page": 5
+    },
+    {
+      "key": "formulaevidence3",
+      "status": "ready",
+      "page": 6
+    },
+    {
+      "key": "tableevidence4",
+      "status": "ready",
+      "page": 7
+    },
+    {
+      "key": "tableevidence5",
+      "status": "ready",
+      "page": 7
+    },
+    {
+      "key": "tableevidence6",
+      "status": "ready",
+      "page": 7
+    },
+    {
+      "key": "tableevidence7",
+      "status": "ready",
+      "page": 8
+    },
+    {
+      "key": "tableevidence8",
+      "status": "ready",
+      "page": 8
+    },
+    {
+      "key": "tableevidence9",
+      "status": "ready",
+      "page": 8
+    },
+    {
+      "key": "tableevidence10",
+      "status": "ready",
+      "page": 8
+    },
+    {
+      "key": "tableevidence11",
+      "status": "ready",
+      "page": 9
+    },
+    {
+      "key": "tableevidence12",
+      "status": "ready",
+      "page": 5
+    }
+  ],
+  "key": "formulaoverview1",
+  "question": "把输入 $x$ 从负值移到正值时，门值 $\\sigma(x)$ 和 Swish 输出 $f(x)$ 怎样变化？",
+  "evidence": {
+    "kind": "paper",
+    "paperId": "b413655e-6389-4bf5-a5ed-9ebae407a13f",
+    "versionId": "f49d9c7f-9230-4cac-8128-efabe176f3f4",
+    "title": "Swish: a Self-Gated Activation Function",
+    "version": "1710.05941v1",
+    "url": "https://arxiv.org/pdf/1710.05941v1#page=1",
+    "page": 1,
+    "quote": "f   ( x ) =   x   ·   σ ( x )   (1)\nwhere   σ ( x ) = (1 + exp( − x ))\n− 1  \nis the sigmoid function. See Figure 1 for the graph of Swish."
+  },
+  "outputs": [
+    "inputValue",
+    "gate",
+    "swish"
+  ],
+  "steps": [
+    {
+      "id": "inputValue",
+      "expr": "x",
+      "label": "输入 x"
+    },
+    {
+      "id": "expTerm",
+      "expr": [
+        "exp",
+        [
+          "sub",
+          0,
+          "x"
+        ]
+      ],
+      "label": "指数项 exp(−x)"
+    },
+    {
+      "id": "gate",
+      "expr": [
+        "div",
+        1,
+        [
+          "add",
+          1,
+          "expTerm"
+        ]
+      ],
+      "label": "sigmoid 门值 σ(x)"
+    },
+    {
+      "id": "swish",
+      "expr": [
+        "mul",
+        "x",
+        "gate"
+      ],
+      "label": "Swish 输出 f(x)"
+    }
+  ],
+  "curve": {
+    "input": "x",
+    "output": "swish"
+  },
+  "math": [
+    {
+      "x": -1,
+      "gate": 0.2689414213699951,
+      "swish": -0.2689414213699951,
+      "oracle": -0.2689414213699951
+    },
+    {
+      "x": 1,
+      "gate": 0.7310585786300049,
+      "swish": 0.7310585786300049,
+      "oracle": 0.7310585786300049
+    }
+  ]
+}

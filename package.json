@@ -1,8 +1,8 @@
 {
   "name": "papermaster-reader",
-  "version": "0.5.1",
+  "version": "0.5.3",
   "description": "A local research reading workspace for connecting papers, source code, experiments, and notes",
-  "homepage": "https://github.com/Kstheme/PaperMaster#readme",
+  "homepage": "https://kstheme.github.io/PaperMaster/",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Kstheme/PaperMaster.git"
@@ -30,33 +30,55 @@
     "dist",
     "README.zh-CN.md",
     "docs/auto-research-export.md",
-    "docs/images/flow-*.gif",
-    "docs/images/repository-workbench.webp",
+    "docs/images/readme/*.webp",
+    "docs/images/home-workbench-*.webp",
     "docs/images/visual-scaffolding-skim.gif",
-    "docs/images/visual-scaffolding-formula.gif"
+    "docs/images/visual-scaffolding-formula.gif",
+    "docs/brand/papermaster-hero.svg",
+    "docs/interactive-reading-design.md",
+    "docs/platform-design.md"
   ],
   "scripts": {
+    "test:construction": "npm run build && node --test browser/construction.js test/construction.test.js",
     "start": "node bin/papermaster.js",
     "build": "vite build",
     "prepack": "npm run build",
-    "test": "node --test"
+    "test": "node --test",
+    "test:explorers": "npm run build && node --test browser/explorers.js browser/graph-playback.js",
+    "test:reader-theme": "npm run build && node --test --test-concurrency=1 browser/reader-theme.js browser/auxiliary-themes.js",
+    "test:teaching-samples": "npm run build && node --test --test-concurrency=1 browser/teaching-samples.js browser/parameter-curve.js browser/reader-theme.js",
+    "test:question-demos": "npm run build && node --test browser/question-demos.js",
+    "test:paper-reuse": "npm run build && node --test browser/paper-reuse.js",
+    "build:home": "vite build --config vite.home.config.js",
+    "preview:home": "vite preview --config vite.home.config.js --host 127.0.0.1"
   },
   "dependencies": {
-    "@radix-ui/react-slider": "^1.3.0",
-    "@radix-ui/react-tabs": "^1.1.0",
-    "echarts": "^6.0.0",
+    "@animate-ui/react": "^2.4.6",
+    "@xyflow/react": "^12.12.1",
+    "codehike": "^1.1.0",
+    "jsxgraph": "^1.14.3",
     "katex": "^0.16.0",
     "lucide-react": "^0.468.0",
-    "pdfjs-dist": "^5.4.0",
+    "motion": "14.14.0",
+    "pdfjs-dist": "^6.5.438",
+    "radix-ui": "^1.8.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-markdown": "^10.0.0",
     "rehype-katex": "^7.0.0",
+    "rehype-parse": "^9.0.1",
+    "rehype-sanitize": "^6.0.0",
+    "rehype-stringify": "^10.0.1",
     "remark-gfm": "^4.0.0",
     "remark-math": "^6.0.0",
-    "tar": "^7.5.23"
+    "remark-parse": "^11.0.0",
+    "remark-rehype": "^11.1.2",
+    "tar": "^7.5.23",
+    "unified": "^11.0.5"
   },
   "devDependencies": {
+    "mafs": "^0.21.0",
+    "playwright-core": "^1.61.1",
     "vite": "^7.0.0"
   }
 }

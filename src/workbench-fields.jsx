@@ -1,15 +1,19 @@
 import React, { useEffect, useState } from 'react';
 import { api } from './api.js';
-import { evidenceHref, evidenceLabel } from '../server/evidence.js';
+export { EvidenceLinks } from './evidence-card.jsx';
 import { useLocale } from './locale.jsx';
 
 export function useAction(onError) {
+  const { t } = useLocale();
   const [busy, setBusy] = useState(false);
   async function run(fn) {
     setBusy(true);
     onError('');
     try { return await fn(); }
-    catch (error) { onError(error.message); }
+    catch (error) {
+      const message = error.code && t(error.code);
+      onError(message && message !== error.code ? message : error.message);
+    }
     finally { setBusy(false); }
   }
   return [run, busy];
@@ -32,21 +36,27 @@ export function ConnectionPicker({ library, value, onChange, label = '使用连�
 }
 
 export function useCodexCatalog(enabled, revision = 0) {
-  const [catalog, setCatalog] = useState({ models: [], loading: enabled });
+  return useToolCatalog(enabled ? 'codex' : undefined, revision);
+}
+
+export const modelTool = provider => ['codex', 'opencode'].includes(provider) ? provider : undefined;
+
+export function useToolCatalog(provider, revision = 0) {
+  const [catalog, setCatalog] = useState(null);
   useEffect(() => {
-    if (!enabled) return;
+    if (!provider) return;
     const controller = new AbortController();
-    setCatalog({ models: [], loading: true });
-    api('connections/codex/models' + (revision ? '?refresh' : ''), { signal: controller.signal })
-      .then(({ models }) => {
-        if (!controller.signal.aborted) setCatalog(models.length ? { models } : { models, empty: true });
+    setCatalog({ provider, models: [], loading: true });
+    api('connections/' + provider + '/models' + (revision ? '?refresh' : ''), { signal: controller.signal })
+      .then(({ models, version }) => {
+        if (!controller.signal.aborted) setCatalog({ provider, models, version, empty: !models.length });
       })
       .catch(error => {
-        if (!controller.signal.aborted) setCatalog({ models: [], error: error.message });
+        if (!controller.signal.aborted) setCatalog({ provider, models: [], error: error.message });
       });
     return () => controller.abort();
-  }, [enabled, revision]);
-  return catalog;
+  }, [provider, revision]);
+  return catalog?.provider === provider && catalog ? catalog : { models: [], loading: Boolean(provider) };
 }
 
 const effortNames = { default: '沿用模型默认', minimal: '最少', low: '低', medium: '中', high: '高',
@@ -56,9 +66,9 @@ const effortName = value => effortNames[value] || value;
 export function EffortField({ connection, catalog, value, onChange, inherit, label = '思考强度', localize = false }) {
   const { language, t } = useLocale();
   if (!connection) return null;
-  const codex = connection.provider === 'codex';
-  if (!codex && ['connection', 'default', undefined].includes(value)) return null;
-  const model = codex && (connection.model ? catalog.models.find(item => item.id === connection.model) : catalog.models.find(item => item.isDefault));
+  const tool = modelTool(connection.provider);
+  if (!tool && ['connection', 'default', undefined].includes(value)) return null;
+  const model = tool && (connection.model ? catalog.models.find(item => item.id === connection.model) : catalog.models.find(item => item.isDefault));
   const supported = model?.efforts || [];
   const selected = value || 'default';
   const unavailable = !['connection', 'default', ...supported].includes(selected);
@@ -82,18 +92,6 @@ export function EffortInfo({ entry, showMissing = true, localize = false }) {
   const detail = entry.effectiveEffort && (language === 'en' && localize
     ? ` (${effective} · ${name(entry.effectiveEffort)})` : `（${effective} · ${name(entry.effectiveEffort)}）`);
   return <small className="muted">{effortLabel} · {entry.effort ? name(entry.effort) : missing}{detail}</small>;
-}
-
-export function EvidenceLinks({ items = [], compact = false }) {
-  if (!items.length) return null;
-  return <ul className="evidence-links">{items.map((source, index) =>
-    <li key={evidenceHref(source) + index}><a href={evidenceHref(source)} target="_blank" rel="noreferrer"
-      title={compact ? evidenceLabel(source) : undefined}>
-      {compact ? source.kind === 'code'
-        ? source.file.split('/').at(-1) + ' · L' + source.from + (source.to !== source.from ? '–' + source.to : '')
-        : (source.page ? '论文 · 第 ' + source.page + ' 页' : '论文版本')
-        : evidenceLabel(source)}
-    </a></li>)}</ul>;
 }
 
 export function paperMatches(paper, query) {

@@ -2,6 +2,8 @@ const fence = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const demoMarker = /^\s*\[\[PAPERMASTER_DEMO\]\]\s*$/;
 const figureMarker = /^ {0,3}\[\[FIGURE:([a-zA-Z0-9]+)\]\][ \t]*$/;
 
+export const readingMathOptions = { trust: false, strict: 'ignore', maxExpand: 1000, maxSize: 30 };
+
 export function normalizeMarkdown(value) {
   let body = String(value ?? '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
   if (!body.includes('\n') && (/\\n(?:\\n|[#>*+-]|\d+[.)])/.test(body) || /^#{1,6}[^\\]*\\n(?=\P{ASCII})/u.test(body))) {
