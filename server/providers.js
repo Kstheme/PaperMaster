@@ -77,8 +77,9 @@ export function modelServices(library, vault, remoteFetch = fetch, codex = { gen
     const definition = providers[provider];
     const id = randomUUID();
     const label = input.label ? requiredText(input.label, '连接名称', 80) : definition.label;
+    const useLocalClaude = provider === 'claude-code' && (input.credentialSource === 'local' || (!input.key && !input.env));
     const model = provider === 'codex' && !input.model ? '' : isCliModel(provider)
-      ? cliModelId(input.model) : requiredText(input.model, '模型名', 180);
+      ? cliModelId(input.model, { claude: provider === 'claude-code', allowDefault: useLocalClaude }) : requiredText(input.model, '模型名', 180);
     if (isCliModel(provider)) await resolveEffort({ provider }, input.effort);
     if (provider === 'antigravity') await validateAntigravityModel(model);
     let base = definition.api;
@@ -92,7 +93,9 @@ export function modelServices(library, vault, remoteFetch = fetch, codex = { gen
       }
       base = url.href.replace(/\/+$/, '');
     }
-    if (definition.env) {
+    if (useLocalClaude) {
+      credential = 'local';
+    } else if (definition.env) {
       if (input.key) {
         const key = requiredText(input.key, 'API Key', 4096);
         if (/[^\x21-\x7e]/.test(key)) throw new AppError('API Key 含无效字符。');
@@ -142,8 +145,9 @@ export function modelServices(library, vault, remoteFetch = fetch, codex = { gen
     }
     if (isCliModel(connection.provider)) {
       if (images.length) throw new AppError('此 CLI 阅读连接仅支持文本输入。', 422, 'model_image_input');
-      const key = connection.provider === 'claude-code' ? await connectionKey(connection) : undefined;
-      return cli.generate(connection.provider, { model: connection.model, prompt, signal, onDelta, key });
+      const useLocalClaude = connection.provider === 'claude-code' && connection.credential === 'local';
+      const key = connection.provider === 'claude-code' && !useLocalClaude ? await connectionKey(connection) : undefined;
+      return cli.generate(connection.provider, { model: connection.model, prompt, signal, onDelta, key, useLocalClaude });
     }
     const key = await connectionKey(connection);
     const png = await Promise.all(images.map(path => readFile(path).then(contents => contents.toString('base64'))));
@@ -219,7 +223,8 @@ export function modelServices(library, vault, remoteFetch = fetch, codex = { gen
       return library.put('connections', { ...connection, model: nextModel, effort: nextEffort });
     }
     if (isCliModel(connection.provider)) {
-      const nextModel = cliModelId(model);
+      const claude = connection.provider === 'claude-code';
+      const nextModel = cliModelId(model, { claude, allowDefault: claude && connection.credential === 'local' });
       await resolveEffort(connection, effort);
       if (connection.provider === 'antigravity') await validateAntigravityModel(nextModel);
       return library.put('connections', { ...connection, model: nextModel });

@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { AppError } from './errors.js';
@@ -12,10 +12,38 @@ const commands = {
 
 export const isCliModel = provider => Object.hasOwn(commands, provider);
 const modelId = /^[a-z\d][a-z\d._:/-]{0,179}$/i;
+const claudeModel = /^[a-z\d][a-z\d._:/@-]*(?:\[1m\])?$/i;
 
-export function cliModelId(model) {
-  if (typeof model !== 'string' || !modelId.test(model.trim())) throw new AppError('请输入有效的 CLI 模型名。', 422, 'cli_model');
-  return model.trim();
+export function cliModelId(model, { claude = false, allowDefault = false } = {}) {
+  const id = typeof model === 'string' ? model.trim() : model;
+  if (allowDefault && (id == null || id === '')) return '';
+  if (typeof id !== 'string' || id.length > 180 || !(claude ? claudeModel : modelId).test(id)) {
+    throw new AppError('请输入有效的 CLI 模型名。', 422, 'cli_model');
+  }
+  return id;
+}
+
+const claudeProviderVariable = /^ANTHROPIC_(?:API_KEY|AUTH_TOKEN|BASE_URL|CUSTOM_HEADERS|MODEL|DEFAULT_(?:HAIKU|SONNET|OPUS|FABLE)_MODEL(?:_NAME|_DESCRIPTION)?)$/i;
+
+async function localClaudeProvider() {
+  const path = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'settings.json');
+  let settings;
+  try { settings = JSON.parse(await readFile(path, 'utf8')); }
+  catch (error) {
+    if (error.code !== 'ENOENT') throw new AppError('无法读取本机 Claude Code 设置。', 424, 'cli_config');
+  }
+  const providerVariables = entries => Object.fromEntries(Object.entries(entries ?? {})
+    .filter(([name, value]) => claudeProviderVariable.test(name) && typeof value === 'string')
+    .map(([name, value]) => [name.toUpperCase(), value]));
+  const configured = providerVariables(settings?.env);
+  // Treat the CC Switch endpoint and its credentials as a unit.
+  const hasLocalEndpoint = configured.ANTHROPIC_BASE_URL || configured.ANTHROPIC_API_KEY || configured.ANTHROPIC_AUTH_TOKEN;
+  const env = { ...(!hasLocalEndpoint && providerVariables(process.env)), ...configured };
+  if (!env.ANTHROPIC_MODEL && typeof settings?.model === 'string') env.ANTHROPIC_MODEL = settings.model;
+  if (!env.ANTHROPIC_API_KEY && !env.ANTHROPIC_AUTH_TOKEN) {
+    throw new AppError('本机 Claude Code 未配置提供方密钥。请在 CC Switch 中启用提供方。', 424, 'cli_local_auth');
+  }
+  return env;
 }
 
 function cliError(provider, detail = '') {
@@ -88,22 +116,26 @@ export function cliModels(spawnProcess = spawn) {
     });
   }
 
-  async function generate(provider, { model, prompt, signal, onDelta, key }) {
+  async function generate(provider, { model, prompt, signal, onDelta, key, useLocalClaude }) {
     return workspace(async directory => {
       const claude = provider === 'claude-code';
       const args = claude ? ['--bare', '--print', '--no-session-persistence', '--strict-mcp-config',
         '--disable-slash-commands', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
-        '--model', cliModelId(model), '--tools', '', '--disallowed-tools', '*']
+        '--tools', '', '--disallowed-tools', '*']
         : ['--input-format', 'stream-json', '--output-format', 'stream-json', '--disable-slash-commands',
           '--print-timeout', '230s', '--model', cliModelId(model)];
       let input = prompt;
       let env = process.env;
       if (claude) {
-        // The key belongs to this connection. Never fall back to an ambient token or cloud profile.
-        env = { ...process.env, ANTHROPIC_API_KEY: key, CLAUDE_CONFIG_DIR: directory };
+        const selectedModel = cliModelId(model, { claude: true, allowDefault: useLocalClaude });
+        if (selectedModel) args.push('--model', selectedModel);
+        const providerEnv = useLocalClaude ? await localClaudeProvider() : { ANTHROPIC_API_KEY: key };
+        // Run the CLI in a fresh profile so user hooks, plugins and subscription sessions stay isolated.
+        env = { ...process.env };
         for (const name of Object.keys(env)) {
-          if (/^(ANTHROPIC_(?:AUTH_TOKEN|BASE_URL)|CLAUDE_CODE_(?:OAUTH_TOKEN|USE_.*|SETTINGS)|CLAUDECODE)$/i.test(name)) delete env[name];
+          if (/^(ANTHROPIC_.*|CLAUDE_CONFIG_DIR|CLAUDE_CODE_(?:OAUTH_TOKEN|USE_.*|SETTINGS)|CLAUDECODE)$/i.test(name)) delete env[name];
         }
+        Object.assign(env, providerEnv, { CLAUDE_CONFIG_DIR: directory });
       } else {
         env = { ...process.env, AGY_CLI_DISABLE_AUTO_UPDATE: 'true' };
         const settings = join(directory, 'reading-settings.json');

@@ -121,6 +121,8 @@ function ProviderForm({ library, catalog, listedCatalog, refreshListed, provider
   const definition = library.providers[provider];
   const tool = modelTool(provider);
   const listed = hasModelCatalog(provider);
+  const claudeCode = provider === 'claude-code';
+  const useLocalClaude = claudeCode && keyMode === 'local';
   const changeModel = value => { setToolModel(value); setEffort('default'); };
   return <section className="panel auxiliary-panel">
     <h2>{t('modelConnection')}</h2>
@@ -138,28 +140,37 @@ function ProviderForm({ library, catalog, listedCatalog, refreshListed, provider
         setFeedback('connectionAdded');
       });
     }}>
-      <label>{t('accessMethod')}<select name="provider" value={provider} onChange={event => { setProvider(event.target.value); changeModel(''); setFeedback(''); setError(''); }}>
+      <label>{t('accessMethod')}<select name="provider" value={provider} onChange={event => {
+        const next = event.target.value;
+        setProvider(next);
+        setKeyMode(next === 'claude-code' ? 'local' : 'key');
+        changeModel('');
+        setFeedback('');
+        setError('');
+      }}>
         {Object.entries(library.providers).map(([id]) => <option key={id} value={id}>{t('provider.' + id)}</option>)}
       </select></label>
       <label>{t('connectionName')}<input name="label" placeholder={t('provider.' + provider)}/></label>
       {provider === 'codex' ? <CodexModelField catalog={catalog} value={toolModel} onChange={setToolModel}/>
         : listed ? <ListedModelField provider={provider} catalog={listedCatalog} value={toolModel} onChange={changeModel} refresh={refreshListed}/>
-        : <label>{t('modelName')}<input key={provider} name="model" required maxLength={180}
-          placeholder={provider === 'claude-code' ? 'sonnet' : t('modelNamePlaceholder')}/></label>}
+        : <label>{t('modelName')}<input key={provider} name="model" required={!useLocalClaude} maxLength={180}
+          placeholder={useLocalClaude ? t('claudeLocalModel') : claudeCode ? 'sonnet' : t('modelNamePlaceholder')}/></label>}
       {tool && <>
         <EffortField connection={{ provider, model: toolModel }} catalog={tool === 'codex' ? catalog : listedCatalog} value={effort} onChange={setEffort} localize label={t('defaultEffortLabel')}/>
         {tool === 'codex' ? <p className="muted">{t('codexCliHint')} <code>codex login</code>{language === 'en' ? '.' : '。'}</p>
           : <p className="muted">{t('openCodeHint')}</p>}
       </>}
-      {textOnlyCli(provider) && <p className="muted">{t(provider === 'claude-code' ? 'claudeCodeHint' : 'antigravityHint')}</p>}
+      {useLocalClaude && <p className="muted">{t('claudeCodeHint')}</p>}
+      {provider === 'antigravity' && <p className="muted">{t('antigravityHint')}</p>}
       {provider === 'compatible' && <label>Base URL<input name="base" type="url" required placeholder="https://example.com/v1"/></label>}
       {!tool && provider !== 'antigravity' && <>
-        <label>{t('credentialSource')}<select value={keyMode} onChange={event => setKeyMode(event.target.value)}>
+        <label>{t('credentialSource')}<select name="credentialSource" value={keyMode} onChange={event => setKeyMode(event.target.value)}>
+          {claudeCode && <option value="local">{t('claudeLocalCredential')}</option>}
           <option value="key">{t('systemCredential')}</option><option value="env">{t('envVar')}</option>
         </select></label>
-        {keyMode === 'key'
+        {!useLocalClaude && (keyMode === 'key'
           ? <label>API Key<input type="password" autoComplete="off" name="key" required/></label>
-          : <label>{t('envVarName')}<input key={provider} name="env" defaultValue={definition?.env} required/></label>}
+          : <label>{t('envVarName')}<input key={provider} name="env" defaultValue={definition?.env} required/></label>)}
       </>}
       <div className="actions"><Button className="primary" disabled={busy || !definition ||
         (listed && !listedCatalog.models.some(item => item.id === toolModel))}>{t('addConnection')}</Button></div>
@@ -176,6 +187,7 @@ function ToolModelEditor({ connection, catalog, refresh, onSaved, onError }) {
   const { t } = useLocale();
   const provider = connection.provider;
   const listed = hasModelCatalog(provider);
+  const useLocalClaude = provider === 'claude-code' && connection.credential === 'local';
   return <form className="codex-model-editor" onSubmit={event => {
     event.preventDefault();
     run(async () => {
@@ -186,7 +198,8 @@ function ToolModelEditor({ connection, catalog, refresh, onSaved, onError }) {
     {listed ? <ListedModelField provider={provider} catalog={catalog} value={model} refresh={refresh}
       onChange={value => { setModel(value); setEffort('default'); }}/>
       : provider === 'codex' ? <CodexModelField catalog={catalog} value={model} onChange={setModel}/>
-      : <label>{t('modelName')}<input name="model" value={model} required maxLength={180} onChange={event => setModel(event.target.value)}/></label>}
+      : <label>{t('modelName')}<input name="model" value={model} required={!useLocalClaude} maxLength={180}
+        placeholder={useLocalClaude ? t('claudeLocalModel') : undefined} onChange={event => setModel(event.target.value)}/></label>}
     <EffortField connection={{ ...connection, model }} catalog={catalog} value={effort} onChange={setEffort} localize label={t('defaultEffortLabel')}/>
     <Button disabled={busy || (listed && !catalog.models.some(item => item.id === model)) ||
       (model.trim() === (connection.model || '') && effort === (connection.effort || 'default'))}>{t('saveModelSettings')}</Button>

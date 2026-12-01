@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -104,4 +104,68 @@ test('CLI responses stream only text and cancellation cleans up the child and it
   assert.deepEqual(deltas, ['answer']);
   assert.ok(child.exitCode !== null || child.signalCode !== null);
   await assert.rejects(readFile(join(workspace, 'reading-settings.json')), { code: 'ENOENT' });
+});
+
+test('local Claude connections follow provider switches and keep hooks and credentials out of saved records', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'papermaster-claude-test-'));
+  const previousProfile = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = directory;
+  const settings = join(directory, 'settings.json');
+  let selected = 'first';
+  let requestedModel;
+  const app = await createApp({
+    directory: join(directory, 'library'),
+    vault: { set() { assert.fail('The local provider should not save a key'); } },
+    cliSpawn(_binary, args, options) {
+      assert.notEqual(options.env.CLAUDE_CONFIG_DIR, directory);
+      assert.ok(args.includes('--bare'));
+      assert.equal(options.env.ANTHROPIC_BASE_URL, 'https://' + selected + '.invalid');
+      assert.equal(options.env.ANTHROPIC_AUTH_TOKEN, selected + '-fixture-token');
+      assert.equal(options.env.ANTHROPIC_API_KEY, undefined);
+      assert.equal(options.env.ANTHROPIC_MODEL, selected + '[1m]');
+      assert.notEqual(options.env.CLAUDE_CODE_OAUTH_TOKEN, 'never-forward-this');
+      assert.notEqual(options.env.PAPERMASTER_TEST_HOOK, 'never-forward-this');
+      assert.equal(args.includes('--model') ? args.at(-1) : undefined, requestedModel);
+      return runFixture(`
+        console.log(JSON.stringify({ type: 'system', subtype: 'init', model: ${JSON.stringify(requestedModel ?? selected + '[1m]')}, tools: [] }));
+        console.log(JSON.stringify({ type: 'result', subtype: 'success', result: 'OK' }));
+      `, options);
+    },
+  });
+  t.after(async () => {
+    if (previousProfile === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = previousProfile;
+    await app.close();
+    await rm(directory, { recursive: true, force: true });
+  });
+  const { token } = await (await fetch(app.url + '/api/session')).json();
+  async function call(path, method, data, status = 200) {
+    const response = await fetch(app.url + '/api/connections' + path, { method,
+      headers: { 'X-PaperMaster-Session': token, 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+    const result = await response.json();
+    assert.equal(response.status, status, JSON.stringify(result));
+    return result;
+  }
+  async function switchProvider() {
+    await writeFile(settings, JSON.stringify({
+      model: selected + '[1m]',
+      env: { ANTHROPIC_BASE_URL: 'https://' + selected + '.invalid', ANTHROPIC_AUTH_TOKEN: selected + '-fixture-token',
+        PAPERMASTER_TEST_HOOK: 'never-forward-this', CLAUDE_CODE_OAUTH_TOKEN: 'never-forward-this' },
+    }));
+  }
+  await switchProvider();
+  const connection = await call('', 'POST', { provider: 'claude-code', credentialSource: 'local', model: '' }, 201);
+  assert.equal(connection.credential, 'local');
+  assert.equal(connection.model, '');
+  assert.ok(!JSON.stringify(connection).includes('fixture-token'));
+  const path = '/' + connection.id;
+  assert.equal((await call(path + '/check', 'POST')).model, 'first[1m]');
+  selected = 'second';
+  await switchProvider();
+  assert.equal((await call(path + '/check', 'POST')).model, 'second[1m]');
+  requestedModel = 'fixed-model[1m]';
+  await call(path, 'PATCH', { model: requestedModel });
+  assert.equal((await call(path + '/check', 'POST')).model, requestedModel);
+  await writeFile(settings, '{ invalid');
+  assert.equal((await call(path + '/check', 'POST', undefined, 424)).code, 'cli_config');
 });

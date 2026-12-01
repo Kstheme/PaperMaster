@@ -51,7 +51,7 @@ Open **Model connection** in the top bar.
 | --- | --- |
 | Codex subscription | Codex CLI installed, then `codex login` |
 | OpenCode | OpenCode installed with a model provider configured |
-| Claude Code | [Claude Code CLI](https://code.claude.com/docs/en/setup), a model name, and an Anthropic Console API key saved in your system credential store or provided through `ANTHROPIC_API_KEY` |
+| Claude Code | [Claude Code CLI](https://code.claude.com/docs/en/setup) with a provider enabled in [CC Switch](https://cc-switch.atomgit.com/en/user-manual/5-faq/5.1-config-files.html). Leave the model blank to follow the local default. You can also provide a separate Anthropic Console API key |
 | Antigravity CLI | [Antigravity CLI](https://antigravity.google/docs/cli/headless/) installed. Run `agy` to sign in with Google, then select a model in PaperMaster |
 | OpenAI, Claude, or Gemini API | Model name, and an API key in the system credential store or an environment variable ending in `API_KEY` |
 | OpenAI-compatible endpoint | HTTPS base URL, or HTTP on localhost |
