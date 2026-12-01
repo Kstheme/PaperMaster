@@ -1,6 +1,6 @@
 {
   "name": "papermaster-reader",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "description": "A local research reading workspace for connecting papers, source code, experiments, and notes",
   "homepage": "https://kstheme.github.io/PaperMaster/",
   "repository": {
@@ -57,7 +57,6 @@
     "jsxgraph": "^1.14.3",
     "katex": "^0.16.0",
     "lucide-react": "^0.468.0",
-    "mafs": "^0.21.0",
     "motion": "14.14.0",
     "pdfjs-dist": "^6.5.438",
     "radix-ui": "^1.8.1",
@@ -76,6 +75,7 @@
     "unified": "^11.0.5"
   },
   "devDependencies": {
+    "mafs": "^0.21.0",
     "playwright-core": "^1.61.1",
     "vite": "^7.0.0"
   }
