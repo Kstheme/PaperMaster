@@ -117,9 +117,11 @@ test('import, stream a chapter, and operate a late source-backed demo in the dee
   await page.locator('#local-pdf').setInputFiles({ name: 'sensor.pdf', mimeType: 'application/pdf',
     buffer: pdf('Sensor Calibration', [intro, quote, offset, 'Table 1: Reported sensor gains', 'Alpha 12', 'Beta 24'].join('\n')) });
   await page.getByRole('button', { name: /^Deep read/ }).click();
+  await page.getByLabel('Deep read interaction level').selectOption('full');
   const started = page.waitForResponse(res => res.url().endsWith('/api/jobs') && res.status() === 202);
-  await page.getByRole('button', { name: 'Start Deep read', exact: true }).click();
+  await page.getByRole('button', { name: 'Start Detailed interactive deep read', exact: true }).click();
   const { id, references } = await (await started).json();
+  await page.getByRole('heading', { name: 'Detailed interactive deep read', exact: true }).waitFor();
   await page.getByText(intro, { exact: true }).first().waitFor();
   assert.equal(await page.locator('[data-reading-figure], .formula-lab').count(), 0);
   finishChapter.resolve();
@@ -213,7 +215,7 @@ test('import, stream a chapter, and operate a late source-backed demo in the dee
   await page.reload();
   await page.getByRole('button', { name: 'Sensor Calibration', exact: true }).click();
   await page.getByRole('tab', { name: 'Reading history' }).click();
-  await page.getByRole('button', { name: /Deep read/ }).click();
+  await page.getByRole('button', { name: /Detailed interactive deep read/ }).click();
   await page.getByRole('tab', { name: 'Paper overview' }).click();
   await input.waitFor();
   assert.equal(await primary.locator('.lab-results output').innerText(), '4');

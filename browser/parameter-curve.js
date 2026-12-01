@@ -12,19 +12,25 @@ test('a generated response curve follows the selected coordinate and parameter t
   const directory = await mkdtemp(join(tmpdir(), 'papermaster-curve-'));
   const title = 'Logarithmic response';
   const quote = 'The response equals the gain times the natural logarithm of the dose.';
+  let generatedDemos = 0;
   const codex = {
     models: async () => [],
     generate: async ({ prompt }) => {
       let chapter = { markdown: quote };
-      if (prompt.includes('simulation — ')) {
+      if (prompt.includes('Section: Method and key formulas')) {
+        chapter = { markdown: quote + '\n\n[[FIGURE:formulamechanism1]]', demonstrations: [
+          { kind: 'formula', question: 'What happens if gain doubles?', preparation: quote, page: 1, quote },
+        ] };
+      }
+      if (prompt.includes('curve:{input,output}')) {
+        generatedDemos += 1;
         assert.ok(prompt.includes(quote));
-        chapter = { markdown: quote + '\n\n[[PAPERMASTER_DEMO]]', evidence: [{ kind: 'paper', page: 1, quote }],
-          simulation: { title, latex: 'r=k\\ln d', objective: quote, prediction: 'What happens if gain doubles?',
+        chapter = { title, latex: 'r=k\\ln d', objective: quote, prediction: 'What happens if gain doubles?',
             explanation: 'Doubling gain doubles the response.', inputs: [
               { id: 'gain', label: 'Gain', min: 1, max: 4, step: 1, value: 2 },
               { id: 'dose', label: 'Dose', min: 0, max: 8, step: .25, value: 1 },
             ], steps: [{ id: 'response', expr: ['mul', 'gain', ['log', 'dose']] }],
-            outputs: ['response'], curve: { input: 'dose', output: 'response' } } };
+            outputs: ['response'], curve: { input: 'dose', output: 'response' } };
       }
       return { text: JSON.stringify(chapter), model: 'fixture' };
     },
@@ -45,9 +51,16 @@ test('a generated response curve follows the selected coordinate and parameter t
     await displayPreference(page, 'interface', 'en');
     await page.locator('#local-pdf').setInputFiles({ name: 'response.pdf', mimeType: 'application/pdf', buffer: pdf(title, quote.repeat(3)) });
     await page.getByRole('button', { name: /^Deep read / }).click();
-    await page.locator('.interactive-options input').first().uncheck();
-    await page.getByRole('button', { name: 'Start Deep read', exact: true }).click();
+    await page.getByRole('button', { name: 'Start Core interactive deep read', exact: true }).waitFor();
+    await page.getByLabel('Deep read interaction level').selectOption('text');
+    await page.getByRole('button', { name: 'Start Quick text-only deep read', exact: true }).click();
+    await page.getByRole('heading', { name: 'Quick text-only deep read', exact: true }).waitFor();
     await page.getByRole('tab', { name: /方法与关键公式|Method and key formulas/i }).click();
+    const generate = page.getByRole('button', { name: 'Generate interactive example' });
+    await generate.waitFor();
+    await page.waitForFunction(() => !document.querySelector('[data-reading-figure="formulamechanism1"] button')?.disabled);
+    assert.equal(generatedDemos, 0);
+    await generate.click();
     const curve = page.locator('.lab-curve');
     const plot = curve.locator('.MafsView');
     const dose = page.getByRole('spinbutton', { name: 'Dose' });
@@ -70,6 +83,7 @@ test('a generated response curve follows the selected coordinate and parameter t
       assert.ok(offset < 1, 'marker lies on the independently calculated point');
     }
     await plot.locator('polyline').waitFor();
+    assert.equal(generatedDemos, 1);
     await check(2, 1);
     await gain.press('ArrowUp');
     await check(3, 1);
@@ -87,6 +101,17 @@ test('a generated response curve follows the selected coordinate and parameter t
     assert.equal(await curve.locator('output').count(), 0);
     await dose.press('ArrowUp');
     await check(3, .25);
+    await page.getByRole('tab', { name: 'Read', exact: true }).click();
+    await page.getByRole('button', { name: /^Deep read / }).click();
+    await page.getByLabel('Deep read interaction level').selectOption('core');
+    const coreStarted = page.waitForResponse(res => res.url().endsWith('/api/jobs') && res.status() === 202);
+    await page.getByRole('button', { name: 'Start Core interactive deep read', exact: true }).click();
+    const core = await (await coreStarted).json();
+    assert.equal(core.interaction.demoDepth, 'core');
+    await page.getByRole('heading', { name: 'Core interactive deep read', exact: true }).waitFor();
+    await page.getByRole('tab', { name: 'Method and key formulas' }).click();
+    await plot.locator('polyline').waitFor();
+    assert.equal(generatedDemos, 2);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

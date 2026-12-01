@@ -74,7 +74,8 @@ async function playback(t, hasOutput) {
   await button(title).click();
   await page.getByRole('tab', { name: 'Read', exact: true }).click();
   await button(/^Deep read/).click();
-  await button('Start Deep read').click();
+  await page.getByLabel('Deep read interaction level').selectOption('full');
+  await button('Start Detailed interactive deep read').click();
   await page.getByText('Teaching order · ' + teachingOrder.join(' → '), { exact: true }).waitFor();
   const execution = page.getByText('Execution order · Split → Dense', { exact: true });
   await execution.click();

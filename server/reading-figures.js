@@ -20,3 +20,10 @@ export function figureChapter(job, key) {
   if (key === 'main' || key === 'ablation') return 'evidence';
   return 'mechanism';
 }
+
+export function figureRecord(job, key) {
+  const slot = job.interaction?.components[key];
+  const table = slot?.reusedTable && job.interaction.components[slot.reusedTable];
+  return table ? { ...table, chapter: slot.chapter, question: slot.question,
+    preparation: slot.preparation, primary: slot.primary, reusedTable: slot.reusedTable } : slot;
+}

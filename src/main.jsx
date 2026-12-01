@@ -30,6 +30,7 @@ const active = status => ['queued', 'running'].includes(status);
 const stateLabels = { queued: '等待运行', running: '正在生成', completed: '已完成', failed: '生成失败', cancelled: '已停止', interrupted: '上次中断' };
 const upcomingModes = new Set(['compare', 'question']);
 const incoming = new URLSearchParams(location.search);
+const readingLabel = (t, mode, demoDepth) => t(demoDepth ? 'deepDemoDepth.' + demoDepth : 'mode.' + mode);
 
 function useLibrary() {
   const [library, setLibrary] = useState(empty);
@@ -257,6 +258,7 @@ function StartReading({ paper, initialVersionId, library, connection, setConnect
   const [others, setOthers] = useState([]);
   const [repo, setRepo] = useState(null);
   const [interactive, setInteractive] = useState(true);
+  const [demoDepth, setDemoDepth] = useState('core');
   const [sendImages, setSendImages] = useState(true);
   const [effort, setEffort] = useState('connection');
   const chosenConnection = library.connections.find(item => item.id === connection);
@@ -295,8 +297,9 @@ function StartReading({ paper, initialVersionId, library, connection, setConnect
             setRepo(repoId);
             await onChanged();
           }
-          const readingOptions = mode === 'guided' ? { guidedVersion: 1 } : {
-            ...(mode === 'deep' && interactive && { questionDemos: true }),
+          const readingOptions = mode === 'guided' ? { guidedVersion: 1 } : mode === 'deep' ? {
+            demoDepth, repoId, sendImages: demoDepth !== 'text' && sendImages,
+          } : {
             repoId, interactive: canUseInteractive && interactive, sendImages: canUseInteractive && interactive && sendImages,
           };
           onJob(await api('jobs', { method: 'POST', json: { mode, papers, focus, connectionId: connection, effort, ...readingOptions } }));
@@ -332,12 +335,20 @@ function StartReading({ paper, initialVersionId, library, connection, setConnect
         <label>{mode === 'question' ? t('yourQuestion') : t('focusOptional')}
           <textarea rows="2" value={focus} onChange={event => setFocus(event.target.value)} maxLength={4000} required={mode === 'question'}/>
         </label>
-        {canUseInteractive && <div className="interactive-options">
+        {mode === 'deep' && <div className="interactive-options">
+          <label>{t('deepDemoDepth')}<select value={demoDepth} onChange={event => setDemoDepth(event.target.value)} disabled={busy}>
+            {['text', 'core', 'full'].map(value => <option key={value} value={value}>{t('deepDemoDepth.' + value)}</option>)}
+          </select></label>
+          <p className="muted">{t('deepDemoHint.' + demoDepth)}</p>
+          {demoDepth !== 'text' && <ImagePreference checked={sendImages} onChange={setSendImages}/>}
+        </div>}
+        {canUseInteractive && mode !== 'deep' && <div className="interactive-options">
           <label className="check"><input type="checkbox" checked={interactive} onChange={event => setInteractive(event.target.checked)}/>{t('interactiveFigures')}</label>
           {interactive && <ImagePreference checked={sendImages} onChange={setSendImages}/>}
         </div>}
         <div className="actions"><Button className="primary" disabled={busy || repoBusy || !connection || (mode === 'compare' && others.length === 0)}>
-          <Sparkles size={15}/>{busy && mode === 'repo' ? t('preparingReading') : t('startMode', { mode: t('mode.' + mode) })}</Button></div>
+          <Sparkles size={15}/>{busy && mode === 'repo' ? t('preparingReading')
+            : t('startMode', { mode: readingLabel(t, mode, mode === 'deep' ? demoDepth : undefined) })}</Button></div>
       </form>}
     </section>
     {mode !== 'repo' && mode !== 'guided' && <details className="panel"><DisclosureTrigger>{t('linkPublicRepo')}{paper.repos.length ? t('snapshotCount', { count: paper.repos.length }) : ''}</DisclosureTrigger>
@@ -548,7 +559,7 @@ function JobView({ job, paper, library, onJob, onError, onNote }) {
     <div className="reading-main">
     <section className="run" aria-label={t('readingTask')}>
       <div className="run-info">
-        <h2>{t('mode.' + job.mode)}</h2>
+        <h2>{readingLabel(t, job.mode, job.interaction?.demoDepth)}</h2>
         <span className="status" data-status={job.status}>{t('status.' + job.status)}</span>
         {job.status !== 'completed' && <p className="muted">{t('sectionProgress', { done: job.completedSteps, total: job.planned.length })}</p>}
       </div>
@@ -571,7 +582,8 @@ function JobView({ job, paper, library, onJob, onError, onNote }) {
           {job.mode !== 'compare' && <Button disabled={busy} onClick={() => append()}>{t('addToMainNote')}</Button>}
           <Button disabled={busy} onClick={() => run(async () => {
             const { markdown } = await api(path + '/note');
-            download(markdownBlob(markdown), job.mode === 'compare' ? t('comparisonFile') : paper.title + ' · ' + t('mode.' + job.mode) + '.md');
+            download(markdownBlob(markdown), job.mode === 'compare' ? t('comparisonFile')
+              : paper.title + ' · ' + readingLabel(t, job.mode, job.interaction?.demoDepth) + '.md');
           })}><ArrowDownToLine size={15}/>{t('exportResult')}</Button>
         </>}
         <span role="status" className="muted">{statusMessage}</span>
@@ -883,7 +895,8 @@ function App() {
             <h2>{t('historyHeading')}</h2>
             {library.jobs.filter(item => item.references[0]?.id === paper.id).map(item => <Button className="history" key={item.id}
               onClick={() => run(async () => onJob(await api('jobs/' + item.id)))}>
-              <strong>{t('mode.' + item.mode)}{item.interactive && t('interactiveMark')}</strong><span>{t('status.' + item.status)} · {new Date(item.updated).toLocaleString()}</span><ChevronRight size={16}/>
+              <strong>{readingLabel(t, item.mode, item.demoDepth)}{!item.demoDepth && item.interactive && t('interactiveMark')}</strong>
+              <span>{t('status.' + item.status)} · {new Date(item.updated).toLocaleString()}</span><ChevronRight size={16}/>
             </Button>)}
             {!library.jobs.some(item => item.references[0]?.id === paper.id) && <p className="muted">{t('historyEmpty')}</p>}
           </section></Tabs.Content>
@@ -911,8 +924,11 @@ function PinnedPdf({ paper, version, page }) {
   const { t } = useLocale();
   const [failed, setFailed] = useState(false);
   const [href, setHref] = useState('');
+  const pageNumber = /^[1-9]\d*$/.test(page || '') ? page : '1';
   useEffect(() => {
     let source;
+    setFailed(false);
+    setHref('');
     const controller = new AbortController();
     api('papers/' + paper.id + '/pdf/' + version.id, { blob: true, signal: controller.signal }).then(blob => {
       if (controller.signal.aborted) return;
@@ -927,8 +943,30 @@ function PinnedPdf({ paper, version, page }) {
   return <section className="panel">
     <h2>{t('originalEvidence')}</h2>
     <p>{version.arxivVersion || version.name}{page && t('pageSuffix', { page })}</p>
+    <PdfPagePreview key={paper.id + '/' + version.id + '/' + pageNumber} paperId={paper.id} versionId={version.id} page={pageNumber}/>
     {failed ? <p role="alert">{t('pdfUnavailable')}</p> : href ? <a href={href} target="_blank" rel="noreferrer">{t('openPdf')}</a> : <p role="status">{t('loadingPdf')}</p>}
   </section>;
+}
+
+function PdfPagePreview({ paperId, versionId, page }) {
+  const { t } = useLocale();
+  const [preview, setPreview] = useState(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    let href;
+    api(`papers/${paperId}/pdf-page/${versionId}?page=${page}`, { blob: true, signal: controller.signal }).then(blob => {
+      if (!controller.signal.aborted) {
+        href = URL.createObjectURL(blob);
+        setPreview(href);
+      }
+    }).catch(() => { if (!controller.signal.aborted) setPreview(false); });
+    return () => {
+      controller.abort();
+      if (href) URL.revokeObjectURL(href);
+    };
+  }, [paperId, versionId, page]);
+  if (!preview) return <p role="status">{t(preview === false ? 'figureUnavailable' : 'loadingLocalFigure')}</p>;
+  return <img src={preview} alt={t('guided.pdfPage', { page })} className="pinned-pdf-page"/>;
 }
 
 function LanguageSettings({ language, busy, onChange, onError }) {

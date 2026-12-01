@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { generateInteraction } from '../server/interaction.js';
 import { numberedDemoPage, readRelationshipPlan, selectQuestionDemos } from '../server/question-demos.js';
+import { sourcesIn } from '../server/interaction-source.js';
 
 test('resolve generated source and heading addresses against the imported version and chapter', () => {
   const passage = 'The output is twice the input.';
@@ -54,4 +55,42 @@ test('planned dependencies attach only at their teaching heading with the pinned
   assert.match(section.markdown, /\[\[FIGURE:formulamechanism1\]\]/);
   assert.deepEqual(selectQuestionDemos([], { key: 'overview', markdown: section.markdown }, material, job), {});
   assert.deepEqual(selectQuestionDemos([], { key: 'mechanism', markdown: '### Another topic' }, material, job), {});
+});
+
+test('layout captions without punctuation win over prose references and pin the original table page', () => {
+  const pages = [
+    'Table 3. We summarize the key observations below.',
+    'Table 2   Comparison on held-out benchmarks.\nAlpha 12\nBeta 24\n\n' +
+      'Table 3   The metrics for the tool.\nAlpha 18\nBeta 20',
+  ];
+  const sources = sourcesIn(pages).filter(item => item.type === 'table');
+  assert.deepEqual(sources.map(({ number, page }) => [number, page]), [[2, 2], [3, 2]]);
+  const material = { pages, paper: { id: 'sensor' }, version: { id: 'revision' } };
+  const job = { interaction: { components: {}, demoDepth: 'core' } };
+  const section = { key: 'evidence', markdown: '### Compare methods\n\nThe tool affects both methods.' };
+  const proposal = {
+    kind: 'table', tableNumber: '3', question: 'How do the methods compare?', preparation: 'Compare the reported values.',
+    afterHeading: 'Compare methods', page: 1, quote: pages[0],
+  };
+  const selected = selectQuestionDemos([proposal, { ...proposal, tableNumber: '2' }], section, material, job);
+  const card = selected.tableevidence1;
+  assert.deepEqual(Object.values(selected).map(item => [item.tableNumber, item.status]), [[3, 'queued'], [2, 'queued']]);
+  assert.equal(card.evidence.page, 2);
+  assert.equal(card.source.caption, 'The metrics for the tool.');
+  const text = selectQuestionDemos([proposal], { ...section }, material,
+    { interaction: { components: {}, demoDepth: 'text' } });
+  assert.equal(text.tableevidence1.status, 'deferred');
+});
+
+test('deep read schedules no interactive work for text and caps automatic core graph and formula demos', () => {
+  const quote = 'The output is proportional to current.';
+  const material = { pages: [quote], paper: { id: 'sensor' }, version: { id: 'revision' } };
+  const selected = (depth, chapter) => selectQuestionDemos(['graph', 'formula', 'formula'].map((kind, index) => ({
+    kind, question: 'Question ' + index, preparation: quote, page: 1, quote, afterHeading: 'Response',
+  })), { key: chapter, markdown: '### Response\n\n' + quote }, material, { interaction: { components: {}, demoDepth: depth } });
+  const statuses = records => Object.values(records).map(record => record.status);
+  assert.deepEqual(statuses(selected('text', 'overview')), ['deferred', 'deferred', 'deferred']);
+  assert.deepEqual(statuses(selected('core', 'overview')), ['queued', 'deferred', 'deferred']);
+  assert.deepEqual(statuses(selected('core', 'mechanism')), ['deferred', 'queued', 'deferred']);
+  assert.deepEqual(statuses(selected('full', 'overview')), ['queued', 'queued', 'queued']);
 });

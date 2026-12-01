@@ -498,6 +498,7 @@ test('Windows reader preserves theme, submitted demos, retries and supplements t
     await reopened.goto(app.url + '/?paper=' + id + '&pdf=' + versionId);
     const evidencePage = await context.newPage();
     await evidencePage.goto(app.url + '/?paper=' + id + '&pdf=' + versionId + '&page=1');
+    await evidencePage.waitForFunction(() => document.querySelector('.pinned-pdf-page')?.naturalWidth > 0);
     const original = evidencePage.getByRole('link', { name: /PDF/i });
     const href = await original.getAttribute('href');
     assert.match(href, /#page=1$/);

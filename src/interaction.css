@@ -120,6 +120,7 @@
 .source-preview[open] summary::after { content: "−"; }
 .source-preview p { margin-block: 8px; }
 .source-preview img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); }
+.pinned-pdf-page { display: block; width: 100%; max-width: 58rem; height: auto; margin: 1rem 0; border: 1px solid var(--line); }
 @container (max-width: 540px) {
   .module-detail, .lab-stage { grid-template-columns: minmax(0,1fr); }
   .reading-card .lab-inputs { order: -1; }

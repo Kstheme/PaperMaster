@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -6,6 +7,10 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import { createApp } from '../server/http.js';
+import { importPaperVersion } from '../server/import.js';
+import { openLibrary } from '../server/library.js';
+import { figureRecord } from '../server/reading-figures.js';
+import { createReadingService } from '../server/reading.js';
 import { pdf } from './fixtures/pdf.js';
 
 test('Deep read streams during repository discovery and keeps its opening through cancelled, interrupted and timed-out planning', { timeout: 15_000 }, async t => {
@@ -44,7 +49,7 @@ test('Deep read streams during repository discovery and keeps its opening throug
         onDelta(JSON.stringify({ markdown: opening }));
         return { text: JSON.stringify({ markdown: opening }) };
       }
-      assert.ok(prompt.includes('Assigned relationships: []'));
+      assert.ok(prompt.includes('demonstrations:'));
       return { text: JSON.stringify({ markdown: 'The final chapter explains the measured gain.' }) };
     },
   };
@@ -117,4 +122,70 @@ test('Deep read streams during repository discovery and keeps its opening throug
   assert.equal(completed.sections.length, 6);
   assert.equal(completed.draft, undefined);
   assert.deepEqual(completed.interaction.relationshipPlan, []);
+});
+
+test('deep read keeps its chapter prompts and generates each core table once across chapters', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'papermaster-reading-interaction-'));
+  const library = await openLibrary(directory);
+  const connectionId = randomUUID();
+  library.put('connections', { id: connectionId, provider: 'codex', model: 'fixture' });
+  library.put('settings', { id: 'language', interface: 'en', generation: 'en' });
+  const chapters = [];
+  const components = [];
+  const comparison = 'The experiment reports two directly comparable groups under the same conditions.';
+  const sources = ['Reported sensor accuracy', 'Reported setting accuracy'];
+  const reader = createReadingService(library, {
+    resolveEffort: async () => undefined,
+    async generate(_connection, prompt, options) {
+      if (prompt.includes('Plan the hands-on parts')) return { text: '{"relationships":[]}' };
+      const component = /Component: (tableevidence[12])\b/.exec(prompt)?.[1];
+      if (component) {
+        components.push(component);
+        const { layout } = JSON.parse(prompt.split('\n\n').at(-1));
+        return { text: JSON.stringify({ title: 'Accuracy', claim: comparison, limitation: 'Same conditions only.',
+          columns: [{ id: 'accuracy', label: 'Accuracy' }], rows: ['Alpha 12', 'Beta 24'].map((text, i) => ({
+            line: Number(layout.split('\n').find(line => line.includes(text))?.split(':')[0]),
+            method: text.split(' ')[0], dataset: 'Sensor study', values: [(i + 1) * 12],
+          })) }) };
+      }
+      chapters.push({ prompt, maxTokens: options.maxTokens });
+      const mentioned = prompt.includes('Section: Experiments and evidence limits.') ? sources
+        : prompt.includes('Section: Limitations and open questions.') ? sources.slice(0, 1) : [];
+      const demonstrations = mentioned.map((quote, i) => ({
+        kind: 'table', tableNumber: i + 1, question: 'How do the groups compare?',
+        preparation: 'Compare the reported accuracy.', page: 1, quote, afterHeading: 'Results',
+      }));
+      return { text: JSON.stringify({ markdown: '### Results\n\n' + comparison, demonstrations }) };
+    },
+  });
+  t.after(async () => {
+    await reader.close();
+    library.close();
+    await rm(directory, { recursive: true, force: true, maxRetries: 3 });
+  });
+  const { paper, versionId } = await importPaperVersion(library, { sourceName: 'sensor.pdf',
+    bytes: pdf('Sensor study', [comparison, ...sources.flatMap((caption, i) => [
+      `Table ${i + 1}: ${caption}`, 'Alpha 12', 'Beta 24',
+    ])].join('\n')) });
+  const requests = [];
+  for (const demoDepth of ['text', 'core', 'full']) {
+    const { id } = await reader.start({ mode: 'deep', demoDepth, connectionId, papers: [{ id: paper.id, versionId }] });
+    for (let i = 0; i < 200 && ['queued', 'running'].includes(reader.get(id).status); i++) await delay(20);
+    const job = reader.get(id);
+    assert.equal(job.status, 'completed', job.error);
+    assert.equal(job.sections.length, 6);
+    requests.push(chapters.splice(0));
+    const status = demoDepth === 'text' ? 'deferred' : 'ready';
+    const keys = demoDepth === 'core' ? ['tableevidence1', 'tableevidence2', 'tablelimitations1']
+      : ['tableevidence1', 'tableevidence2'];
+    assert.deepEqual(Object.keys(job.interaction.components), keys);
+    assert.deepEqual(keys.map(key => figureRecord(job, key).status), keys.map(() => status));
+    assert.deepEqual(components.splice(0), demoDepth === 'text' ? [] : ['tableevidence1', 'tableevidence2']);
+    if (demoDepth === 'core') {
+      assert.equal(job.interaction.components.tablelimitations1.reusedTable, 'tableevidence1');
+      assert.deepEqual(figureRecord(job, 'tablelimitations1').data, figureRecord(job, 'tableevidence1').data);
+    }
+  }
+  assert.deepEqual(requests[0], requests[1]);
+  assert.deepEqual(requests[1], requests[2]);
 });

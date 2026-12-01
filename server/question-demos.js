@@ -2,6 +2,7 @@ import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import { validateEvidence } from './evidence.js';
 import { readingFigureParts } from './reading-markdown.js';
+import { citedTable, sourcesIn } from './interaction-source.js';
 
 // Give the model stable passage addresses without asking it to reproduce PDF typography.
 function sourceParagraphs(page) {
@@ -52,7 +53,9 @@ When following separate routes to a merge explains the method, include a graph q
 Put the most relevant question first. Each additional entry must answer a different, independent question.
 For each, name the actual quantities and calculation being prepared, and select the exact [pNbM] source paragraph that states the relationship. Return its address as sourceId without brackets. Use a short, self-contained relationship with a movable input and a derived observable; avoid relations the available operations cannot implement. Copy the heading of the relevant chapter paragraph into afterHeading.
 Place [[FIGURE:formula${chapter}1]] alone after the relevant paragraph for the first entry, replace formula with graph or table for those kinds. Use the 1-based entry index as the suffix.
-For a text-only chapter use demonstrations:[] and omit markers. Do not return controls or simulations in this response.`;
+For a chapter with no worthwhile demonstration use demonstrations:[] and omit markers. Do not return controls or simulations in this response.
+Complete the chapter's reading goal independently of the demonstration choices. Keep full explanations of the method, formulas and experimental comparisons in the relevant chapters. The prose must stand on its own even when the reader never generates a demonstration.
+When discussing reported results, include useful Markdown tables from verified values and cite their PDF pages. Propose a table comparison for each source table discussed in the key experiments or ablations, with its printed number and exact source passage.`;
 }
 
 function placeAtHeading(markdown, heading, key) {
@@ -67,6 +70,9 @@ function placeAtHeading(markdown, heading, key) {
   return markdown.slice(0, end).trimEnd() + '\n\n[[FIGURE:' + key + ']]\n\n' + markdown.slice(end);
 }
 
+const questionIdentity = (question, source, coreChapter) =>
+  source?.type === 'table' ? source.id + '/' + (coreChapter ?? question) : question;
+
 export function selectQuestionDemos(proposals, section, material, job) {
   proposals = Array.isArray(proposals) ? [...proposals] : [];
   for (const planned of job.interaction.relationshipPlan ?? []) {
@@ -77,12 +83,23 @@ export function selectQuestionDemos(proposals, section, material, job) {
     }
   }
   const pages = material.pages.map((text, index) => ({ text, page: index + 1 }));
+  const sources = job.interaction.sources ?? sourcesIn(material.pages);
   const keys = proposals.map((proposal, index) => {
     const kind = proposal?.kind ?? 'formula';
     return ['graph', 'formula', 'table'].includes(kind) ? kind + section.key + (index + 1) : undefined;
   });
   const markers = new Set(readingFigureParts(section.markdown, keys, false).map(part => part.key));
-  const questions = new Set(Object.values(job.interaction.components).map(record => record.question));
+  const depth = job.interaction.demoDepth;
+  const questions = new Set(Object.values(job.interaction.components).map(record =>
+    questionIdentity(record.question, record.source, depth === 'core' ? record.chapter : undefined)));
+  const coreTables = new Map();
+  if (depth === 'core') {
+    for (const [key, record] of Object.entries(job.interaction.components)) {
+      if (record.source?.type === 'table' && record.automatic && record.evidence) coreTables.set(record.source.id, key);
+    }
+  }
+  const automaticKinds = new Set(Object.entries(job.interaction.components)
+    .filter(([, record]) => record.automatic).map(([key]) => /^(graph|formula|table)/.exec(key)?.[1]));
   const selected = {};
   let hasPrimary = false;
   for (const [index, proposal] of proposals.entries()) {
@@ -90,18 +107,31 @@ export function selectQuestionDemos(proposals, section, material, job) {
     const question = proposal?.question;
     const preparation = proposal?.preparation;
     if (!key || typeof question !== 'string' || !question.trim() || question.length > 500 ||
-        typeof preparation !== 'string' || !preparation.trim() || preparation.length > 500 || questions.has(question.trim())) continue;
+        typeof preparation !== 'string' || !preparation.trim() || preparation.length > 500) continue;
+    const passage = addressedEvidence(proposal, pages) ?? { kind: 'paper', page: proposal.page, quote: proposal.quote };
+    const kind = proposal.kind ?? 'formula';
+    const table = kind === 'table' && citedTable(sources, { ...proposal, evidence: passage });
+    const identity = questionIdentity(question.trim(), table, depth === 'core' ? section.key : undefined);
+    if (questions.has(identity)) continue;
     if (!markers.has(key)) {
       const placed = placeAtHeading(section.markdown, proposal.afterHeading, key);
       if (!placed) continue;
       section.markdown = placed;
     }
-    questions.add(question.trim());
-    const [evidence] = validateEvidence([addressedEvidence(proposal, pages) ?? { kind: 'paper', page: proposal.page, quote: proposal.quote }],
+    questions.add(identity);
+    const [evidence] = validateEvidence(table ? [
+      { kind: 'paper', page: table.page, quote: table.caption, label: table.caption }, passage,
+    ] : [passage],
       { material, pages, includeQuote: true });
+    const reusedTable = depth === 'core' && table ? coreTables.get(table.id) : undefined;
+    const automatic = depth !== 'text' && (depth !== 'core' || kind === 'table' ||
+      !automaticKinds.has(kind) && (kind === 'graph' && section.key === 'overview' || kind === 'formula' && section.key === 'mechanism'));
+    if (evidence && automatic) automaticKinds.add(kind);
+    if (depth === 'core' && table && evidence && !reusedTable) coreTables.set(table.id, key);
     selected[key] = { chapter: section.key, question: question.trim(), preparation: preparation.trim(),
-      ...(key.startsWith('table') && { tableNumber: proposal.tableNumber }),
-      evidence, primary: Boolean(evidence && !hasPrimary), status: evidence ? 'queued' : 'unavailable',
+      ...(key.startsWith('table') && { tableNumber: table?.number ?? proposal.tableNumber, ...(table && { source: table }) }),
+      ...(depth && { automatic: automatic && !reusedTable }), evidence, primary: Boolean(evidence && !hasPrimary),
+      ...(reusedTable ? { reusedTable } : { status: evidence ? (automatic ? 'queued' : 'deferred') : 'unavailable' }),
       ...(!evidence && { missingEvidence: pages.some(page => page.page === proposal.page) ? 'quote' : 'page' }) };
     if (evidence) hasPrimary = true;
   }

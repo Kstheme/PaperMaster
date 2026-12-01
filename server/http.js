@@ -13,9 +13,9 @@ import { AppError, requiredText } from './errors.js';
 import { attachRepository, importPaper, importPaperVersion, loadPaper, PDF_LIMIT } from './import.js';
 import { connectionInUse, createReadingService, modes } from './reading.js';
 import { readingFigureParts, splitReadingMarkdown } from './reading-markdown.js';
-import { components, figureChapter, figureKeys } from './reading-figures.js';
+import { components, figureChapter, figureKeys, figureRecord } from './reading-figures.js';
 import { calculateDemo } from './interaction-math.js';
-import { prepareSource } from './interaction-source.js';
+import { prepareSource, renderPdfPage } from './interaction-source.js';
 import { modelServices, providers } from './providers.js';
 import { readerEvidenceMarkdown, matchesSnapshot, graphCodeEvidence, paperIdentity, paperLocation, evidenceMarkdown, markdownText, uuid as idPattern } from './evidence.js';
 import { followupService } from './followups.js';
@@ -121,6 +121,7 @@ async function route(req, res, url, { library, reader, models, supplementDemo, f
       defaultConnection: library.get('settings', 'default')?.connectionId,
       jobs: library.all('jobs').filter(job => job.mode !== 'feedback').map(({ id, references, mode, status, updated, sections, interaction }) => ({
         id, references, mode, status, updated, interactive: Boolean(interaction),
+        ...(interaction?.demoDepth && { demoDepth: interaction.demoDepth }),
         sections: sections.filter(item => item.markdown).map(({ key, title }) => ({ key, title })),
       })),
       providers, language: readLanguage(library), firstReadingSkipped: readFirstReading(library),
@@ -215,6 +216,17 @@ async function route(req, res, url, { library, reader, models, supplementDemo, f
       res.setHeader('Content-Disposition', contentDisposition('inline', version.name));
       res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
       return pipeline(createReadStream(library.path(id, version.id + '.pdf')), res);
+    }
+    if (action === 'pdf-page' && method === 'GET') {
+      const version = paper.versions.find(item => item.id === member);
+      const page = Number(url.searchParams.get('page'));
+      if (!version || !Number.isInteger(page) || page < 1 || page > version.pages) {
+        throw new AppError('找不到指定 PDF 版本的页码。', 404);
+      }
+      const png = await renderPdfPage(await readFile(library.path(id, version.id + '.pdf')), page, signal);
+      res.setHeader('Content-Type', 'image/png');
+      res.setHeader('Content-Length', png.length);
+      return res.end(png);
     }
     if (action === 'note' && method === 'GET') return json(res, await readNote(library, id));
     if (action === 'note' && method === 'PUT') {
@@ -568,7 +580,7 @@ function exportJob(library, job, key, title = true) {
     return link && item.quote ? link + ' · ' + markdownText(item.quote) : link;
   };
   function describeFigure(name) {
-    const record = job.interaction.components[name];
+    const record = figureRecord(job, name);
     const data = record?.data;
     if (record?.status === 'unavailable') return [record.error || '未能核对该演示所需的原文依据。'];
     if (!data) return ['#### ' + (record?.question ?? components[name]) + ' · 待补齐', record?.error || '尚未生成'];
@@ -603,7 +615,7 @@ function exportJob(library, job, key, title = true) {
             ...(block.evidence || []).map(citation).filter(Boolean), guide?.reuse && '可复用做法 · ' + guide.reuse];
         }
         if (!part.key) return [part.markdown];
-        const record = job.interaction.components[part.key];
+        const record = figureRecord(job, part.key);
         const source = record?.source;
         return [record?.question, ...describeFigure(part.key), record?.missingMaterial, record?.evidence && citation(record.evidence),
           source && citation(paperLocation(paperIdentity(papers[0]), source.page, source.caption))];

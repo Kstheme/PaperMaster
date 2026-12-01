@@ -7,7 +7,7 @@ import { graphCodeEvidence, matchesSnapshot, numberedExcerpt, readerEvidenceHref
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { BookOpen, Check, Pause, Play, RotateCcw } from 'lucide-react';
 import { DemoSupplement } from './demo-supplement.jsx';
-import { figureChapter } from '../server/reading-figures.js';
+import { figureChapter, figureRecord } from '../server/reading-figures.js';
 import { needsDemoSupplement, readChapterDemo } from '../server/chapter-demo.js';
 import { api } from './api.js';
 import { FormulaWorkbench } from './formula-lab.jsx';
@@ -35,18 +35,20 @@ const working = job => ['queued', 'running'].includes(job.status);
 
 export function ReadingFigure({ name, job, repo, supplements, onRetry, busy, onNote, onTool }) {
   const { t } = useLocale();
-  const record = job.interaction.components[name];
+  const record = figureRecord(job, name);
+  const generationKey = record?.reusedTable ?? name;
   const original = record?.status === 'ready' ? record.data : undefined;
   const graph = job.interaction.components.graph?.data ?? job.interaction.components.graphDetail?.data;
   const data = name.startsWith('formula') ? readChapterDemo(original, t, graph) : original;
   const source = record?.source ? <SourcePreview source={record.source} job={job}/> : null;
-  const ask = () => onTool([data.title, data.latex, data.claim, record.source?.caption].filter(Boolean).join('\n'), { component: name });
+  const ask = () => onTool([data.title, data.latex, data.claim, record.source?.caption].filter(Boolean).join('\n'), { component: generationKey });
   const figureName = record?.question ?? t('figure.' + name);
   const linked = new URLSearchParams(window.location.search);
   const initialStep = linked.get('job') === job.id && linked.get('component') === name ? linked.get('step') : null;
   const section = figureChapter(job, name);
   const supplement = !data && supplements && (supplements.records?.[section + '/' + name] || needsDemoSupplement({ key: section }, name, repo, job));
-  const evidence = record?.evidence ? <><EvidenceLinks items={[record.evidence]}/>{source}</> : source;
+  const evidence = name.startsWith('table') && source ? source
+    : record?.evidence ? <><EvidenceLinks items={[record.evidence]}/>{source}</> : source;
   const readyView = data && (name.startsWith('graph')
     ? <AnimatedGraph key={job.id + name} graph={data} name={figureName} repo={repo} initialStep={initialStep}
       onTool={onTool && ((text, context) => onTool(text, { ...context, component: name }))} evidence={evidence}/>
@@ -58,8 +60,15 @@ export function ReadingFigure({ name, job, repo, supplements, onRetry, busy, onN
   if (job.interaction.questionDemos) {
     return <QuestionDemo key={name} name={name} primary={record.primary || (linked.get('job') === job.id && linked.get('component') === name)} question={record.question} status={record.status}>
       {data ? readyView
-        : record.status === 'unavailable' ? <p>{record.error || t(record.missingEvidence === 'quote' ? 'questionQuoteMissing' : 'paperEvidenceMissing')}</p>
-        : record.status === 'failed' && !(working(job) && job.onlyComponent === name) ? <ComponentState name={name} record={record} job={job} onRetry={onRetry} canRetry={!busy && !working(job)}/>
+        : record.status === 'deferred' ? <div>
+          <p>{record.preparation}</p>
+          <Button disabled={busy || working(job)} onClick={() => onRetry(generationKey)}>{t('generateLocalDemo')}</Button>
+        </div>
+        : record.status === 'unavailable' ? <div>
+          <p>{record.error || t(record.missingEvidence === 'quote' ? 'questionQuoteMissing' : 'paperEvidenceMissing')}</p>
+          {name.startsWith('table') && record.evidence && <Button disabled={busy || working(job)} onClick={() => onRetry(generationKey)}>{t('retryComponentNamed', { name: t('experimentCard') })}</Button>}
+        </div>
+        : record.status === 'failed' && !(working(job) && job.onlyComponent === generationKey) ? <ComponentState name={name} record={record} job={job} onRetry={() => onRetry(generationKey)} canRetry={!busy && !working(job)}/>
         : <p role="status">{working(job) ? t('preparingDemo', { preparation: record.preparation }) : t('componentMissing')}</p>}
       {!data && evidence && ['failed', 'unavailable'].includes(record.status) && <EvidenceCard>{evidence}</EvidenceCard>}
       {data && record.missingMaterial && <p>{record.missingMaterial}</p>}

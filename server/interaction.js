@@ -1,7 +1,7 @@
 import { AppError } from './errors.js';
 import { array, bad, markGuidance, parseDemo, required, text, unique } from './interaction-schema.js';
 import { demoOperations } from './interaction-math.js';
-import { prepareSource, sourcesIn } from './interaction-source.js';
+import { citedTable, prepareSource, sourcesIn } from './interaction-source.js';
 import { components, figureChapter } from './reading-figures.js';
 import { numberedExcerpt, validateEvidence } from './evidence.js';
 import { repositoryContext, stepEvidence, stepSourcePrompt } from './repository-reading.js';
@@ -161,9 +161,9 @@ export async function generateInteraction({ library, models, connection, job, ma
   const table = !formula && !layout;
   const previous = job.interaction.components[key]?.source;
   const sourceId = previous?.id || graph?.sources?.[key];
-  const source = sources.find(item => item.id === sourceId) ??
-    (selected ? sources.find(item => item.page === selected.evidence.page &&
-      (table ? item.type === 'table' && item.number === selected.tableNumber : layout && item.type === 'figure' && selected.evidence.quote.includes(item.caption)))
+  const source = (selected && table ? citedTable(sources, selected) : sources.find(item => item.id === sourceId)) ??
+    (selected ? sources.find(item => item.page === selected.evidence?.page &&
+      layout && item.type === 'figure' && selected.evidence.quote.includes(item.caption))
       : key === 'graph' ? sources.find(item => item.type === 'figure')
       : key === 'graphDetail' ? sources.find(item => item.type === 'figure' && item.id !== job.interaction.components.graph?.source?.id)
       : key === 'main' ? sources.find(item => item.type === 'table')
