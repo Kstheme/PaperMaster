@@ -1,8 +1,8 @@
 {
   "name": "papermaster-reader",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "A local research reading workspace for connecting papers, source code, experiments, and notes",
-  "homepage": "https://github.com/Kstheme/PaperMaster#readme",
+  "homepage": "https://kstheme.github.io/PaperMaster/",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Kstheme/PaperMaster.git"
@@ -33,7 +33,10 @@
     "docs/images/flow-*.gif",
     "docs/images/repository-workbench.webp",
     "docs/images/visual-scaffolding-skim.gif",
-    "docs/images/visual-scaffolding-formula.gif"
+    "docs/images/visual-scaffolding-formula.gif",
+    "docs/brand/papermaster-hero.svg",
+    "docs/interactive-reading-design.md",
+    "docs/platform-design.md"
   ],
   "scripts": {
     "test:construction": "npm run build && node --test browser/construction.js test/construction.test.js",
@@ -56,7 +59,7 @@
     "lucide-react": "^0.468.0",
     "mafs": "^0.21.0",
     "motion": "14.14.0",
-    "pdfjs-dist": "^5.4.0",
+    "pdfjs-dist": "^6.5.438",
     "radix-ui": "^1.8.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

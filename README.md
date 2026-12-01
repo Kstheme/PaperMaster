@@ -1,33 +1,41 @@
+![PaperMaster — a paper, a measured angle, and a research note](docs/brand/papermaster-hero.svg)
+
 # PaperMaster
 
 **Follow a research idea from paper to implementation.**
 
-[简体中文](README.zh-CN.md) · [Install](#install) · [Tutorial](#tutorial) · [Releases](https://github.com/Kstheme/PaperMaster/releases) · [Homepage](https://kstheme.github.io/PaperMaster/)
+[简体中文](README.zh-CN.md) · [Try Draw2Think](https://kstheme.github.io/PaperMaster/#tour) · [Quick start](#quick-start) · [Tutorial](#tutorial) · [Releases](https://github.com/Kstheme/PaperMaster/releases)
 
-PaperMaster is a local reading workspace. Import your own paper, read it in Chinese or English, and keep the passages, questions, and methods you decide are worth saving. The library stays on your machine.
+PaperMaster is a local paper-reading workspace. Import a PDF or arXiv paper, explore its methods with interactive figures and equations, trace the implementation at a pinned commit, and keep source-linked notes.
 
-![PaperMaster showing the Draw2Think repository walkthrough, with a geometry demo, implementation steps, and source links](docs/images/repository-workbench.webp)
+![The Draw2Think geometry demo in PaperMaster, with implementation steps and source links](docs/images/repository-workbench.webp)
 
-*Repository reading for Draw2Think. One teaching sample connects the paper's state and observation model to the code that returns an angle.*
+*Draw2Think repository reading. Set the ray to 285°, see why the implementation returns 75°, then open the paper and source code.*
 
-## Install
+## Quick start
 
-You need **Node.js 22.16 or later**. Repository reading also needs **Git**.
+Use **Node.js 22.16+**. Install **Git** for repository reading.
 
 ```sh
 npm install -g papermaster-reader@latest
 papermaster
 ```
 
-The terminal prints a local address, usually `http://127.0.0.1:43947`, and opens it. To install one GitHub release instead of the latest package, download `papermaster-reader-<version>.tgz` from [Releases](https://github.com/Kstheme/PaperMaster/releases) and run `npm install -g ./papermaster-reader-<version>.tgz`. On Windows, use `npm.cmd` and `papermaster.cmd` if PowerShell blocks the shims.
+1. Open the local address printed in the terminal, usually `http://127.0.0.1:43947`.
+2. Import a PDF with extractable text or paste an arXiv link, then configure **Model connection**.
+3. Choose **Skim** for an overview, go straight to a deep read, or select **Repository reading** for a paper with a public GitHub repository.
 
-A second library uses its own directory and port:
+The reading modes below are documented for npm **0.5.2**. To install a specific GitHub release, download its `.tgz` and run `npm install -g ./papermaster-reader-<version>.tgz`. If PowerShell blocks the Windows shims, use `npm.cmd` and `papermaster.cmd`. Run `papermaster --help` for data-directory, port, and browser options.
 
-```sh
-papermaster --data-dir ./my-library --port 43948
-```
+## From reading to evidence
 
-`papermaster --help` lists the flags. `--no-open` skips the browser.
+| What you want to do | What you can do in PaperMaster |
+| --- | --- |
+| Understand a method | Explore an architecture, vary equation inputs, compare reported results, or check your understanding with guided exercises. |
+| Check the implementation | Follow a teaching step to the corresponding source lines at a pinned commit. |
+| Keep what you can revisit | Add annotations and follow-up excerpts to the main note, or organize methods and evidence across papers and export a confirmed snapshot. |
+
+Your library lives on your machine. During generation, relevant paper material and selected source excerpts are sent to your chosen model according to your reading settings.
 
 ## Tutorial
 
@@ -50,6 +58,7 @@ Open **Model connection** in the top bar.
 | Provider | What you need |
 | --- | --- |
 | Codex subscription | Codex CLI installed, then `codex login` |
+| OpenCode | Install OpenCode v2 and configure a model there. PaperMaster uses the local OpenCode connection. |
 | OpenAI, Claude, or Gemini API | Model name, and an API key in the system credential store or an environment variable ending in `API_KEY` |
 | OpenAI-compatible endpoint | HTTPS base URL, or HTTP on localhost |
 
@@ -67,11 +76,12 @@ On the paper's **Read** tab, pick one mode. They do not have to be done in order
 | --- | --- |
 | **Skim** | You want the paper in one pass |
 | **Deep reading** | You want the method, formulas, and experiments, with interactive cards |
+| **Guided deep read** | You want a reading plan, practice questions, and feedback on your understanding |
 | **Repository reading** | The paper has a public GitHub repository, and you want the implementation at one commit |
 
-Turn on interactive figures for a deep reading when you want architecture, formula, and experiment cards in the chapter. For repository reading, paste the repository URL. The commit is stored with that reading record.
+A deep read can be text-only, core interactive, or detailed interactive. Interactive levels can include architecture, formula, and experiment cards where the material supports them. For repository reading, paste the repository URL. The commit is stored with that reading record.
 
-**Guided reading**, **multi-paper comparison**, and **standalone questions** are not in the launcher yet. **Ask about this** from a finished chapter is available.
+**Multi-paper comparison** and **standalone questions** are not in the launcher yet. Topic method tables already support comparing methods across papers. **Ask about this** from a finished chapter is available.
 
 ### 4. Use the cards
 
@@ -135,7 +145,13 @@ Select rows, **Preview delivery**, then confirm. **Note export** and **Auto Rese
 
 Generation sends the relevant paper excerpts, and for repository reading the selected source excerpts, to the provider you chose. Sending figure crops is optional on the reading form.
 
-## Develop from source
+## Architecture and contributing
+
+React and Vite provide the browser UI. The local Node.js service handles imports, reading jobs, and library access. Generation uses your selected model connection.
+
+Run and verify changes locally before opening a pull request. Include reproduction steps when reporting an issue.
+
+### Develop from source
 
 ```sh
 git clone https://github.com/Kstheme/PaperMaster.git

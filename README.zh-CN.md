@@ -1,33 +1,41 @@
+![PaperMaster 品牌图形，连接论文、角度观测和研究笔记](docs/brand/papermaster-hero.svg)
+
 # PaperMaster
 
 **从论文的方法，读到仓库里的实现。**
 
-[English](README.md) · [安装](#安装) · [教程](#教程) · [版本发布](https://github.com/Kstheme/PaperMaster/releases) · [项目主页](https://kstheme.github.io/PaperMaster/)
+[English](README.md) · [体验 Draw2Think](https://kstheme.github.io/PaperMaster/?lang=zh-CN#tour) · [快速开始](#快速开始) · [使用教程](#教程) · [版本发布](https://github.com/Kstheme/PaperMaster/releases)
 
-PaperMaster 是本地的论文阅读工作台。导入自己的论文，用中文或英文阅读，把你决定留下的段落、追问和方法存在这台机器上。
+PaperMaster 是本地的论文阅读工作台。导入 PDF 或 arXiv 论文，用可操作的图和公式理解方法，沿固定提交核对实现，再把有出处的发现留在主笔记里。
 
-![PaperMaster 的 Draw2Think 仓库精读界面，展示几何演示、实现步骤和源码链接](docs/images/repository-workbench.webp)
+![PaperMaster 的 Draw2Think 仓库精读界面，展示可调角度、实现步骤和源码链接](docs/images/repository-workbench.webp)
 
-*Draw2Think 的仓库精读。一个教学样本把论文里的状态与观测，连到实际返回角度的代码。*
+*Draw2Think 仓库精读。把射线的读数调到 285°，看看实现为什么返回 75°，再打开对应的论文和源码。*
 
-## 安装
+## 快速开始
 
-需要 **Node.js 22.16 或更新版本**。关联仓库精读还需要 **Git**。
+需要 **Node.js 22.16+**。关联仓库精读还需要 **Git**。
 
 ```sh
 npm install -g papermaster-reader@latest
 papermaster
 ```
 
-终端会打印本地地址，通常是 `http://127.0.0.1:43947`，并打开浏览器。如果要装某一份 GitHub 发布而不是最新的 npm 包，到 [Releases](https://github.com/Kstheme/PaperMaster/releases) 下载 `papermaster-reader-<版本>.tgz`，再运行 `npm install -g ./papermaster-reader-<版本>.tgz`。Windows 上如果 PowerShell 拦截脚本，改用 `npm.cmd` 和 `papermaster.cmd`。
+1. 打开终端显示的本地地址，通常是 `http://127.0.0.1:43947`。
+2. 导入可提取正文的 PDF，或粘贴 arXiv 链接，再配置「模型连接」。
+3. 选择「泛读」了解全篇，或直接进入精读。论文有公开 GitHub 仓库时，可以选择「关联仓库精读」。
 
-第二份论文库用自己的目录和端口：
+下文的阅读方式以 npm **0.5.2** 为准。要安装指定的 GitHub 版本，下载该版本的 `.tgz`，再执行 `npm install -g ./papermaster-reader-<版本>.tgz`。Windows 上如果 PowerShell 拦截脚本，可使用 `npm.cmd` 和 `papermaster.cmd`。运行 `papermaster --help` 查看论文库目录、端口和浏览器启动选项。
 
-```sh
-papermaster --data-dir ./my-library --port 43948
-```
+## 从理解到留痕
 
-`papermaster --help` 列出参数。`--no-open` 不自动打开浏览器。
+| 读者任务 | PaperMaster 中的操作 |
+| --- | --- |
+| 看懂论文里的方法 | 探索架构、改变公式输入、比较论文报告的实验结果，或用引导练习检查理解。 |
+| 核对仓库中的实现 | 沿教学步骤查看来源，在固定提交上打开对应的代码行。 |
+| 留下可回查的发现 | 将批注和追问摘录加入主笔记，用主题方法表整理跨论文的做法及证据，确认后导出快照。 |
+
+论文库保存在本机。生成时，相关论文材料和选定的源码片段会按阅读设置发送给你选择的模型。
 
 ## 教程
 
@@ -50,6 +58,7 @@ papermaster --data-dir ./my-library --port 43948
 | 服务 | 需要准备 |
 | --- | --- |
 | Codex 订阅 | 安装 Codex CLI，并运行 `codex login` |
+| OpenCode | 安装 OpenCode v2 并在其中配置模型。PaperMaster 通过本机 OpenCode 接入。 |
 | OpenAI、Claude 或 Gemini API | 模型名，以及放在系统凭证或环境变量里的密钥。环境变量名以 `API_KEY` 结尾 |
 | OpenAI 兼容端点 | HTTPS 的 Base URL。本机端点可以用 HTTP |
 
@@ -67,11 +76,12 @@ papermaster --data-dir ./my-library --port 43948
 | --- | --- |
 | **泛读** | 先把论文过一遍 |
 | **完整精读** | 看方法、公式和实验，并使用交互卡片 |
+| **引导精读** | 沿学习路线读论文，通过练习和反馈检验理解 |
 | **关联仓库精读** | 论文有公开 GitHub 仓库，要对照某一个提交上的实现 |
 
-完整精读时打开交互图，章节里才会出现架构、公式和实验卡片。关联仓库精读要填写仓库地址。这个提交会跟这条阅读记录存在一起。
+完整精读可选择「快速纯文本精读」「精简交互精读」或「精细交互精读」。交互档位可按材料生成架构、公式和实验卡片。关联仓库精读要填写仓库地址。这个提交会跟这条阅读记录存在一起。
 
-阅读入口里的「引导精读」「多篇比较」「专项解惑」还没有开放。已经写好的章节可以「就此追问」。
+阅读入口里的独立的「多篇比较」和「专项解惑」尚未开放。主题方法表已有跨论文的方法对照。已经写好的章节可以「就此追问」。
 
 ### 4. 使用卡片
 
@@ -135,7 +145,13 @@ papermaster --data-dir ./my-library --port 43948
 
 生成时会把相关论文片段发给你选的模型。关联仓库精读还会发送选定的源码片段。是否发送图表裁片，在开始阅读的表单里选择。
 
-## 从源码运行
+## 架构与贡献
+
+React 和 Vite 提供浏览器界面。本地 Node.js 服务处理导入、阅读任务和论文库访问。生成使用你选择的模型连接。
+
+提交 PR 前请在本地运行和验证。报告问题时请附可复现的步骤。
+
+### 从源码运行
 
 ```sh
 git clone https://github.com/Kstheme/PaperMaster.git
