@@ -59,7 +59,7 @@ papermaster
 | --- | --- |
 | Codex 订阅 | 安装 Codex CLI，并运行 `codex login` |
 | OpenCode | 安装 OpenCode v2 并在其中配置模型。PaperMaster 通过本机 OpenCode 接入。 |
-| Claude Code | 安装 [Claude Code CLI](https://code.claude.com/docs/en/setup)，在 [CC Switch](https://cc-switch.atomgit.com/en/user-manual/5-faq/5.1-config-files.html) 中启用提供方。模型留空时沿用本机默认值，也可以单独配置 Anthropic Console API Key |
+| Claude Code | 安装 [Claude Code CLI](https://code.claude.com/docs/en/setup)，在 [CC Switch](https://cc-switch.atomgit.com/en/user-manual/5-faq/5.1-config-files.html) 中启用提供方。可从列表选择、沿用本机默认模型或手动输入模型名，也可以单独配置 Anthropic Console API Key |
 | Antigravity CLI | 安装 [Antigravity CLI](https://antigravity.google/docs/cli/headless/)，运行 `agy` 完成 Google 登录，再回到 PaperMaster 选择模型 |
 | OpenAI、Claude 或 Gemini API | 模型名，以及放在系统凭证或环境变量里的密钥。环境变量名以 `API_KEY` 结尾 |
 | OpenAI 兼容端点 | HTTPS 的 Base URL。本机端点可以用 HTTP |

@@ -9,6 +9,8 @@ const commands = {
   'claude-code': { binary: 'claude', override: 'PAPERMASTER_CLAUDE_CODE_PATH', label: 'Claude Code' },
   antigravity: { binary: 'agy', override: 'PAPERMASTER_ANTIGRAVITY_PATH', label: 'Antigravity CLI' },
 };
+const claudeArgs = ['--bare', '--print', '--no-session-persistence', '--strict-mcp-config',
+  '--disable-slash-commands', '--output-format', 'stream-json', '--verbose', '--tools', '', '--disallowed-tools', '*'];
 
 export const isCliModel = provider => Object.hasOwn(commands, provider);
 const modelId = /^[a-z\d][a-z\d._:/-]{0,179}$/i;
@@ -23,7 +25,7 @@ export function cliModelId(model, { claude = false, allowDefault = false } = {})
   return id;
 }
 
-const claudeProviderVariable = /^ANTHROPIC_(?:API_KEY|AUTH_TOKEN|BASE_URL|CUSTOM_HEADERS|MODEL|DEFAULT_(?:HAIKU|SONNET|OPUS|FABLE)_MODEL(?:_NAME|_DESCRIPTION)?)$/i;
+const claudeProviderVariable = /^ANTHROPIC_(?:API_KEY|AUTH_TOKEN|BASE_URL|CUSTOM_HEADERS|MODEL|DEFAULT_MODEL|DEFAULT_(?:HAIKU|SONNET|OPUS|FABLE)_MODEL(?:_NAME|_DESCRIPTION)?)$/i;
 
 async function localClaudeProvider() {
   const path = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'settings.json');
@@ -44,6 +46,39 @@ async function localClaudeProvider() {
     throw new AppError('本机 Claude Code 未配置提供方密钥。请在 CC Switch 中启用提供方。', 424, 'cli_local_auth');
   }
   return env;
+}
+
+function claudeEnvironment(directory, providerEnv) {
+  // Keep hooks, plugins and subscription sessions outside the temporary profile.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => (
+    !/^(ANTHROPIC_.*|CLAUDE_CONFIG_DIR|CLAUDE_CODE_(?:OAUTH_TOKEN|USE_.*|SETTINGS)|CLAUDECODE)$/i.test(name)
+  )));
+  return { ...env, ...providerEnv, CLAUDE_CONFIG_DIR: directory };
+}
+
+function claudeCatalogModels(rows, providerEnv) {
+  const models = new Map();
+  const add = (id, label) => {
+    if (typeof id !== 'string' || id === 'default' || id.length > 180 || !claudeModel.test(id)) return;
+    const key = id.replace(/\[1m\]$/i, '[1m]');
+    const previous = models.get(key);
+    const name = typeof label === 'string' && label.trim() ? label.trim().slice(0, 180) : undefined;
+    models.set(key, { id: previous?.id ?? id, label: name ?? previous?.label ?? id });
+  };
+  // The picker can collapse several pinned provider models into family aliases.
+  add(providerEnv.ANTHROPIC_MODEL || providerEnv.ANTHROPIC_DEFAULT_MODEL);
+  for (const family of ['SONNET', 'OPUS', 'HAIKU', 'FABLE']) {
+    const name = 'ANTHROPIC_DEFAULT_' + family + '_MODEL';
+    add(providerEnv[name], providerEnv[name + '_NAME']);
+  }
+  for (const row of rows) {
+    if (providerEnv.ANTHROPIC_BASE_URL && /^(sonnet|opus|haiku|fable)(\[1m\])?$/i.test(row?.value)) {
+      const family = row.value.split('[')[0].toUpperCase();
+      if (!providerEnv['ANTHROPIC_DEFAULT_' + family + '_MODEL']) continue;
+    }
+    add(row?.value, row?.displayName);
+  }
+  return { models: [...models.values()] };
 }
 
 function cliError(provider, detail = '') {
@@ -116,12 +151,31 @@ export function cliModels(spawnProcess = spawn) {
     });
   }
 
+  async function claudeCatalog(signal) {
+    const providerEnv = await localClaudeProvider();
+    return workspace(async directory => {
+      const env = claudeEnvironment(directory, { ...providerEnv, CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY: '1' });
+      const args = [...claudeArgs, '--input-format', 'stream-json'];
+      const request = { type: 'control_request', request_id: 'papermaster-models', request: { subtype: 'initialize' } };
+      let rows;
+      await run('claude-code', directory, args, { signal, env, input: JSON.stringify(request) + '\n', onLine(line) {
+        if (!line.trim()) return;
+        let data;
+        try { data = JSON.parse(line); } catch { return; }
+        if (data.type === 'control_response' && data.response?.request_id === request.request_id) {
+          if (data.response.subtype !== 'success') throw cliError('claude-code', String(data.response.error ?? ''));
+          rows = data.response.response?.models;
+        }
+      } });
+      if (!Array.isArray(rows)) throw new AppError('Claude Code 没有返回模型列表。', 502, 'claude_catalog');
+      return claudeCatalogModels(rows, providerEnv);
+    });
+  }
+
   async function generate(provider, { model, prompt, signal, onDelta, key, useLocalClaude }) {
     return workspace(async directory => {
       const claude = provider === 'claude-code';
-      const args = claude ? ['--bare', '--print', '--no-session-persistence', '--strict-mcp-config',
-        '--disable-slash-commands', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
-        '--tools', '', '--disallowed-tools', '*']
+      const args = claude ? [...claudeArgs, '--include-partial-messages']
         : ['--input-format', 'stream-json', '--output-format', 'stream-json', '--disable-slash-commands',
           '--print-timeout', '230s', '--model', cliModelId(model)];
       let input = prompt;
@@ -130,12 +184,7 @@ export function cliModels(spawnProcess = spawn) {
         const selectedModel = cliModelId(model, { claude: true, allowDefault: useLocalClaude });
         if (selectedModel) args.push('--model', selectedModel);
         const providerEnv = useLocalClaude ? await localClaudeProvider() : { ANTHROPIC_API_KEY: key };
-        // Run the CLI in a fresh profile so user hooks, plugins and subscription sessions stay isolated.
-        env = { ...process.env };
-        for (const name of Object.keys(env)) {
-          if (/^(ANTHROPIC_.*|CLAUDE_CONFIG_DIR|CLAUDE_CODE_(?:OAUTH_TOKEN|USE_.*|SETTINGS)|CLAUDECODE)$/i.test(name)) delete env[name];
-        }
-        Object.assign(env, providerEnv, { CLAUDE_CONFIG_DIR: directory });
+        env = claudeEnvironment(directory, providerEnv);
       } else {
         env = { ...process.env, AGY_CLI_DISABLE_AUTO_UPDATE: 'true' };
         const settings = join(directory, 'reading-settings.json');
@@ -187,5 +236,5 @@ export function cliModels(spawnProcess = spawn) {
     });
   }
 
-  return { catalog, generate };
+  return { catalog, claudeCatalog, generate };
 }

@@ -272,6 +272,9 @@ async function route(req, res, url, { library, reader, models, supplementDemo, f
     if (id === 'antigravity' && action === 'models' && !member && method === 'GET') {
       return json(res, await models.listAntigravityModels(AbortSignal.any([signal, AbortSignal.timeout(25_000)])));
     }
+    if (id === 'claude-code' && action === 'models' && !member && method === 'GET') {
+      return json(res, await models.listClaudeCodeModels(AbortSignal.any([signal, AbortSignal.timeout(25_000)])));
+    }
     if (id === 'default' && method === 'PUT') {
       const connection = get('connections', (await body(req)).connectionId);
       return json(res, library.put('settings', { id: 'default', connectionId: connection.id }));
