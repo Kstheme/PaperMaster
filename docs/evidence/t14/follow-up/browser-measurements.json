@@ -1,0 +1,454 @@
+{
+  "job": "22320455-479f-4d2a-ad5a-4d13148b70b1",
+  "browser": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) T3CodeBeta/0.1.10 Chrome/152.0.7977.169 Electron/44.10.1 Safari/537.36",
+  "firstDrag": "A toward Q produced no change in the sampled controls. Excluded as a second setting.",
+  "verifiedDrag": {
+    "description": "Native pointer drag from A toward M. The input snapped to its allowed upper x bound.",
+    "events": [
+      [
+        "pointermove",
+        676.6800537109375,
+        461.0199890136719,
+        "ellipse",
+        "A"
+      ],
+      [
+        "pointerdown",
+        676.6800537109375,
+        461.0199890136719,
+        "ellipse",
+        "A"
+      ],
+      [
+        "pointermove",
+        683.4300537109375,
+        461.0199890136719,
+        "ellipse",
+        "A"
+      ],
+      [
+        "pointermove",
+        690.1800537109375,
+        461.0199890136719,
+        "line",
+        "sideAB"
+      ],
+      [
+        "pointermove",
+        696.9300537109375,
+        461.0199890136719,
+        "line",
+        "sideAB"
+      ],
+      [
+        "pointermove",
+        703.6800537109375,
+        461.0199890136719,
+        "line",
+        "sideAB"
+      ],
+      [
+        "pointermove",
+        710.4300537109375,
+        461.0199890136719,
+        "line",
+        "sideAB"
+      ],
+      [
+        "pointerup",
+        710.4300537109375,
+        461.0199890136719,
+        "line",
+        "sideAB"
+      ]
+    ]
+  },
+  "before": {
+    "board": [
+      530.4375,
+      258.5208435058594,
+      360,
+      360
+    ],
+    "inputs": {
+      "A x-coordinate (teaching example)": -1.5,
+      "A y-coordinate (teaching example)": -1,
+      "B x-coordinate (teaching example)": 1.5,
+      "B y-coordinate (teaching example)": -1,
+      "C x-coordinate (teaching example)": 1.5,
+      "C y-coordinate (teaching example)": 1,
+      "D x-coordinate (teaching example)": -1.5,
+      "D y-coordinate (teaching example)": 1
+    },
+    "points": {
+      "A": [
+        676.6875,
+        461.0208435058594,
+        "ellipse"
+      ],
+      "B": [
+        744.1875,
+        461.0208435058594,
+        "ellipse"
+      ],
+      "C": [
+        744.1875,
+        416.0208435058594,
+        "ellipse"
+      ],
+      "D": [
+        676.6875,
+        416.0208435058594,
+        "ellipse"
+      ],
+      "M": [
+        710.4375,
+        461.0208435058594,
+        "ellipse"
+      ],
+      "N": [
+        744.1875,
+        438.5208435058594,
+        "ellipse"
+      ],
+      "P": [
+        710.4375,
+        416.0208435058594,
+        "ellipse"
+      ],
+      "Q": [
+        676.6875,
+        438.5208435058594,
+        "ellipse"
+      ],
+      "diagonalAC": [
+        710.4375,
+        438.5208435058594,
+        "line"
+      ],
+      "diagonalBD": [
+        710.4375,
+        438.5208435058594,
+        "line"
+      ],
+      "sideAB": [
+        710.4375,
+        461.0208435058594,
+        "line"
+      ],
+      "sideBC": [
+        744.1875,
+        438.5208435058594,
+        "line"
+      ],
+      "sideCD": [
+        710.4375,
+        416.0208435058594,
+        "line"
+      ],
+      "sideDA": [
+        676.6875,
+        438.5208435058594,
+        "line"
+      ],
+      "sideMN": [
+        727.3125,
+        449.7708435058594,
+        "line"
+      ],
+      "sideNP": [
+        727.3125,
+        427.2708435058594,
+        "line"
+      ],
+      "sidePQ": [
+        693.5625,
+        427.2708435058594,
+        "line"
+      ],
+      "sideQM": [
+        693.5625,
+        449.7708435058594,
+        "line"
+      ]
+    },
+    "readouts": [
+      "M, midpoint of AB\n[0, -1]",
+      "N, midpoint of BC\n[1.5, 0]",
+      "P, midpoint of CD\n[0, 1]",
+      "Q, midpoint of DA\n[-1.5, 0]",
+      "Length of the difference between MN and half of AC\n0",
+      "Length of the difference between NP and half of BD\n0",
+      "Area of ABCD\n6",
+      "Area of MNPQ\n3",
+      "Area of MNPQ divided by area of ABCD\n0.5"
+    ],
+    "independent": {
+      "pixelsPerUnit": 22.5,
+      "coordinates": {
+        "A": [
+          -1.5,
+          -1
+        ],
+        "B": [
+          1.5,
+          -1
+        ],
+        "C": [
+          1.5,
+          1
+        ],
+        "D": [
+          -1.5,
+          1
+        ],
+        "M": [
+          0,
+          -1
+        ],
+        "N": [
+          1.5,
+          0
+        ],
+        "P": [
+          0,
+          1
+        ],
+        "Q": [
+          -1.5,
+          0
+        ]
+      },
+      "vectors": {
+        "N-M": [
+          1.5,
+          1
+        ],
+        "P-Q": [
+          1.5,
+          1
+        ],
+        "(C-A)/2": [
+          1.5,
+          1
+        ],
+        "P-N": [
+          -1.5,
+          1
+        ],
+        "Q-M": [
+          -1.5,
+          1
+        ],
+        "(D-B)/2": [
+          -1.5,
+          1
+        ]
+      },
+      "allMidpointsMatch": true,
+      "convexTurnCrossProducts": [
+        6.0,
+        6.0,
+        6.0,
+        6.0
+      ],
+      "outerShoelaceArea": 6.0,
+      "innerShoelaceArea": 3.0
+    }
+  },
+  "after": {
+    "board": [
+      530.4375,
+      258.5208435058594,
+      360,
+      360
+    ],
+    "inputs": {
+      "A x-coordinate (teaching example)": -0.75,
+      "A y-coordinate (teaching example)": -1,
+      "B x-coordinate (teaching example)": 1.5,
+      "B y-coordinate (teaching example)": -1,
+      "C x-coordinate (teaching example)": 1.5,
+      "C y-coordinate (teaching example)": 1,
+      "D x-coordinate (teaching example)": -1.5,
+      "D y-coordinate (teaching example)": 1
+    },
+    "points": {
+      "A": [
+        693.5625,
+        461.0208435058594,
+        "ellipse"
+      ],
+      "B": [
+        744.1875,
+        461.0208435058594,
+        "ellipse"
+      ],
+      "C": [
+        744.1875,
+        416.0208435058594,
+        "ellipse"
+      ],
+      "D": [
+        676.6875,
+        416.0208435058594,
+        "ellipse"
+      ],
+      "M": [
+        718.875,
+        461.0208435058594,
+        "ellipse"
+      ],
+      "N": [
+        744.1875,
+        438.5208435058594,
+        "ellipse"
+      ],
+      "P": [
+        710.4375,
+        416.0208435058594,
+        "ellipse"
+      ],
+      "Q": [
+        685.125,
+        438.5208435058594,
+        "ellipse"
+      ],
+      "diagonalAC": [
+        718.875,
+        438.5208435058594,
+        "line"
+      ],
+      "diagonalBD": [
+        710.4375,
+        438.5208435058594,
+        "line"
+      ],
+      "sideAB": [
+        718.875,
+        461.0208435058594,
+        "line"
+      ],
+      "sideBC": [
+        744.1875,
+        438.5208435058594,
+        "line"
+      ],
+      "sideCD": [
+        710.4375,
+        416.0208435058594,
+        "line"
+      ],
+      "sideDA": [
+        685.125,
+        438.5208435058594,
+        "line"
+      ],
+      "sideMN": [
+        731.53125,
+        449.7708435058594,
+        "line"
+      ],
+      "sideNP": [
+        727.3125,
+        427.2708435058594,
+        "line"
+      ],
+      "sidePQ": [
+        697.78125,
+        427.2708435058594,
+        "line"
+      ],
+      "sideQM": [
+        702,
+        449.7708435058594,
+        "line"
+      ]
+    },
+    "readouts": [
+      "M, midpoint of AB\n[0.375, -1]",
+      "N, midpoint of BC\n[1.5, 0]",
+      "P, midpoint of CD\n[0, 1]",
+      "Q, midpoint of DA\n[-1.125, 0]",
+      "Length of the difference between MN and half of AC\n0",
+      "Length of the difference between NP and half of BD\n0",
+      "Area of ABCD\n5.25",
+      "Area of MNPQ\n2.625",
+      "Area of MNPQ divided by area of ABCD\n0.5"
+    ],
+    "independent": {
+      "pixelsPerUnit": 22.5,
+      "coordinates": {
+        "A": [
+          -0.75,
+          -1
+        ],
+        "B": [
+          1.5,
+          -1
+        ],
+        "C": [
+          1.5,
+          1
+        ],
+        "D": [
+          -1.5,
+          1
+        ],
+        "M": [
+          0.375,
+          -1
+        ],
+        "N": [
+          1.5,
+          0
+        ],
+        "P": [
+          0,
+          1
+        ],
+        "Q": [
+          -1.125,
+          0
+        ]
+      },
+      "vectors": {
+        "N-M": [
+          1.125,
+          1
+        ],
+        "P-Q": [
+          1.125,
+          1
+        ],
+        "(C-A)/2": [
+          1.125,
+          1
+        ],
+        "P-N": [
+          -1.5,
+          1
+        ],
+        "Q-M": [
+          -1.5,
+          1
+        ],
+        "(D-B)/2": [
+          -1.5,
+          1
+        ]
+      },
+      "allMidpointsMatch": true,
+      "convexTurnCrossProducts": [
+        4.5,
+        6.0,
+        6.0,
+        4.5
+      ],
+      "outerShoelaceArea": 5.25,
+      "innerShoelaceArea": 2.625
+    }
+  },
+  "calibration": "Before dragging, the 3-unit horizontal distance AB measured 67.5 CSS pixels and the 2-unit vertical distance BC measured 45. The unchanged BC supplies the scale after dragging. Coordinates use the center of the square board, with y increasing upward.",
+  "coordinateTolerance": 0.03
+}

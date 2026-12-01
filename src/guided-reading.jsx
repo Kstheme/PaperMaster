@@ -1,3 +1,5 @@
+import { DisclosureTrigger } from './disclosure-trigger.jsx';
+import { Button } from '@animate-ui/react/primitives/buttons/button';
 import { EvidenceCard } from './evidence-card.jsx';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BookOpen, ClipboardList, MessagesSquare, Route } from 'lucide-react';
@@ -139,9 +141,9 @@ export function GuidedReading({ job, library, onError, onNote, overview }) {
   return <section className="guided-session" ref={session} aria-label={t('mode.guided')}>
     <nav className="guided-session-nav" aria-label={t('mode.guided')}>
       {views.filter(([id]) => id !== 'overview' || overview).map(([id, label, Icon]) =>
-        <button type="button" key={id} aria-pressed={id === view} onClick={() => openView(id)}>
+        <Button type="button" key={id} aria-pressed={id === view} onClick={() => openView(id)}>
           <Icon size={16} aria-hidden="true"/>{t(label)}
-        </button>)}
+        </Button>)}
     </nav>
     <div ref={panel} className="guided-session-body">
       <div hidden={view !== 'conversation'}>
@@ -153,7 +155,7 @@ export function GuidedReading({ job, library, onError, onNote, overview }) {
         <p className="guided-progress-summary" role="status">{t('guided.progress', { ...totals, mastered: totals.masteredModuleIds.length })}</p>
         <GuidedRoadmap {...{ plan, position, locked }} totals={{ ...totals, questions: progress }} repairing={Boolean(state?.repairStack?.length)}
           onNavigate={questionId => command('navigate', { questionId })} onCurrent={() => openView('conversation', 'guided-core-question')}/>
-        {plan.missing.length > 0 && <details className="guided-revision"><summary>{t('guided.missing')}</summary>
+        {plan.missing.length > 0 && <details className="guided-revision"><DisclosureTrigger>{t('guided.missing')}</DisclosureTrigger>
           <ul>{plan.missing.map(({ topic, reason }) => <li key={topic}>{t('guided.topic.' + topic)} · {reason}</li>)}</ul>
         </details>}
         <RouteRevision {...{ library, removable }} canAddPrerequisite={turn.canAddPrerequisite} disabled={locked} preferred={job.connectionId}
@@ -167,10 +169,10 @@ export function GuidedReading({ job, library, onError, onNote, overview }) {
           onReview={reviewQuestion} refresh={() => command('finish')} paperTitle={plan.paper.title}/>}
         {!report && <h2>{t('guided.report')}</h2>}
         <div className="actions">
-          {!totals.masteredAll && !difference && <button type="button" disabled={locked}
-            onClick={() => command('finish')}>{t(report ? 'guided.refreshReport' : 'guided.finish')}</button>}
-          {report && <button type="button" onClick={() => openView(position || totals.nextPosition ? 'conversation' : 'route')}>
-            {t(position || totals.nextPosition ? 'guided.continue' : 'guided.route')}</button>}
+          {!totals.masteredAll && !difference && <Button type="button" disabled={locked}
+            onClick={() => command('finish')}>{t(report ? 'guided.refreshReport' : 'guided.finish')}</Button>}
+          {report && <Button type="button" onClick={() => openView(position || totals.nextPosition ? 'conversation' : 'route')}>
+            {t(position || totals.nextPosition ? 'guided.continue' : 'guided.route')}</Button>}
         </div>
       </div>}
     </div>
@@ -185,7 +187,7 @@ function RouteRevision({ library, preferred, changes, removable, canAddPrerequis
   const adding = operation === 'add';
   return <>
     <details className="guided-revision">
-      <summary>{t('guided.reviseRoute')}</summary>
+      <DisclosureTrigger>{t('guided.reviseRoute')}</DisclosureTrigger>
       <form onSubmit={async event => {
         event.preventDefault();
         if (disabled || !detail.trim()) return;
@@ -210,11 +212,11 @@ function RouteRevision({ library, preferred, changes, removable, canAddPrerequis
         </select></label>}
         <label>{t('guided.routeDetail')}<textarea required rows="2" maxLength={1200} value={detail}
           onChange={event => setDetail(event.target.value)}/></label>
-        <button disabled={disabled || !detail.trim() || (adding ? !connectionId : !removable.length)}>{t('guided.applyRoute')}</button>
+        <Button disabled={disabled || !detail.trim() || (adding ? !connectionId : !removable.length)}>{t('guided.applyRoute')}</Button>
       </form>
     </details>
     {changes.length > 0 && <details className="guided-revision">
-      <summary>{t('guided.routeHistory')}</summary>
+      <DisclosureTrigger>{t('guided.routeHistory')}</DisclosureTrigger>
       <ol>{changes.toReversed().map(change => <li key={change.id}>
         <strong>{t('guided.reason.' + change.reason)}</strong> · {change.detail}
         {change.added.map(item => <p key={item.id}>{t('guided.routeAdded', { title: item.title })}</p>)}
@@ -247,22 +249,22 @@ function GuidedReport({ report, path, paperTitle, onError, onNote, difference, t
         { saved: difference.savedVerified, current: totals.verified, changed: difference.changedQuestionIds.length })}
         {totals.englishPending.length > 0 && <> {t('guided.englishRemaining', { count: totals.englishPending.length })}</>}</p>
       <div className="actions">
-        {reviewQuestionId && <button type="button" onClick={onReview}>{t('guided.viewUnverified')}</button>}
-        <button type="button" disabled={locked || busy} onClick={refresh}>{t('guided.refreshSavedReport')}</button>
+        {reviewQuestionId && <Button type="button" onClick={onReview}>{t('guided.viewUnverified')}</Button>}
+        <Button type="button" disabled={locked || busy} onClick={refresh}>{t('guided.refreshSavedReport')}</Button>
       </div>
     </div>}
     <Markdown>{report.intro}</Markdown>
     <div className="actions">
-      <button type="button" disabled={busy} onClick={() => run(async () => {
+      <Button type="button" disabled={busy} onClick={() => run(async () => {
         const blob = await api(path + '/guided-report?format=markdown', { blob: true });
         download(blob, paperTitle + ' · ' + report.title + '.md');
-      })}>{t('guided.downloadReport')}</button>
-      <button type="button" disabled={busy || !selected.length} onClick={() => run(async () => {
+      })}>{t('guided.downloadReport')}</Button>
+      <Button type="button" disabled={busy || !selected.length} onClick={() => run(async () => {
         await api(path + '/guided-report/note', { method: 'POST', json: { reportId: report.id, passageIds: selected } });
         setSelected([]);
         setSaved(true);
         onNote();
-      })}>{t('guided.addPassages')}</button>
+      })}>{t('guided.addPassages')}</Button>
       {saved && <span role="status">{t('addedToNote')}</span>}
     </div>
     <h3>{report.masteredTitle}</h3>

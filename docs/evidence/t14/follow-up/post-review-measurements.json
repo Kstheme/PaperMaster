@@ -1,0 +1,135 @@
+{
+  "job": "abeea931-ff43-46fe-b953-22ddafa3ba9a",
+  "versionId": "f8d652ff-196d-4507-b3e6-5be898e63f88",
+  "key": "formulaoverview1",
+  "source": {
+    "kind": "paper",
+    "paperId": "b1698574-481e-4d26-a1f9-28e2a5d1b173",
+    "versionId": "f8d652ff-196d-4507-b3e6-5be898e63f88",
+    "title": "Cyclic_quadrilaterals_corresp_to_a_given_Varignon_parallelogram.dvi",
+    "version": "Varignon.pdf",
+    "page": 1,
+    "quote": "Theorem 1.1   (Varignon Theorem, 1731) .   Let   ABCD   be a quadrilateral.\nIf   M, N, P, Q   are the midpoints of the sides   AB ,   BC ,   CD , and   DA   respec-\ntively, then   M N P Q   is a parallelogram and   2 T   [ M N P Q ] =   T   [ ABCD ] , where"
+  },
+  "href": "/?paper=b1698574-481e-4d26-a1f9-28e2a5d1b173&pdf=f8d652ff-196d-4507-b3e6-5be898e63f88&page=1",
+  "before": {
+    "input": {
+      "ax": -1,
+      "ay": -0.5,
+      "bx": 1,
+      "by": -0.5,
+      "cx": 1,
+      "cy": 0.5,
+      "dx": -1,
+      "dy": 0.5
+    },
+    "screen": {
+      "A": [
+        721,
+        522.78125
+      ],
+      "B": [
+        811,
+        522.78125
+      ],
+      "C": [
+        811,
+        477.78125
+      ],
+      "D": [
+        721,
+        477.78125
+      ],
+      "M": [
+        766,
+        522.78125
+      ],
+      "N": [
+        811,
+        500.28125
+      ],
+      "P": [
+        766,
+        477.78125
+      ],
+      "Q": [
+        721,
+        500.28125
+      ]
+    },
+    "ratio": 0.5,
+    "turns": [
+      -4050,
+      -4050,
+      -4050,
+      -4050
+    ],
+    "readouts": [
+      "[0, 0]",
+      "[0, 0]",
+      "2",
+      "1",
+      "0.5"
+    ]
+  },
+  "after": {
+    "input": {
+      "ax": -0.75,
+      "ay": -0.5,
+      "bx": 1,
+      "by": -0.5,
+      "cx": 1,
+      "cy": 0.5,
+      "dx": -1,
+      "dy": 0.5
+    },
+    "screen": {
+      "A": [
+        732.25,
+        522.78125
+      ],
+      "B": [
+        811,
+        522.78125
+      ],
+      "C": [
+        811,
+        477.78125
+      ],
+      "D": [
+        721,
+        477.78125
+      ],
+      "M": [
+        771.625,
+        522.78125
+      ],
+      "N": [
+        811,
+        500.28125
+      ],
+      "P": [
+        766,
+        477.78125
+      ],
+      "Q": [
+        726.625,
+        500.28125
+      ]
+    },
+    "ratio": 0.5,
+    "turns": [
+      -3543.75,
+      -4050,
+      -4050,
+      -3543.75
+    ],
+    "readouts": [
+      "[0, 0]",
+      "[0, 0]",
+      "1.875",
+      "0.9375",
+      "0.5"
+    ]
+  }
+}

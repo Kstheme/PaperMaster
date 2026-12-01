@@ -1,3 +1,4 @@
+import { Button } from '@animate-ui/react/primitives/buttons/button';
 import React, { useState } from 'react';
 import { api } from './api.js';
 import { useLocale } from './locale.jsx';
@@ -33,10 +34,10 @@ export function ZoteroNote({ paper, preferredVersion, disabled }) {
   }
 
   return <section className="zotero-note">
-    <button type="button" aria-expanded={open} disabled={busy || (disabled && !open)} onClick={() => {
+    <Button type="button" aria-expanded={open} disabled={busy || (disabled && !open)} onClick={() => {
       reset();
       setOpen(!open);
-    }}>{t('zoteroReturn')}</button>
+    }}>{t('zoteroReturn')}</Button>
     {open && <>
       <div className="actions">
         <label>{t('zoteroReturnSource')}
@@ -49,10 +50,10 @@ export function ZoteroNote({ paper, preferredVersion, disabled }) {
             </option>)}
           </select>
         </label>
-        <button type="button" disabled={busy || disabled} onClick={() => run(async () => {
+        <Button type="button" disabled={busy || disabled} onClick={() => run(async () => {
           reset();
           setPreview(await request('preview', selection));
-        })}>{t('zoteroReturnPreview')}</button>
+        })}>{t('zoteroReturnPreview')}</Button>
       </div>
       {preview && <div className="proposal">
         <h3>{t('zoteroReturnTarget')}</h3>
@@ -73,7 +74,7 @@ export function ZoteroNote({ paper, preferredVersion, disabled }) {
           </div>}
         </div>
         <div className="actions">
-          <button type="button" className="primary" disabled={busy || disabled} onClick={() => run(async () => {
+          <Button type="button" className="primary" disabled={busy || disabled} onClick={() => run(async () => {
             if (preview.operation !== 'unchanged') setMessage('zoteroReturnAuthorizing');
             try {
               const result = await request('confirm', { ...selection, token: preview.token });
@@ -89,8 +90,8 @@ export function ZoteroNote({ paper, preferredVersion, disabled }) {
               setMessage('');
               throw failure;
             }
-          })}>{t(preview.operation === 'unchanged' ? 'zoteroReturnDone' : 'zoteroReturnConfirm')}</button>
-          <button type="button" disabled={busy} onClick={reset}>{t('cancel')}</button>
+          })}>{t(preview.operation === 'unchanged' ? 'zoteroReturnDone' : 'zoteroReturnConfirm')}</Button>
+          <Button type="button" disabled={busy} onClick={reset}>{t('cancel')}</Button>
         </div>
       </div>}
       {message && <p role="status" className="muted">{t(message)}</p>}

@@ -1,10 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import { AppError, requiredText } from './errors.js';
-import { loadPaper } from './import.js';
+import { advertisedRepository, attachRepository, loadPaper } from './import.js';
 import { generateInteraction, formulaPrompt } from './interaction.js';
 import { optionalSimulation } from './interaction-schema.js';
 import { components, figureChapter, figureKeys } from './reading-figures.js';
+import { selectQuestionDemos, questionDemoInstructions, numberedDemoPage, relationshipPlanPrompt, readRelationshipPlan } from './question-demos.js';
+import { modelObject } from './evidence.js';
 import { sourcesIn } from './interaction-source.js';
 import { readingFigureParts } from './reading-markdown.js';
 import { generateRepositoryChapters, repositoryChapters, repositoryContext, repositoryFigure } from './repository-reading.js';
@@ -59,6 +62,21 @@ export const modes = {
 
 const date = () => new Date().toISOString();
 
+async function boundedSetup(signal, milliseconds, work) {
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(milliseconds)]);
+  deadline.throwIfAborted();
+  let abort;
+  try {
+    const stopped = new Promise((_, reject) => {
+      abort = () => reject(deadline.reason);
+      deadline.addEventListener('abort', abort, { once: true });
+    });
+    return await Promise.race([stopped, work(deadline)]);
+  } finally {
+    deadline.removeEventListener('abort', abort);
+  }
+}
+
 export function connectionInUse(jobs, connectionId) {
   return jobs.some(job => (job.connectionId === connectionId && (job.status === 'queued' || job.status === 'running')) ||
     job.guidedExercise?.attempts.some(attempt => attempt.connectionId === connectionId && attempt.status === 'running'));
@@ -75,12 +93,16 @@ const stepsFor = job => {
 };
 function readingPlan(job) {
   if (job.guidedVersion === 1) return guidedStages(job.generationLanguage);
-  const keys = figureKeys(job);
+  const keys = figureKeys(job).filter(key => {
+    const record = job.interaction.components[key];
+    return !record?.reusedTable && record?.status !== 'deferred';
+  });
   const chapters = stepsFor(job).map(([key, title, goal]) => ({ key, title, goal }));
-  const figures = keys.map(key => ({ key, title: components[key], figure: true }));
+  const figures = keys.map(key => ({ key, title: job.interaction.components[key]?.question ?? components[key], figure: true }));
+  if (job.interaction?.questionDemos) return [...chapters, ...figures];
   if (job.formatVersion < 4) return [...figures, ...chapters];
   return chapters.flatMap(chapter => {
-    const cards = figures.filter(figure => figureChapter(job.mode, figure.key) === chapter.key);
+    const cards = figures.filter(figure => figureChapter(job, figure.key) === chapter.key);
     return job.mode === 'deep' ? [chapter, ...cards] : [...cards, chapter];
   });
 }
@@ -119,7 +141,7 @@ export function createReadingService(library, models, onDeepReadCompleted) {
   function present(job) {
     const { question, repositoryStudy, ...visible } = job;
     const plan = readingPlan(job);
-    const attempted = plan.filter(({ key, figure }) => figure && ['ready', 'failed'].includes(job.interaction.components[key]?.status)).length;
+    const attempted = plan.filter(({ key, figure }) => figure && ['ready', 'failed', 'unavailable'].includes(job.interaction.components[key]?.status)).length;
     let guided;
     if (job.guidedPlan) {
       const progress = guidedProgress(job.guidedPlan, job.guidedExercise);
@@ -168,13 +190,19 @@ export function createReadingService(library, models, onDeepReadCompleted) {
     if ((repoId && !repos.some(item => item.id === repoId)) || (mode === 'repo' && !repoId)) {
       throw new AppError('请为该论文选择有效的仓库快照。');
     }
-    const interactive = mode === 'repo' ? input.interactive !== false : illustratedModes.has(mode) && input.interactive === true;
+    const demoDepth = mode === 'deep' ? input.demoDepth : undefined;
+    if (demoDepth !== undefined && !['text', 'core', 'full'].includes(demoDepth)) {
+      throw new AppError('请选择有效的精读交互档位。');
+    }
+    const interactive = demoDepth !== undefined || (mode === 'repo' ? input.interactive !== false : illustratedModes.has(mode) && input.interactive === true);
     const reused = !interactive && mode === 'guided' && library.all('jobs').find(job => lessonModes.has(job.mode)
       && !job.interaction && job.formatVersion >= 2 && job.status === 'completed' && job.references[0].versionId === references[0].versionId
       && job.focus === focus && job.repoId === repoId && job.generationLanguage !== 'en'
       && deep.every(([key]) => job.sections.some(item => item.key === key)));
     const sections = reused ? reused.sections.filter(item => item.key !== 'questions') : [];
-    const interaction = interactive ? { sendImages: input.sendImages === true, components: {} } : undefined;
+    const interaction = interactive ? { sendImages: input.sendImages === true, components: {},
+      ...(mode === 'deep' && (input.questionDemos === true || demoDepth) && { questionDemos: true }),
+      ...(demoDepth && { demoDepth }) } : undefined;
     const generationLanguage = mode === 'deep' ? readLanguage(library).effective : undefined;
     const job = await createJob(input.connectionId, { mode, references, focus, repoId, sections, interaction,
       ...(generationLanguage && { generationLanguage }),
@@ -287,11 +315,15 @@ export function createReadingService(library, models, onDeepReadCompleted) {
 
   function retryComponent(id, key) {
     const job = get(id);
-    if (!figureKeys(job).includes(key) || job.interaction.components[key]?.status !== 'failed') {
+    const record = job.interaction?.components[key];
+    const canGenerate = ['failed', 'deferred'].includes(record?.status) ||
+      (key.startsWith('table') && record?.status === 'unavailable' && record.evidence);
+    if (!figureKeys(job).includes(key) || !canGenerate) {
       throw new AppError('该组件当前无需重试。', 409);
     }
     if (active.has(id) || job.status === 'queued') throw new AppError('请等待当前任务结束或先停止任务。', 409);
-    const updated = update(job, { status: 'queued', onlyComponent: key, error: undefined });
+    const interaction = { ...job.interaction, components: { ...job.interaction.components, [key]: { ...record, status: 'queued' } } };
+    const updated = update(job, { status: 'queued', onlyComponent: key, error: undefined, interaction });
     schedule(id);
     return present(updated);
   }
@@ -327,8 +359,72 @@ export function createReadingService(library, models, onDeepReadCompleted) {
         await runGuided(job, connection, texts[0], signal);
         return;
       }
-      const repo = !job.repoGuide && job.repoId && JSON.parse(await readFile(library.path(texts[0].paper.id, job.repoId + '.repo.json'), 'utf8'));
-      if (job.integratedRepo && !job.repositoryStudy) {
+      const preparing = job.interaction?.questionDemos && !['text', 'core'].includes(job.interaction.demoDepth) &&
+        !job.onlyComponent && !job.sections.length;
+      const openingController = new AbortController();
+      const openingSignal = AbortSignal.any([signal, openingController.signal]);
+      if (preparing && !job.draft && !job.interaction.relationshipPlan) {
+        const [key, title] = stepsFor(job)[0];
+        const language = job.generationLanguage;
+        const prose = readingProse({ language, earlyProse: true });
+        const publish = markdown => {
+          if (openingSignal.aborted || !markdown || job.draft?.markdown === markdown) return;
+          job = update(job, { draft: { key, title, markdown } });
+        };
+        // Keep the planned overview intact while giving readers prose during slow setup.
+        void delay(1000, undefined, { signal: openingSignal }).then(async () => {
+          const instructions = language === 'en'
+            ? 'Write one short opening paragraph explaining this paper’s research question from the supplied text. Return JSON {"markdown":"paragraph"}. No headings or demonstrations.'
+            : '根据所给原文，用一小段话介绍论文的研究问题。返回 JSON {"markdown":"正文"}。不要加入标题或演示。';
+          const result = await models.generate(connection, instructions + '\n\n' + (texts[0].pages[0] ?? '').slice(0, 9000), {
+            signal: openingSignal, jsonObject: true, maxTokens: 300, onDelta: prose.observe(publish),
+          });
+          if (!openingSignal.aborted) publish(prose.finish(modelObject(result.text).markdown || ''));
+        }).catch(() => {}); // The opening is optional; the full chapter has its own error handling.
+      }
+      let repo;
+      try {
+        if (preparing && !job.repoId) {
+          const material = texts[0];
+          const url = advertisedRepository(material.pages[0] || '');
+          const attached = material.paper.repos.find(item => item.url === url);
+          if (url && (attached || !material.paper.repos.length)) {
+            try {
+              const pinned = attached ?? await boundedSetup(signal, 25_000, deadline => attachRepository(library, material.paper, { url }, deadline));
+              signal.throwIfAborted();
+              material.paper = library.get('papers', material.paper.id);
+              job = update(job, { repoId: pinned.id, repositoryError: undefined,
+                discoveredRepository: { id: pinned.id, url: pinned.url, commit: pinned.commit } });
+            } catch (error) {
+              signal.throwIfAborted();
+              if (error.name !== 'TimeoutError' && !['repo_empty', 'repo_unavailable', 'git_missing'].includes(error.code)) throw error;
+              job = update(job, { repositoryError: error.name === 'TimeoutError' ? 'repo_unavailable' : error.code });
+            }
+          }
+        }
+        repo = !job.repoGuide && job.repoId && JSON.parse(await readFile(library.path(texts[0].paper.id, job.repoId + '.repo.json'), 'utf8'));
+        if (preparing && !job.interaction.relationshipPlan) {
+          const chapters = stepsFor(job).map(([key, title]) => ({ key, title }));
+          const pages = texts[0].pages.map((page, i) => page.trim() && numberedDemoPage(page, i + 1));
+          const prompt = relationshipPlanPrompt(selectText(pages, job.focus, 'overview', 72000), chapters,
+            job.focus, job.generationLanguage, repo ? repo.map(file => file.name) : undefined);
+          let relationshipPlan = [];
+          try {
+            const result = await boundedSetup(signal, 240_000, deadline => models.generate(connection, prompt,
+              { signal: deadline, jsonObject: true, maxTokens: 3000 }));
+            relationshipPlan = readRelationshipPlan(modelObject(result.text), texts[0], chapters.map(item => item.key));
+          } catch (error) {
+            signal.throwIfAborted();
+            if (!(error instanceof AppError) && error.name !== 'TimeoutError') throw error;
+            // Chapter generation can still select demonstrations from its own source passages.
+          }
+          signal.throwIfAborted();
+          job = update(job, { interaction: { ...job.interaction, relationshipPlan } });
+        }
+      } finally {
+        openingController.abort();
+      }
+      if (!job.onlyComponent && job.integratedRepo && !job.repositoryStudy) {
         const repositoryStudy = await generateRepositoryChapters({ library, models, connection, job, material: texts[0], signal });
         signal.throwIfAborted();
         job = update(job, { repositoryStudy });
@@ -355,16 +451,16 @@ export function createReadingService(library, models, onDeepReadCompleted) {
           job = update(job, { draft: { key, title, markdown } });
         };
         const result = await models.generate(connection, buildPrompt(job, texts, job.integratedRepo ? null : repo, key, title, goal), {
-          signal, onDelta: prose?.observe(saveDraft),
+          signal, jsonObject: true, onDelta: prose?.observe(saveDraft),
           maxTokens: key === 'evidence' ? 4200 : 3400,
         });
         run.controller.signal.throwIfAborted();
-        const section = parseSection(result.text, key, title, texts[0]);
+        const { proposals, ...section } = parseSection(result.text, key, title, texts[0], job.interaction?.questionDemos);
         if (prose) {
           section.markdown = prose.finish(section.markdown);
           if (section.summary) section.summary = prose.finish(section.summary) || undefined;
           if (section.takeaways) section.takeaways = section.takeaways.map(prose.finish).filter(Boolean);
-          const cards = figureKeys(job).filter(name => figureChapter(job.mode, name) === key);
+          const cards = figureKeys(job).filter(name => figureChapter(job, name) === key);
           if (!readingFigureParts(section.markdown, cards, false).some(part => part.markdown)) {
             throw new AppError('模型未返回可用内容。可重试当前小节。', 502, 'invalid_model_output');
           }
@@ -377,8 +473,20 @@ export function createReadingService(library, models, onDeepReadCompleted) {
           section.repository = block;
           section.evidence = [...(section.evidence || []), ...(block.evidence || [])];
         }
-        job = update(job, { draft: undefined, sections: [...job.sections, { ...section, model: result.model, connectionId: job.connectionId,
-          effort: result.effort, effectiveEffort: result.effectiveEffort } ] });
+        let interaction = job.interaction;
+        if (interaction?.questionDemos) {
+          const selected = selectQuestionDemos(proposals, section, texts[0], job);
+          interaction = { ...interaction, sources: interaction.sources ?? sourcesIn(texts[0].pages),
+            components: { ...interaction.components, ...selected } };
+          // Chapters stream first. Resuming reconstructs the same order from the saved selections.
+          for (const [key, record] of Object.entries(selected)) {
+            if (record.status === 'queued') plan.push({ key, figure: true });
+          }
+        }
+        job = update(job, { interaction, draft: undefined, sections: [...job.sections, {
+          ...section, model: result.model, connectionId: job.connectionId,
+          effort: result.effort, effectiveEffort: result.effectiveEffort,
+        }] });
       }
       const hasSections = stepsFor(job).every(([key]) => job.sections.some(item => item.key === key));
       const completed = update(job, { status: hasSections ? 'completed' : 'interrupted', onlyComponent: undefined });
@@ -430,17 +538,19 @@ export function createReadingService(library, models, onDeepReadCompleted) {
     };
     signal.throwIfAborted();
     const status = job.interaction.components[key]?.status;
-    if (!job.onlyComponent && (status === 'ready' || status === 'failed')) return job;
-    save(key, { status: 'running', error: undefined }, { sources: job.interaction.sources ?? sourcesIn(material.pages) });
+    if (!job.onlyComponent && (status === 'ready' || status === 'failed' || status === 'unavailable')) return job;
+    save(key, { status: 'running', error: undefined }, { sources: sourcesIn(material.pages) });
     try {
       const result = await generateInteraction({ library, models, connection, job, material, repo, key, signal,
         onSource: source => { signal.throwIfAborted(); save(key, { source }); } });
       signal.throwIfAborted();
-      const firstReady = key === 'graph' && !job.interaction.firstReady ? date() : job.interaction.firstReady;
+      const firstReady = (job.interaction.questionDemos || key === 'graph') && !job.interaction.firstReady ? date() : job.interaction.firstReady;
       save(key, { status: 'ready', ...result }, { firstReady });
     } catch (error) {
       signal.throwIfAborted();
-      save(key, { status: 'failed', error: error instanceof AppError ? error.message : '组件生成失败，可单独重试。' });
+      const unavailable = job.interaction.questionDemos && error.code === 'interaction_unavailable';
+      save(key, { status: unavailable ? 'unavailable' : 'failed',
+        error: error instanceof AppError ? error.message : '组件生成失败，可单独重试。' });
     }
     return job;
   }
@@ -501,16 +611,17 @@ function buildPrompt(job, texts, repo, key, title, goal) {
       ' Add one example only for a key mechanism that needs a hands-on check: you may add a sample array (2–5 steps, each with title, input, operation, and output). Use one simple set of values across the steps. A formula walkthrough may substitute numbers step by step, check intermediate quantities and the output, and say what change to watch. For an interactive formula, supply a simulation object using the formula schema below. After the relevant formula or step is clear, insert [[PAPERMASTER_DEMO]] once on its own line, with blank lines around it, then continue explaining the observed behavior. Omit the example fields and the marker when they do not apply.',
       ' 仅对需要动手验证的关键机制加入一个示例：可添加 sample 数组（2–5 步，每步含 title、input、operation、output）。用同一份简单数据贯穿各步；公式演算可逐步代入数值，核对中间量与输出，最后指出应观察的变化。需要可调公式时，按下方公式结构提供 simulation 对象。在相关公式或步骤讲清之后单独一行插入一次 [[PAPERMASTER_DEMO]]，前后留空行，其后继续解释观察到的行为。不适用时省略示例字段和标记。')
     : '';
-  const chapterEvidence = key === 'skim' || key === 'mechanism';
+  const chapterEvidence = job.interaction?.questionDemos || key === 'skim' || key === 'mechanism';
   const material = texts.map(({paper, version, pages}) => ({
     title: paper.title, version: version.arxivVersion || version.name,
     material: selectText(chapterEvidence
-      ? pages.map((text, index) => text.trim() && '[PDF page ' + (index + 1) + ']\n' + text) : pages, job.focus, key, Math.floor((repo ? 48_000 : 72_000) / texts.length)),
+      ? pages.map((text, index) => text.trim() && (job.interaction?.questionDemos
+        ? numberedDemoPage(text, index + 1) : '[PDF page ' + (index + 1) + ']\n' + text)) : pages, job.focus, key, Math.floor((repo ? 48_000 : 72_000) / texts.length)),
   }));
   const already = job.sections.filter(item => item.markdown).map(item => ({
     title: item.title, summary: item.summary || readingFigureParts(item.markdown).map(part => part.markdown).join('\n\n').slice(0, 1000),
   }));
-  const figures = figureKeys(job).filter(figure => figureChapter(job.mode, figure) === key).map(figure => {
+  const figures = figureKeys(job).filter(figure => figureChapter(job, figure) === key).map(figure => {
     const data = job.interaction.components[figure]?.data;
     return { marker: '[[FIGURE:' + figure + ']]', title: data?.title ?? components[figure],
       explanation: data?.intro ?? data?.objective ?? data?.claim };
@@ -544,14 +655,19 @@ function buildPrompt(job, texts, repo, key, title, goal) {
     figures.length ? choosePrompt(language,
       'First explain in words what question each figure answers. Place its marker on its own line immediately after the matching paragraph, with blank lines around it. Use each marker once. After the figure, write one sentence about what the reader should observe.',
       '先用文字解释每张图要解决的问题，在紧接对应段落处把 marker 单独放一行，前后留空行。每个 marker 出现一次。图后写一句用户应观察的现象。') : '',
-    JSON.stringify({ focus: job.focus, question: job.question, answer: job.answer, already, papers: material,
+    JSON.stringify({ focus: job.focus, question: job.question, answer: job.answer, papers: material, already,
       ...(figures.length && { figures }),
       ...(implementation.length && { implementation }),
       ...(repo ? { repository: repo.map(file => ({ ...file, content: file.content.slice(0, 5200) })) } : {}) }),
+    ...(job.interaction?.questionDemos ? [questionDemoInstructions(key),
+      ...(job.interaction.relationshipPlan?.length ? [
+        'Use these source-backed suggestions for demonstration placement while meeting the same chapter goal and prose requirements. Keep the proposed heading where it fits and preserve sourceId and dependencies. Omit any contradicted by the paper. Other independent questions must add a different operation. Assigned relationships: ' +
+          JSON.stringify(job.interaction.relationshipPlan.filter(item => item.chapter === key)),
+      ] : [])] : []),
   ].join('\n\n');
 }
 
-function parseSection(text, key, title, material) {
+function parseSection(text, key, title, material, questionDemos) {
   let value;
   try {
     const trimmed = text.trim().replace(/^```(?:json)?\s*|\s*```$/gi, '');
@@ -574,8 +690,9 @@ function parseSection(text, key, title, material) {
   const takeaways = Array.isArray(value.takeaways) ? value.takeaways.filter(x => validText(x, 300)).slice(0, 3) : [];
   if (takeaways.length) section.takeaways = takeaways.map(x => x.trim());
   if (key === 'feedback') section.passed = value.passed;
-  if (key === 'mechanism' || key === 'skim') {
-    Object.assign(section, optionalSimulation(value.simulation));
+  if (questionDemos) section.proposals = value.demonstrations;
+  if (questionDemos || key === 'mechanism' || key === 'skim') {
+    if (!questionDemos) Object.assign(section, optionalSimulation(value.simulation));
     if (Array.isArray(value.evidence)) {
       const pages = material.pages.map((text, index) => ({ page: index + 1, text }));
       const evidence = value.evidence.slice(0, 8).flatMap(item => {
@@ -587,7 +704,7 @@ function parseSection(text, key, title, material) {
       });
       if (evidence.length) section.evidence = evidence;
     }
-    if (Array.isArray(value.sample) && value.sample.length >= 2 && value.sample.length <= 6 &&
+    if (!questionDemos && Array.isArray(value.sample) && value.sample.length >= 2 && value.sample.length <= 6 &&
         value.sample.every(x => x && ['title', 'input', 'operation', 'output'].every(k => validText(x[k], 2000)))) {
       section.sample = value.sample.map(({title, input, operation, output}) => ({title, input, operation, output}));
     }

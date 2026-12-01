@@ -11,32 +11,24 @@ import { createApp } from '../server/http.js';
 import { AppError } from '../server/errors.js';
 import { locateHighlight } from '../server/highlight-anchor.js';
 import { openLibrary } from '../server/library.js';
-import { arxivLink, githubLink } from '../server/import.js';
+import { advertisedRepository, arxivLink, githubLink } from '../server/import.js';
 import { legacySoftmaxDemo } from '../src/legacy-softmax.js';
 import { groupMethodRecords } from '../src/method-groups.js';
 
-// Build a minimal text PDF (or a page containing only a graphic) without committing fixtures.
-function pdf(title, text) {
-  const stream = text ? 'BT /F1 8 Tf 18 TL 40 700 Td ' + text.split('\n').map(line => `(${line}) Tj`).join(' T* ') + ' ET'
-    : '80 80 250 250 re S';
-  const objects = [
-    '<< /Type /Catalog /Pages 2 0 R >>',
-    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>',
-    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
-    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
-    `<< /Title (${title}) >>`,
-  ];
-  let value = '%PDF-1.4\n';
-  const offsets = objects.map((item, index) => {
-    const offset = value.length;
-    value += `${index + 1} 0 obj\n${item}\nendobj\n`;
-    return String(offset).padStart(10, '0') + ' 00000 n \n';
-  });
-  const xref = value.length;
-  value += `xref\n0 7\n0000000000 65535 f \n${offsets.join('')}trailer\n<< /Size 7 /Root 1 0 R /Info 6 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
-  return Buffer.from(value);
-}
+import { pdf } from './fixtures/pdf.js';
+
+test('paper-only discovery requires an unambiguous implementation availability statement', () => {
+  const url = 'https://github.com/example/model';
+  const notice = 'Our architecture is available for download here:\n' + url;
+  assert.equal(advertisedRepository(notice), url);
+  assert.equal(advertisedRepository('We compare against ' + url), undefined);
+  assert.equal(advertisedRepository(notice + '/issues/2'), undefined);
+  assert.equal(advertisedRepository(notice + '\nOur code is available at ' + url + '-v2'), undefined);
+  for (const address of ['http://github.com/example/model', 'https://github.com.invalid/example/model',
+    'https://github.com:8080/example/model', 'https://reader@github.com/example/model', 'file:///example/model']) {
+    assert.equal(advertisedRepository('Our code is available at ' + address), undefined);
+  }
+});
 
 test('Zotero personal-library imports persist exact PDF provenance and reuse versions', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'papermaster-zotero-test-'));
@@ -468,6 +460,10 @@ test('confirmed reading decisions flow from a pinned source to a matching immuta
         if (content.question === '第二问') assert.equal(content.history[0].question, '第一问');
         if (content.question === '候选步骤怎样实现？') {
           assert.equal(content.readingStep.title, '调用候选生成');
+          assert.equal(content.position.file, 'src/core.py');
+          assert.equal(content.position.from, 3);
+          assert.equal(content.position.to, 4);
+          assert.equal(content.code[0].lines[4], '    return [x]');
           assert.match(content.code.find(file => file.name === 'src/infer.py').lines[2], /return generate/);
         }
         output = { answer: '解释：使用有界输入。\n\n第二段：不要加入笔记。',
@@ -521,7 +517,8 @@ test('confirmed reading decisions flow from a pinned source to a matching immuta
           steps: [{ title: '调用候选生成', why: '接入核心实现', input: '点', operation: '调用 generate', output: '候选',
             concept: '有界候选过程', mapping: '输入点由 infer 传给 generate',
             quiz: { question: '输出什么？', alternatives: ['原始句子', '空值'], explanation: 'generate 返回候选' },
-            evidence: [{ kind: 'paper', page: 1, quote }, { kind: 'code', file: 'src/infer.py', from: 2, quote: 'return generate(x)' }] },
+            evidence: [{ kind: 'paper', page: 1, quote }, { kind: 'code', file: 'src/infer.py', from: 2, quote: 'return generate(x)', role: 'call', purpose: 'Call generator' },
+              { kind: 'code', file: 'src/core.py', from: 3, to: 4, quote: 'def generate(x):', role: 'implementation', purpose: 'Generate candidates' }] },
           { title: '虚构步骤', operation: '未知过程', evidence: [{ kind: 'code', file: 'src/infer.py', from: 99, quote: 'missing()' }] }],
         }])) };
       } else if (/组件：graph(?:Detail)? ·/.test(prompt)) {
@@ -595,6 +592,7 @@ test('confirmed reading decisions flow from a pinned source to a matching immuta
     await writeFile(library.path(paper.id, version2.id + '.json'), JSON.stringify([quote + ' in the revised version.']));
     await writeFile(library.path(paper.id, repo.id + '.repo.json'), JSON.stringify([
       { name: 'README.md', content: 'def train(): example' },
+      { name: 'src/core.py', content: '# generator\n\ndef generate(x):\n    return [x]\n# end' },
       { name: 'src/infer.py', content: 'def infer(x):\n    return generate(x)\n\ndef generate(x):\n    return [x]' },
     ]));
   } finally { library.close(); }
@@ -764,11 +762,15 @@ test('confirmed reading decisions flow from a pinned source to a matching immuta
   assert.match(repoNote.markdown, /可复用做法 · 保留输入点与生成的候选/);
   const stepThread = await call('jobs/' + repoReading.id + '/followups', {
     threadId: randomUUID(), turnId: randomUUID(), question: '候选步骤怎样实现？',
-    position: { section: 'mechanism', repositoryStep: 'step0', text: '调用候选生成' },
+    position: { section: 'mechanism', repositoryStep: 'step0', file: 'src/core.py', from: 3, to: 4, text: '调用候选生成' },
   });
   assert.equal(stepThread.origin.repositoryStep, 'step0');
   assert.equal(stepThread.origin.repoId, repo.id);
   assert.equal(stepThread.origin.page, 1);
+  await call('jobs/' + repoReading.id + '/followups', {
+    threadId: randomUUID(), turnId: randomUUID(), question: 'Explain the selected lines',
+    position: { section: 'mechanism', repositoryStep: 'step0', file: 'src/core.py', from: 10, to: 12 },
+  }, 409);
   const unrelated = await call(root + '/candidates', { connectionId: full.id, papers: refs, topicScope: '只看蛋白质结构预测' });
   assert.deepEqual(unrelated.rows, []);
   const jsonExport = await call(root + '/download/' + snapshotId);

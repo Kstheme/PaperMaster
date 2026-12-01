@@ -13,6 +13,27 @@ export const providers = {
   gemini: { label: 'Gemini 原生 API', api: 'https://generativelanguage.googleapis.com/v1beta', env: 'GEMINI_API_KEY' },
 };
 
+function rejectsJsonFormat(body) {
+  // Some compatible endpoints report only the kind of validation error.
+  const generic = /^(?:(?:unsupported|unknown|unrecognized|unexpected|rejected)[ _-]+(?:parameter|option|field)|(?:parameter|option|field) (?:is )?(?:not supported|rejected))[.!]?$/i;
+  const option = /\b(?:response_format|json_object)\b/i;
+  const reason = /unsupported|not supported|does not support|unknown|unrecognized|unexpected|rejected|invalid|not allowed|not permitted|unavailable|extra[ _]input|extra_forbidden/i;
+  let details = body;
+  try {
+    const parsed = JSON.parse(body);
+    details = parsed?.error ?? parsed;
+  } catch { /* A compatible endpoint may use plain text. */ }
+  if (Array.isArray(details?.detail) && details.detail.length) {
+    return details.detail.every(entry => Array.isArray(entry?.loc) && entry.loc.some(part => typeof part === 'string' && option.test(part)) &&
+      [entry.msg, entry.type].some(value => typeof value === 'string' && reason.test(value)));
+  }
+  const parameter = details?.param || details?.parameter || details?.field;
+  if (parameter) return option.test(parameter);
+  const messages = typeof details === 'string' ? [details] : [details?.message, details?.code];
+  return messages.some(message => typeof message === 'string' &&
+    (generic.test(message.trim()) || (option.test(message) && reason.test(message))));
+}
+
 export function modelServices(library, vault, remoteFetch = fetch, codex = { generate: codexGenerate, models: codexModels, status: codexStatus }, openCodeConnect) {
   const opencode = openCode({ connect: openCodeConnect, events: sseEvents });
   let catalog;
@@ -100,7 +121,7 @@ export function modelServices(library, vault, remoteFetch = fetch, codex = { gen
     return { id };
   }
 
-  async function generate(connection, prompt, { signal, onDelta, maxTokens = 3000, images = [], effort = connection.effort } = {}) {
+  async function generate(connection, prompt, { signal, onDelta, maxTokens = 3000, images = [], jsonObject = false, effort = connection.effort } = {}) {
     const timeout = AbortSignal.timeout(240_000);
     signal = signal ? AbortSignal.any([signal, timeout]) : timeout;
     if (connection.provider === 'codex') {
@@ -117,16 +138,26 @@ export function modelServices(library, vault, remoteFetch = fetch, codex = { gen
     const png = await Promise.all(images.map(path => readFile(path).then(contents => contents.toString('base64'))));
     const { path, body, headers, delta, done } = requestFor(connection.provider, connection.model, prompt, key, maxTokens, png);
     const url = connection.base + path;
+    const send = payload => remoteFetch(url, { method: 'POST', signal, redirect: 'error',
+      headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(payload) });
     let response;
     try {
-      response = await remoteFetch(url, { method: 'POST', signal, redirect: 'error',
-        headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
+      signal.throwIfAborted();
+      if (jsonObject && connection.provider === 'compatible') {
+        response = await send({ ...body, response_format: { type: 'json_object' } });
+        if ([400, 422].includes(response.status)) {
+          const rejection = await response.text();
+          signal.throwIfAborted();
+          if (rejectsJsonFormat(rejection)) response = await send(body);
+        }
+      } else response = await send(body);
     } catch (error) {
       if (signal.aborted) throw signal.reason;
       throw new AppError('模型端点连接失败。请检查地址与网络。', 502, 'model_network');
     }
+    signal.throwIfAborted();
     if (!response.ok) {
-      await response.body?.cancel();
+      if (!response.bodyUsed) await response.body?.cancel();
       if (response.status === 429) throw new AppError('模型连接达到用量或速率限制。可稍后重试或手动切换。', 429, 'model_limit');
       if ([401, 403].includes(response.status)) throw new AppError('模型连接认证失败或无权使用该模型。', 424, 'model_auth');
       if (png.length && [400, 415, 422].includes(response.status)) {

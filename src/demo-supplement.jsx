@@ -1,8 +1,9 @@
+import { Button } from '@animate-ui/react/primitives/buttons/button';
 import React from 'react';
 import { RepositoryWorkbench } from './repository-workbench.jsx';
 import { useLocale } from './locale.jsx';
 
-export function DemoSupplement({ section, kind, repo, supplements }) {
+export function DemoSupplement({ section, kind, repo, supplements, onTool }) {
   const { t } = useLocale();
   const slot = section + '/' + kind;
   const { saved, pending, error } = supplements.states[slot] ?? {};
@@ -14,9 +15,10 @@ export function DemoSupplement({ section, kind, repo, supplements }) {
       {(kind === 'repository' || repo) && <p>{t('implementationUnavailable')}</p>}
     </div>;
     return <div>
-      {!graph.geometry && <p role="status">{t('demoMaterialMissing')}</p>}
-      <RepositoryWorkbench guide={graph} repo={repo}/>
-      {!graph.geometry && !graph.nodes.some(node => node.evidence.some(item => item.kind === 'code')) &&
+      {!graph.geometry && <p role="status">{t('demoFormulaMissing')}</p>}
+      <RepositoryWorkbench guide={graph} repo={repo}
+        onTool={onTool && ((text, context) => onTool(text, { ...context, supplementKind: kind }))}/>
+      {(kind === 'repository' || repo) && !graph.nodes.some(node => node.evidence.some(item => item.kind === 'code')) &&
         <p>{t('implementationUnavailable')}</p>}
     </div>;
   }
@@ -24,7 +26,7 @@ export function DemoSupplement({ section, kind, repo, supplements }) {
     <p className="muted">{t('demoMaterialMissing')}</p>
     {supplements.picker}
     {error && <p role="alert">{t('demoSupplementFailed')} {error}</p>}
-    <button type="button" disabled={pending} onClick={() => supplements.request(section, kind)}>
-      {t(pending ? 'demoSupplementPending' : error ? 'demoSupplementRetry' : 'demoSupplement')}</button>
+    <Button type="button" disabled={pending} onClick={() => supplements.request(section, kind)}>
+      {t(pending ? 'demoSupplementPending' : error ? 'demoSupplementRetry' : 'demoSupplement')}</Button>
   </div>;
 }

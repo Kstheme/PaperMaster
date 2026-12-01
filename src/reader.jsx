@@ -1,7 +1,9 @@
+import { DisclosureTrigger } from './disclosure-trigger.jsx';
+import { Button } from '@animate-ui/react/primitives/buttons/button';
 import { matchesSnapshot } from '../server/evidence.js';
 import { EvidenceCard } from './evidence-card.jsx';
 import React, { memo, useMemo, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import * as Tabs from '@radix-ui/react-tabs';
+import * as Tabs from '@animate-ui/react/primitives/radix-ui/tabs';
 import { ArrowLeft, ArrowRight, BookmarkPlus } from 'lucide-react';
 import { Sample } from './illustrations.jsx';
 import { Markdown } from './markdown.jsx';
@@ -258,8 +260,8 @@ export function Reader({ id, sections, supplements, onAppend, busy, figures, ren
           <div><h2 ref={heading} tabIndex={-1}>{active.title}</h2><EffortInfo entry={active} localize/>
             {active.model && <p className="muted">模型 · {active.model}</p>}</div>
           <div className="actions">
-            {onTool && !active.draftStatus && <button onMouseDown={event => event.preventDefault()} onClick={() => openTool()}>{t('askHere')}</button>}
-            {onAppend && <button disabled={busy} onClick={() => onAppend(active.key)}><BookmarkPlus size={15}/>{t('addToNote')}</button>}
+            {onTool && !active.draftStatus && <Button onMouseDown={event => event.preventDefault()} onClick={() => openTool()}>{t('askHere')}</Button>}
+            {onAppend && <Button disabled={busy} onClick={() => onAppend(active.key)}><BookmarkPlus size={15}/>{t('addToNote')}</Button>}
           </div>
         </div>
         {highlightError && <p className="error" role="alert">{highlightError}</p>}
@@ -270,20 +272,20 @@ export function Reader({ id, sections, supplements, onAppend, busy, figures, ren
         {toolbar && !active.draftStatus && <div className="reading-highlight-toolbar" role="toolbar" aria-label={t('readingHighlight')} style={{ top: toolbar.top, left: toolbar.left }}
           onPointerDown={event => event.preventDefault()}>
           <span className="reading-highlight-label">{t('readingHighlight')}</span>
-          {readingHighlightColors.map(color => <button key={color.id} type="button" data-color={color.id} aria-label={highlightColorLabel[color.id]} title={highlightColorLabel[color.id]}
+          {readingHighlightColors.map(color => <Button key={color.id} type="button" data-color={color.id} aria-label={highlightColorLabel[color.id]} title={highlightColorLabel[color.id]}
             onClick={() => chooseColor(color.id)}/>)}
-          <button type="button" className="reading-highlight-write" onClick={startAnnotation}>{t('writeAnnotation')}</button>
-          {onTool && <button type="button" className="reading-highlight-write"
-            onClick={() => openTool(toolbar.anchor.quote, { at: toolbar.anchor.start })}>{t('askSelection')}</button>}
-          {toolbarHighlight && <button type="button" className="reading-highlight-write" onClick={() => deleteHighlight(toolbarHighlight)}>{t('deleteHighlight')}</button>}
+          <Button type="button" className="reading-highlight-write" onClick={startAnnotation}>{t('writeAnnotation')}</Button>
+          {onTool && <Button type="button" className="reading-highlight-write"
+            onClick={() => openTool(toolbar.anchor.quote, { at: toolbar.anchor.start })}>{t('askSelection')}</Button>}
+          {toolbarHighlight && <Button type="button" className="reading-highlight-write" onClick={() => deleteHighlight(toolbarHighlight)}>{t('deleteHighlight')}</Button>}
         </div>}
         {(active.searched || active.evidence) && <EvidenceCard label={t('chapterEvidence')}>
           <EvidenceLinks items={active.evidence?.filter(item => matchesSnapshot(item, repo))} implementation={Boolean(active.searched)}/>
-          {!!active.searched?.length && <details><summary>{t('filesConsulted')}</summary><ul>{active.searched.map(file => <li key={file}><code>{file}</code></li>)}</ul></details>}
+          {!!active.searched?.length && <details><DisclosureTrigger>{t('filesConsulted')}</DisclosureTrigger><ul>{active.searched.map(file => <li key={file}><code>{file}</code></li>)}</ul></details>}
         </EvidenceCard>}
         {sections.length > 1 && <nav className="chapter-pagination" aria-label={t('adjacentChapters')}>
-          {activeIndex > 0 && <button onClick={() => turnPage(activeIndex - 1)}><ArrowLeft size={15}/>{sections[activeIndex - 1].title}</button>}
-          {activeIndex < sections.length - 1 && <button onClick={() => turnPage(activeIndex + 1)}>{sections[activeIndex + 1].title}<ArrowRight size={15}/></button>}
+          {activeIndex > 0 && <Button onClick={() => turnPage(activeIndex - 1)}><ArrowLeft size={15}/>{sections[activeIndex - 1].title}</Button>}
+          {activeIndex < sections.length - 1 && <Button onClick={() => turnPage(activeIndex + 1)}>{sections[activeIndex + 1].title}<ArrowRight size={15}/></Button>}
         </nav>}
       </article>
     </Tabs.Content>
@@ -302,7 +304,7 @@ function Chapter({ item, supplements, figures, renderFigure, repo, onTool, initi
   const demo = useMemo(() => readChapterDemo(item.simulation, t), [item.simulation, t]);
   const { before, after } = splitReadingMarkdown(item.markdown, sample || demo);
   const supplement = kind => supplements && !item.draftStatus && needsDemoSupplement(item, kind, repo) &&
-    <DemoSupplement section={item.key} kind={kind} repo={repo} supplements={supplements}/>;
+    <DemoSupplement section={item.key} kind={kind} repo={repo} supplements={supplements} onTool={onTool}/>;
   const repository = repositoryDemoBlock(item);
   const standaloneGuide = !item.repository && (repository?.walkthrough ?? repository?.graph);
   const repositoryView = repository && <>

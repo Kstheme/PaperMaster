@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PaperMaster · 改版对照</title>
+<style>
+  :root { color-scheme:light dark; font:16px/1.6 system-ui,sans-serif; }
+  body { max-width:1600px; margin:auto; padding:clamp(16px,3vw,48px); }
+  h1 { font:normal clamp(24px,3vw,40px) Georgia,serif; }
+  header, section { display:flex; flex-wrap:wrap; align-items:center; gap:16px; }
+  header { margin-bottom:24px; } label,select { font:inherit; }
+  figure { flex:1 1 320px; min-width:0; align-self:flex-start; margin:0; }
+  img { display:block; max-width:100%; height:auto; border:1px solid GrayText; box-sizing:border-box; }
+  figcaption { margin-bottom:8px; } a:focus-visible,select:focus-visible { outline:3px solid Highlight; }
+</style>
+<main>
+<h1>PaperMaster 前端改版对照</h1>
+<header><label>页面 <select id="surface"></select></label>
+<label>视口 <select id="width"><option>1440</option><option>820</option><option>390</option></select> px</label></header>
+<section aria-label="同场景对照">
+  <figure><figcaption>改版前</figcaption><a><img alt="改版前截图，点击打开原图"></a></figure>
+  <figure><figcaption>改版后</figcaption><a><img alt="改版后截图，点击打开原图"></a></figure>
+</section>
+</main>
+<script>
+  const surfaces = {onboarding:'首次阅读', library:'论文库', note:'主笔记', connections:'模型连接', methods:'方法表', relationships:'关联论文', geometry:'几何与源码', math:'公式实验', pipeline:'流程探索', experiments:'实验对照', guided:'引导精读'};
+  const surface = document.querySelector('#surface');
+  const width = document.querySelector('#width');
+  for (const [key, label] of Object.entries(surfaces)) surface.add(new Option(label,key));
+  function show() {
+    document.querySelectorAll('figure a').forEach((link,index) => {
+      const url = (index ? 'after/' : 'before/') + surface.value + '-' + width.value + '.png';
+      link.href = url;
+      link.firstElementChild.src = url;
+    });
+  }
+  surface.onchange = width.onchange = show;
+  show();
+</script>
+</html>

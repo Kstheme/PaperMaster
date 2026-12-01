@@ -177,8 +177,18 @@ export async function importPaperVersion(library, { bytes, sourceName, arxiv, ti
   }
 }
 
-const codeFile = /(?:^|\/)(?:readme[^/]*|[^/]+\.(?:py|ts|tsx|js|rs|go|cpp|c|h|java|ipynb))$/i;
-const engineeringFile = /(?:^|\/)(?:readme[^/]*|makefile|dockerfile[^/]*|[^/]+\.(?:py|ts|tsx|js|jsx|rs|go|cpp|c|h|java|sh|sql|yaml|yml|toml|md))$/i;
+// Only follow a repository explicitly advertised by the authors on the title page.
+export function advertisedRepository(firstPage) {
+  const urls = new Set();
+  const text = firstPage.replace(/\s+/g, ' ');
+  for (const match of text.matchAll(/(?:our\s+)?(?:source code|code|implementation|architecture|repository)\s+(?:(?:is|can be)\s+)?(?:available|released|found)\s+(?:for download\s+)?(?:at|here|on GitHub)?\s*[:(]?\s*(https:\/\/github\.com\/[\w.-]+\/[\w.-]+)(?=[\s),;]|$)/gi)) {
+    try { urls.add(githubLink(match[1].replace(/\.+$/, ''))); } catch { /* Ignore malformed citations. */ }
+  }
+  if (urls.size === 1) return [...urls][0];
+}
+
+const codeFile = /(?:^|\/)(?:readme[^/]*|[^/]+\.(?:py|ts|tsx|js|rs|go|cpp|c|h|java|ipynb|prototxt))$/i;
+const engineeringFile = /(?:^|\/)(?:readme[^/]*|makefile|dockerfile[^/]*|[^/]+\.(?:py|ts|tsx|js|jsx|rs|go|cpp|c|h|java|sh|sql|yaml|yml|toml|md|prototxt))$/i;
 const excludedPath = /(^|\/)(?:vendor|node_modules|third_party|dist|build)\//i;
 
 async function repositoryTree(git, commit) {
@@ -219,7 +229,7 @@ async function withRepository(url, ref, action, signal) {
   } finally { await rm(directory, { force: true, recursive: true, maxRetries: 3 }); }
 }
 
-export async function attachRepository(library, paper, input) {
+export async function attachRepository(library, paper, input, signal) {
   const url = githubLink(requiredText(input.url, '仓库地址', 250));
   const ref = input.ref ? requiredText(input.ref, '仓库分支或标签', 120) : '';
   if (ref && (!/^[\w./-]+$/.test(ref) || ref.startsWith('-') || ref.includes('..'))) throw new AppError('仓库版本应是分支、标签或提交 SHA。');
@@ -231,6 +241,7 @@ export async function attachRepository(library, paper, input) {
       : /attent|transform|model|core|algorithm|main/i.test(name) ? 2 : /train|inference|evaluate/i.test(name) ? 3 : 4;
     const selected = candidates.sort((a, b) => rank(a) - rank(b) || a.length - b.length).slice(0, 9);
     const existing = paper.repos.find(item => item.url === url && item.commit === commit);
+    signal?.throwIfAborted();
     if (existing) {
       const latest = library.get('papers', paper.id);
       const indexed = { ...existing, sourceIndex, inventoryVersion: 2 };
@@ -239,21 +250,28 @@ export async function attachRepository(library, paper, input) {
     }
     const excerpts = [];
     for (const name of selected) {
+      signal?.throwIfAborted();
       const content = await git('show', commit + ':' + name).then(result => codeExcerpt(result.stdout)).catch(() => '');
       if (content.trim()) excerpts.push({ name, content });
     }
+    signal?.throwIfAborted();
     if (!excerpts.length) throw new AppError('仓库未提供可读取的源文件。', 422, 'repo_empty');
     const repo = { id: randomUUID(), url, commit, ref: ref || 'HEAD', files: excerpts.map(x => x.name), sourceIndex, inventoryVersion: 2 };
-    await writeAtomic(library.path(paper.id, repo.id + '.repo.json'), JSON.stringify(excerpts));
+    const snapshot = library.path(paper.id, repo.id + '.repo.json');
+    await writeAtomic(snapshot, JSON.stringify(excerpts));
+    if (signal?.aborted) {
+      await rm(snapshot, { force: true });
+      signal.throwIfAborted();
+    }
     const latest = library.get('papers', paper.id);
     const same = latest.repos.find(item => item.url === repo.url && item.commit === repo.commit);
     if (same) {
-      await rm(library.path(paper.id, repo.id + '.repo.json'), { force: true });
+      await rm(snapshot, { force: true });
       return same;
     }
     library.put('papers', { ...latest, repos: [...latest.repos, repo] });
     return repo;
-  });
+  }, signal);
 }
 
 export async function readRepositorySources(repo, names, signal, maxChars = 42_000) {
@@ -266,7 +284,7 @@ export async function readRepositorySources(repo, names, signal, maxChars = 42_0
     for (const name of targets) {
       signal?.throwIfAborted();
       const content = await git('show', commit + ':' + name).then(({ stdout }) =>
-        stdout.length > maxChars ? stdout.slice(0, stdout.lastIndexOf('\n', maxChars) + 1) : stdout).catch(() => '');
+        stdout.length > maxChars ? stdout.slice(0, Math.max(0, stdout.lastIndexOf('\n', maxChars))).replace(/\r$/, '') : stdout.replace(/\r?\n$/, '')).catch(() => '');
       if (content.trim()) files.push({ name, lines: Object.fromEntries(content.split(/\r?\n/).map((line, index) => [index + 1, line])) });
     }
     return files;

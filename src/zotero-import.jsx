@@ -1,3 +1,4 @@
+import { Button } from '@animate-ui/react/primitives/buttons/button';
 import React, { useId, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { api } from './api.js';
@@ -50,10 +51,10 @@ export function ZoteroImport({ disabled, onPaper }) {
   }
 
   return <section className="zotero-import">
-    <button type="button" aria-expanded={open} disabled={disabled || busy} onClick={() => {
+    <Button type="button" aria-expanded={open} disabled={disabled || busy} onClick={() => {
       setOpen(!open);
       if (!open) search(query);
-    }}>{t('zoteroBrowse')}</button>
+    }}>{t('zoteroBrowse')}</Button>
     {open && <>
       <form onSubmit={event => {
         event.preventDefault();
@@ -62,7 +63,7 @@ export function ZoteroImport({ disabled, onPaper }) {
         <label htmlFor={searchId}>{t('zoteroSearch')}</label>
         <div className="input-row">
           <input id={searchId} type="search" value={query} maxLength={255} onChange={event => setQuery(event.target.value)} disabled={busy || disabled}/>
-          <button disabled={busy || disabled}>{t('zoteroSearchAction')}</button>
+          <Button disabled={busy || disabled}>{t('zoteroSearchAction')}</Button>
         </div>
       </form>
       {page && <>
@@ -75,12 +76,12 @@ export function ZoteroImport({ disabled, onPaper }) {
           </select>
         </label> : <p className="muted" role="status">{t('zoteroNoItems')}</p>}
         {(page.previousStart !== null || page.nextStart !== null) && <div className="actions">
-          {page.previousStart !== null && <button type="button" disabled={busy || disabled} onClick={() => search(page.q, page.previousStart)}>{t('zoteroPrevious')}</button>}
-          {page.nextStart !== null && <button type="button" disabled={busy || disabled} onClick={() => search(page.q, page.nextStart)}>{t('zoteroNext')}</button>}
+          {page.previousStart !== null && <Button type="button" disabled={busy || disabled} onClick={() => search(page.q, page.previousStart)}>{t('zoteroPrevious')}</Button>}
+          {page.nextStart !== null && <Button type="button" disabled={busy || disabled} onClick={() => search(page.q, page.nextStart)}>{t('zoteroNext')}</Button>}
         </div>}
       </>}
-      {selection && !attachments && !busy && <button type="button" disabled={disabled}
-        onClick={() => chooseItem(selection.itemKey)}>{t('zoteroRetryAttachments')}</button>}
+      {selection && !attachments && !busy && <Button type="button" disabled={disabled}
+        onClick={() => chooseItem(selection.itemKey)}>{t('zoteroRetryAttachments')}</Button>}
       {attachments && (attachments.length ? <form onSubmit={event => {
         event.preventDefault();
         run(async () => {
@@ -97,7 +98,7 @@ export function ZoteroImport({ disabled, onPaper }) {
               {[item.title, item.filename !== item.title && item.filename, item.key, !item.localFile && t('zoteroLinkOnly')].filter(Boolean).join(' · ')}
             </option>)}
           </select>
-          <button className="primary" disabled={!attachmentKey || busy || disabled}><Plus size={15}/>{t('zoteroImport')}</button>
+          <Button className="primary" disabled={!attachmentKey || busy || disabled}><Plus size={15}/>{t('zoteroImport')}</Button>
         </div>
       </form> : <p className="muted" role="status">{t('zoteroNoAttachments')}</p>)}
       {busy && <p className="muted" role="status">{t('zoteroLoading')}</p>}

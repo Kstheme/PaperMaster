@@ -1,0 +1,35 @@
+{
+  "sourceRevision": "aa76867adbf4848e306a2a83a7794bb8af691f64",
+  "unitSummary": [
+    "1..69",
+    "# tests 69",
+    "# pass 69",
+    "# fail 0",
+    "# cancelled 0",
+    "# skipped 0",
+    "# duration_ms 14330.6497"
+  ],
+  "browserCases": [
+    "ok 1 - drag into collinearity, answer, recover and reopen the submitted construction",
+    "ok 2 - record collinear and valid constructions, retry feedback and reopen independent submission state",
+    "ok 3 - a new deep reading plays the teaching order and waits for the reader at the return edge",
+    "ok 4 - a terminal return edge waits for replay and supports upstream navigation",
+    "ok 5 - a generated response curve follows the selected coordinate and parameter through reading",
+    "ok 6 - import, stream a chapter, and operate a late source-backed demo in the deep reader",
+    "ok 7 - Windows reader preserves theme, submitted demos, retries and supplements through restart"
+  ],
+  "node": "v22.20.0",
+  "browserSummary": [
+    "# win32 | Edge 158.0.4370.45",
+    "1..7",
+    "# tests 7",
+    "# pass 7",
+    "# fail 0",
+    "# cancelled 0",
+    "# skipped 0",
+    "# duration_ms 95947.7898"
+  ],
+  "platform": "Windows",
+  "npm": "11.21.0",
+  "build": "✓ built in 7.77s"
+}

@@ -1,3 +1,5 @@
+import { DisclosureTrigger } from './disclosure-trigger.jsx';
+import { Button } from '@animate-ui/react/primitives/buttons/button';
 import React, { useEffect, useState } from 'react';
 import { api, download } from './api.js';
 import { groupMethodRecords } from './method-groups.js';
@@ -79,7 +81,7 @@ export function MethodWorkspace({ library, defaultConnection, onError }) {
         });
       }}>
         <label>{t('newTopic')}<input value={title} onChange={event => setTitle(event.target.value)} maxLength={160} required placeholder={t('topicPlaceholder')}/></label>
-        <button className="primary" disabled={busy}>{t('createMethodTable')}</button>
+        <Button className="primary" disabled={busy}>{t('createMethodTable')}</Button>
       </form>
     </section>
     {table && <TableEditor key={table.id} table={table} onChange={change} {...{ library, defaultConnection, onError }}/>}
@@ -232,8 +234,8 @@ function TableEditor({ table, onChange, library, defaultConnection, onError }) {
         </div>
         <div className="actions">
           {allRead
-            ? <button type="button" disabled={busy} onClick={() => setAllRead(null)}>{t('methodManualSelection')}</button>
-            : <button type="button" disabled={busy} onClick={preselectAllRead}>{t('methodAllRead')}</button>}
+            ? <Button type="button" disabled={busy} onClick={() => setAllRead(null)}>{t('methodManualSelection')}</Button>
+            : <Button type="button" disabled={busy} onClick={preselectAllRead}>{t('methodAllRead')}</Button>}
         </div>
         {allRead ? <fieldset disabled={busy}><legend>{t('methodReadSelection')}</legend>
           {!allRead.length && <p className="muted">{t('methodNoReadPapers')}</p>}
@@ -257,8 +259,8 @@ function TableEditor({ table, onChange, library, defaultConnection, onError }) {
               </label>)}</div>
             </div>)}</div>
         </fieldset>}
-        <div className="actions"><button className="primary" disabled={busy || !connection || (allRead ? !allReadCount : !selected.length || selected.length > 12)}>
-          {busy ? t('methodBusy') : t('generateCandidates')}</button>
+        <div className="actions"><Button className="primary" disabled={busy || !connection || (allRead ? !allReadCount : !selected.length || selected.length > 12)}>
+          {busy ? t('methodBusy') : t('generateCandidates')}</Button>
           <span className="muted">{allRead ? t('methodReadSelected', { count: allReadCount }) : t('versionsSelected', { count: selected.length })}</span>
         </div>
         {progress && <p className="message" role="status">{progress.phase === 'extracting'
@@ -271,14 +273,14 @@ function TableEditor({ table, onChange, library, defaultConnection, onError }) {
       {draft.outcomes && <BatchOutcomes outcomes={draft.outcomes}/>}
       {draft.rows.map(candidate => <Candidate key={candidate.id} candidate={candidate} table={table} batch={draft.rows} choice={choices[candidate.id]}
         onChoice={updates => choose(candidate, updates)}/>)}
-      <div className="actions">{draft.rows.length > 0 && <button className="primary" disabled={busy || !Object.values(choices).some(choice => choice.included)}
-        onClick={applyCandidates}>{t('confirmApply')}</button>}<button disabled={busy} onClick={() => setDraft(null)}>{t('cancelPreview')}</button></div>
+      <div className="actions">{draft.rows.length > 0 && <Button className="primary" disabled={busy || !Object.values(choices).some(choice => choice.included)}
+        onClick={applyCandidates}>{t('confirmApply')}</Button>}<Button disabled={busy} onClick={() => setDraft(null)}>{t('cancelPreview')}</Button></div>
     </section>}
 
     <section className="panel">
       <div className="row-between">
         <h2>{t('methodComparison')}</h2>
-        <button disabled={busy || Object.keys(included).length === 0} onClick={previewDelivery}>{t('previewDelivery')}</button>
+        <Button disabled={busy || Object.keys(included).length === 0} onClick={previewDelivery}>{t('previewDelivery')}</Button>
       </div>
       {!table.rows.length && <p className="muted">{t('methodsAppearHere')}</p>}
       {groupMethodRecords(table.rows).map((group, index) => group.kind === 'meta'
@@ -294,21 +296,21 @@ function TableEditor({ table, onChange, library, defaultConnection, onError }) {
       <p className="muted">{t('deliverySameSnapshot')}</p>
       {preview.rows.some(row => row.metaMethod && row.practice) && <p className="muted">{t('deliveryBoundary')}</p>}
       {preview.rows.map(row => <details key={row.id} open className="method-option">
-        <summary>{row.fields.name.text} · {identify(row.paper)}{row.experiment ? ' · ' + (outcomes[row.experiment.outcome] || row.experiment.outcome) : ''}{row.effectCheck && !row.experiment ? ' · ' + effectText(row.effectCheck, t) : ''}</summary>
+        <DisclosureTrigger>{row.fields.name.text} · {identify(row.paper)}{row.experiment ? ' · ' + (outcomes[row.experiment.outcome] || row.experiment.outcome) : ''}{row.effectCheck && !row.experiment ? ' · ' + effectText(row.effectCheck, t) : ''}</DisclosureTrigger>
         <MethodOverview row={row}/>
         <ReviewedClaims row={row}/>
         {row.idea && <p>{t('ideaLine', { idea: row.idea })}</p>}
       </details>)}
-      <div className="actions"><button className="primary" disabled={busy} onClick={confirmDelivery}>{t('confirmDelivery')}</button>
-        <button disabled={busy} onClick={() => setPreview(null)}>{t('cancel')}</button></div>
+      <div className="actions"><Button className="primary" disabled={busy} onClick={confirmDelivery}>{t('confirmDelivery')}</Button>
+        <Button disabled={busy} onClick={() => setPreview(null)}>{t('cancel')}</Button></div>
     </section>}
 
     {!!deliveries.length && <section className="panel">
       <h2>{t('deliverySnapshots')}</h2>
       {deliveries.map(item => <div className="row-between snapshot" key={item.id}>
         <div><strong>{new Date(item.confirmedAt).toLocaleString()}</strong><p className="muted">{item.id.slice(0, 8)} · {t('methodCount', { count: item.count ?? item.rows.length })}</p></div>
-        <div className="actions"><button disabled={busy} onClick={() => exportDelivery(item, 'markdown')}>{t('exportNote')}</button>
-          <button disabled={busy} onClick={() => exportDelivery(item, 'json')}>{t('exportAutoResearch')}</button></div>
+        <div className="actions"><Button disabled={busy} onClick={() => exportDelivery(item, 'markdown')}>{t('exportNote')}</Button>
+          <Button disabled={busy} onClick={() => exportDelivery(item, 'json')}>{t('exportAutoResearch')}</Button></div>
       </div>)}
     </section>}
   </>;
@@ -456,7 +458,7 @@ function MethodOverview({ row, claim = key => methodClaim(row, key) }) {
 
 function ReviewedClaims({ row, showMethodEvidence = true }) {
   const { t, labels } = useMethodText();
-  return <details><summary>{t('claimSources')}</summary>
+  return <details><DisclosureTrigger>{t('claimSources')}</DisclosureTrigger>
     <div className="method-fields">{Object.entries(row.fields).map(([key, field]) => <section key={key}>
       <h4>{labels[key]}</h4><FieldValue field={field}/>
     </section>)}</div>
@@ -495,7 +497,7 @@ function FieldValue({ field }) {
   const { t } = useLocale();
   return <><ClaimText field={field}/><ClaimSources items={field?.evidence}/>
     {[[field?.original, 'originalClaim'], [field?.carriedFrom, 'carriedClaim']].map(([source, label]) => source &&
-      <details className="method-provenance" key={label}><summary>{t(label)}</summary>
+      <details className="method-provenance" key={label}><DisclosureTrigger>{t(label)}</DisclosureTrigger>
         <ClaimText field={source}/>
         <ClaimSources items={source.evidence?.length ? source.evidence : [paperLocation(source.paper)]}/>
       </details>)}
@@ -551,13 +553,13 @@ function Candidate({ candidate, table, batch, choice, onChoice }) {
       <label className="check"><input type="checkbox" checked={choice.included} onChange={event => onChoice({ included: event.target.checked })}/>{t('applyCandidate')}</label>
     </div>
     <MethodOverview row={candidate} claim={activeClaim}/>
-    <details><summary>{t('candidateEvidence')}</summary>
+    <details><DisclosureTrigger>{t('candidateEvidence')}</DisclosureTrigger>
       <p>{t('topicRelation', { reason: candidate.topicReason })}</p>
       <ClaimSources items={candidate.topicEvidence}/>
       <MethodEvidence row={candidate}/>
       <ReviewedClaims row={candidate} showMethodEvidence={false}/>
     </details>
-    <details><summary>{t('reviewCandidate')}</summary>
+    <details><DisclosureTrigger>{t('reviewCandidate')}</DisclosureTrigger>
       <fieldset className="method-review-fields">
         {!!same.length && <label>{t('updateInto')}<select value={choice.targetId} onChange={event =>
           onChoice({ targetId: event.target.value, fields: {}, idea: undefined, carry: [] })}>
@@ -592,7 +594,7 @@ function Candidate({ candidate, table, batch, choice, onChoice }) {
               {t('carryPending')}</label>}
           </section>;
         })}</div>
-        {target && candidate.idea && <button type="button" onClick={() => onChoice({ idea: candidate.idea })}>{t('adoptTransferIdea')}</button>}
+        {target && candidate.idea && <Button type="button" onClick={() => onChoice({ idea: candidate.idea })}>{t('adoptTransferIdea')}</Button>}
         <label>{t('transferIdea')}<textarea rows={2} maxLength={1200} value={idea}
           onChange={event => onChoice({ idea: event.target.value })}/></label>
       </fieldset>
@@ -606,8 +608,8 @@ function RowEditor({ row, disabled, onSubmit, onRemove }) {
   const { t, labels } = useMethodText();
   return <>
     <div className="actions">
-      <button disabled={disabled} onClick={() => { setDraft({ fields: {}, idea: row.idea ?? '' }); setEditing(true); }}>{t('edit')}</button>
-      <button disabled={disabled} onClick={onRemove}>{t('delete')}</button>
+      <Button disabled={disabled} onClick={() => { setDraft({ fields: {}, idea: row.idea ?? '' }); setEditing(true); }}>{t('edit')}</Button>
+      <Button disabled={disabled} onClick={onRemove}>{t('delete')}</Button>
     </div>
     {editing && <form className="method-row-editor" onSubmit={async event => {
       event.preventDefault();
@@ -619,8 +621,8 @@ function RowEditor({ row, disabled, onSubmit, onRemove }) {
           onChange={value => setDraft({ ...draft, fields: { ...draft.fields, [key]: value } })}/>;
       })}
       <label>{t('transferIdea')}<textarea rows={2} maxLength={1200} value={draft.idea} onChange={event => setDraft({ ...draft, idea: event.target.value })}/></label>
-      <div className="actions"><button className="primary" disabled={disabled}>{t('save')}</button>
-        <button type="button" disabled={disabled} onClick={() => setEditing(false)}>{t('cancel')}</button></div>
+      <div className="actions"><Button className="primary" disabled={disabled}>{t('save')}</Button>
+        <Button type="button" disabled={disabled} onClick={() => setEditing(false)}>{t('cancel')}</Button></div>
     </form>}
   </>;
 }

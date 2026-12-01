@@ -1,3 +1,5 @@
+import { displayPreference } from './display-settings.js';
+import { captureSurface } from './design-evidence.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -52,12 +54,13 @@ for (const language of ['zh', 'en']) for (const theme of ['light', 'dark']) {
       const button = name => page.getByRole('button', { name, exact: true });
       const words = (zh, en) => language === 'zh' ? zh : en;
       await page.goto(app.url);
-      await page.getByLabel('界面语言').selectOption(language);
-      const selector = page.getByLabel(words('阅读主题', 'Reader theme'));
-      await selector.selectOption(theme);
+      await displayPreference(page, 'interface', language);
+
+      await displayPreference(page, 'theme', theme);
       await page.waitForFunction(theme => getComputedStyle(document.documentElement).colorScheme === theme, theme);
       const upload = page.getByLabel(words('选择本地 PDF', 'Choose a local PDF'));
       await assertReadable(upload);
+      if (language === 'zh' && theme === 'light') await captureSurface(page, 'onboarding');
       await upload.setInputFiles({ name: 'broken.pdf', mimeType: 'application/pdf', buffer: Buffer.from('invalid') });
       const alert = page.getByRole('alert');
       assert.ok((await alert.innerText()).includes(words('文件不是 PDF。', 'This file is not a PDF.')));
@@ -94,16 +97,18 @@ for (const language of ['zh', 'en']) for (const theme of ['light', 'dark']) {
       await assertReadable(page.getByText(words('没有匹配的论文。', 'No matching papers.')));
       await search.fill('Bounded');
       await button(titles[0]).click();
+      if (language === 'zh' && theme === 'light') await captureSurface(page, 'library');
       assert.equal(await button(titles[0]).getAttribute('aria-current'), 'page');
       await assertReadable(button(titles[0]));
 
       await page.getByRole('tab', { name: words('主笔记', 'Main note') }).click();
       const note = page.getByLabel('Markdown', { exact: true });
       await note.fill('# Route notes');
-      await selector.selectOption(theme === 'light' ? 'dark' : 'light');
+      await displayPreference(page, 'theme', theme === 'light' ? 'dark' : 'light');
       assert.equal(await note.inputValue(), '# Route notes');
-      await selector.selectOption(theme);
+      await displayPreference(page, 'theme', theme);
       await assertReadable(note);
+      if (language === 'zh' && theme === 'light') await captureSurface(page, 'note');
       await button(words('保存笔记', 'Save note')).click();
       await page.getByText(words('查看已保存笔记与出处', 'View the saved note and sources')).click();
       await assertReadable(page.getByRole('heading', { name: 'Route notes' }));
@@ -116,6 +121,7 @@ for (const language of ['zh', 'en']) for (const theme of ['light', 'dark']) {
       await assertReadable(page.getByText(words('Second model：ChatGPT 已登录，用量未知', 'Second model: ChatGPT is signed in, usage unknown')));
       await row.getByRole('button', { name: words('设为默认', 'Set as default') }).click();
       await assertReadable(row.getByText(words('默认', 'Default'), { exact: true }));
+      if (language === 'zh' && theme === 'light') await captureSurface(page, 'connections');
 
       await button(words('主题方法表', 'Method tables')).click();
       await page.getByLabel(words('新研究主题', 'New research topic')).fill('Route planning');
@@ -127,6 +133,7 @@ for (const language of ['zh', 'en']) for (const theme of ['light', 'dark']) {
       await button(words('确认应用', 'Confirm and apply')).click();
       const table = page.getByRole('table');
       await assertReadable(table.getByRole('columnheader', { name: 'Route pruning' }));
+      if (language === 'zh' && theme === 'light') await captureSurface(page, 'methods', page.locator('table'));
       await assertReadable(table.getByText(words('有效', 'Effective'), { exact: true }).first());
       await table.getByRole('checkbox', { name: words('交付 Route pruning', 'Deliver Route pruning') }).check();
       await button(words('预览交付', 'Preview delivery')).click();
@@ -138,6 +145,7 @@ for (const language of ['zh', 'en']) for (const theme of ['light', 'dark']) {
       await button(words('生成论文关联', 'Generate relationships')).click();
       const legend = page.getByRole('list', { name: words('关联类型', 'Relationship types') });
       const legendStyles = new Set();
+      if (language === 'zh' && theme === 'light') await captureSurface(page, 'relationships');
       for (const [index, kind] of [words('共享关键机制', 'Shared key mechanism'),
         words('同一研究问题、不同方法', 'Same problem, different methods')].entries()) {
         const key = legend.getByText(kind, { exact: true });

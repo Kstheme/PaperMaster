@@ -1,3 +1,5 @@
+import { DisclosureTrigger } from './disclosure-trigger.jsx';
+import { Button } from '@animate-ui/react/primitives/buttons/button';
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Check, CirclePause, CornerDownRight, MessageCircle, RotateCcw } from 'lucide-react';
 import { useLocale } from './locale.jsx';
@@ -77,19 +79,19 @@ export function GuidedRoadmap({ plan, totals, position, locked, repairing, onNav
         const mastered = totals.masteredModuleIds.includes(module.id);
         const current = module.id === position?.moduleId;
         return <li key={module.id} className={mastered ? 'guided-map-done' : undefined}>
-          <button type="button" className="guided-map-node" aria-pressed={module.id === selected.id}
+          <Button type="button" className="guided-map-node" aria-pressed={module.id === selected.id}
             aria-controls="guided-map-detail" aria-current={current ? 'step' : undefined} onClick={() => selectModule(module.id)}>
             <span className="guided-map-stop" aria-hidden="true">{mastered ? <Check size={15}/> : index + 1}</span>
             <span className="guided-map-name">{module.title}</span>
             <span className="guided-map-count">{current && <>{copy.current} · </>}{verified}/{module.questions.length} {copy.verified}</span>
-          </button>
+          </Button>
         </li>;
       })}
     </ol>
     <section className="guided-map-detail" id="guided-map-detail" aria-labelledby="guided-map-module">
       <h3 id="guided-map-module">{selected.title}</h3>
       <p className="guided-map-objective">{selected.objective}</p>
-      <details key={selected.id} className="guided-map-criteria"><summary>{t('guided.passCriteria')}</summary>
+      <details key={selected.id} className="guided-map-criteria"><DisclosureTrigger>{t('guided.passCriteria')}</DisclosureTrigger>
         <p>{selected.passCriteria}</p>
       </details>
       {(repairing || locked) && <p className="guided-map-restriction" role="status">{repairing ? copy.repair : copy.pending}</p>}
@@ -110,10 +112,10 @@ export function GuidedRoadmap({ plan, totals, position, locked, repairing, onNav
               <span className="guided-map-state">{copy[state]}</span>
               <p>{question.prompt[language]}</p>
             </div>
-            <button type="button" disabled={!current && (locked || repairing)}
+            <Button type="button" disabled={!current && (locked || repairing)}
               onClick={() => current ? onCurrent() : onNavigate(question.id)}>
               {copy[action]} <ActionIcon size={15} aria-hidden="true"/>
-            </button>
+            </Button>
           </li>;
         })}
       </ul>

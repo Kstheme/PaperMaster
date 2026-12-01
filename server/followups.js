@@ -1,6 +1,6 @@
 import { AppError, requiredText } from './errors.js';
 import { loadPaper } from './import.js';
-import { evidenceMarkdown, markdownText, modelObject, numberedExcerpt, relevantPages, uuid, validateEvidence } from './evidence.js';
+import { evidenceMarkdown, graphCodeEvidence, markdownText, matchesSnapshot, modelObject, numberedExcerpt, relevantPages, uuid, validateEvidence } from './evidence.js';
 import { repositoryFiles } from './repository-reading.js';
 import { readingProse } from './stream-markdown.js';
 import { readLanguage } from './language.js';
@@ -79,15 +79,20 @@ export function followupService(library, models) {
       const { repo, files } = await repositoryFiles(library, material.paper, position.repoId || job.repoId);
       if (position.repoId && !repo) throw new AppError('提问位置的仓库提交不存在。', 404);
       const chapter = job.sections.find(item => item.key === position.section);
-      const block = repo && repo.id === job.repoId && chapter?.repository;
+      const block = repo && repo.id === job.repoId && (chapter?.repository ?? chapter);
       const graph = job.interaction?.components?.[position.component]?.data;
-      const nodes = graph?.nodes ?? (block?.walkthrough ?? block?.graph)?.nodes;
+      const supplement = position.supplementKind && library.get('demoSupplements', job.id)?.items[chapter.key + '/' + position.supplementKind];
+      const nodes = position.supplementKind ? supplement?.graph?.nodes : graph?.nodes ?? (block?.walkthrough ?? block?.graph)?.nodes;
       const step = nodes?.find(node => node.id === position.repositoryStep);
-      const code = step?.evidence?.find(item => item.kind === 'code');
+      const ranges = step ? graphCodeEvidence(step, repo).filter(item => item.kind === 'code' && matchesSnapshot(item, repo)) : [];
+      const code = position.from === undefined ? ranges[0] : ranges.find(item =>
+        item.file === position.file && item.from === position.from && (item.to ?? item.from) === position.to);
+      if (position.from !== undefined && !code) throw new AppError('所选行段不属于该步骤的固定提交。', 409);
       const paper = step?.evidence?.find(item => item.kind === 'paper');
       if (step) {
         if (repo) position.repoId = repo.id;
         position.file = code?.file || step.code?.file;
+        if (code) Object.assign(position, { from: code.from, to: code.to ?? code.from });
         if (paper) position.page = paper.page;
       } else {
         delete position.repositoryStep;
@@ -103,9 +108,12 @@ export function followupService(library, models) {
         pages.unshift({ page: position.page, text: material.pages[position.page - 1].slice(0, 4500) });
       }
       const selectedFiles = [...files].sort((a, b) => Number(b.name === position.file) - Number(a.name === position.file)).slice(0, 7);
-      if (code && step.snippet) {
-        const lines = Object.fromEntries(step.snippet.split('\n').map(line => line.match(/^(\d+)  (.*)$/))
-          .filter(Boolean).map(([, number, text]) => [number, text]));
+      const legacy = code && code === step.evidence?.find(item => item.kind === 'code') && step.snippet;
+      if (typeof code?.raw === 'string' || legacy) {
+        const lines = typeof code.raw === 'string'
+          ? Object.fromEntries(code.raw.split('\n').map((text, i) => [code.from + i, text]))
+          : Object.fromEntries(legacy.split('\n').map(line => line.match(/^(\d+)  (.*)$/))
+            .filter(Boolean).map(([, number, text]) => [number, text]));
         const index = selectedFiles.findIndex(file => file.name === code.file);
         if (index >= 0) selectedFiles[index] = { name: code.file, lines: { ...numberedExcerpt(selectedFiles[index]), ...lines } };
         else selectedFiles.unshift({ name: code.file, lines });
@@ -205,12 +213,14 @@ function readingPosition(job, position) {
   const chapter = job.sections.find(item => item.key === position?.section && item.markdown);
   if (!chapter) throw new AppError('提问位置不属于这份阅读记录。');
   const component = typeof position.component === 'string' && job.interaction?.components?.[position.component];
-  const page = component?.source?.page ?? component?.data?.sources?.[0]?.page;
+  const page = component?.evidence?.page ?? component?.source?.page ?? component?.data?.sources?.[0]?.page;
   return { section: chapter.key, title: chapter.title,
     text: typeof position.text === 'string' ? position.text.trim().slice(0, 3500) : '',
     ...(component && { component: position.component }), ...(Number.isInteger(page) && { page }),
     ...(Number.isSafeInteger(position.at) && position.at >= 0 && { at: position.at }),
     ...(typeof position.repoId === 'string' && uuid.test(position.repoId) && { repoId: position.repoId }),
+    ...(['chapter', 'repository', 'formula', 'formula2'].includes(position.supplementKind) && { supplementKind: position.supplementKind }),
+    ...(Number.isSafeInteger(position.from) && Number.isSafeInteger(position.to) && { from: position.from, to: position.to }),
     ...(typeof position.file === 'string' && { file: position.file.slice(0, 300) }),
     ...(typeof position.repositoryStep === 'string' && { repositoryStep: position.repositoryStep.slice(0, 80) }) };
 }

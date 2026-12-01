@@ -1,15 +1,20 @@
+import { DisclosureTrigger } from './disclosure-trigger.jsx';
+import { Button } from '@animate-ui/react/primitives/buttons/button';
+import { formatReading } from './quantity-bars.jsx';
 import React, { useState } from 'react';
-import * as Tabs from '@radix-ui/react-tabs';
+import * as Tabs from '@animate-ui/react/primitives/radix-ui/tabs';
 import { ArrowUpRight, GitCommitHorizontal } from 'lucide-react';
-import { FormulaLab, Geometry, formatReading } from './formula-lab.jsx';
-import { solveDemo } from '../server/interaction-math.js';
+import { Construction, FormulaLab, Geometry } from './formula-lab.jsx';
+import { calculateDemo } from '../server/interaction-math.js';
 import { matchesSnapshot, readerEvidenceHref } from '../server/evidence.js';
 import { EvidenceLinks } from './evidence-card.jsx';
 import { Markdown } from './markdown.jsx';
 import { ReadingCard } from './reading-card.jsx';
 import { DemoFocus } from './demo-focus.jsx';
-import { MotionTabsList } from './interface-motion.jsx';
+import { TransitionPanel } from './transition-panel.jsx';
 import { useLocale } from './locale.jsx';
+
+const StepSource = React.lazy(() => import('./step-source.jsx'));
 
 export function RepositoryWorkbench({ guide, repo, onTool, initialStep, exploration, onExplorationChange }) {
   const { t } = useLocale();
@@ -37,8 +42,8 @@ export function RepositoryWorkbench({ guide, repo, onTool, initialStep, explorat
     setGuess(null);
   }
 
-  const sample = demo && !demo.marks.length
-    ? <FormulaLab demo={demo} values={inputs} onValuesChange={values => change({ inputs: values })}/>
+  const sample = demo && !demo.marks.length && !demo.construction
+    ? <FormulaLab demo={demo} values={inputs} quantities={current.quantities} onValuesChange={values => change({ inputs: values })}/>
     : demo && <GeometrySample demo={demo} inputs={inputs} quantities={current.quantities || []}
     onChange={delta => change({ inputs: { ...inputs, ...delta } })}/>;
   const formula = current.formula && <div className="repository-formula">{current.formula.split('\\quad').map((part, index) =>
@@ -48,16 +53,16 @@ export function RepositoryWorkbench({ guide, repo, onTool, initialStep, explorat
   const sources = evidenceStep?.evidence || [];
   const evidenceItems = sources.filter(item => matchesSnapshot(item, repo));
   const followTarget = evidenceStep || current;
-  const followCode = evidenceItems.find(item => item.kind === 'code' && readerEvidenceHref(item));
-  const snippet = followCode && followCode === sources.find(item => item.kind === 'code') ? evidenceStep.snippet : undefined;
-  const showSnippet = Boolean(evidenceReady && snippet && view !== 'mapping');
-  const implementation = <div className="repository-implementation">
-    {followCode ? <><EvidenceLinks items={[followCode]}/>
-      {snippet && <pre className="file-code">{snippet}</pre>}</>
-      : <p className="muted">{t('implementationUnavailable')}</p>}
-  </div>;
-  const followup = onTool && <button type="button" onClick={() => onTool([followTarget.title, followTarget.operation].filter(Boolean).join('\n'),
-    { repoId: repo?.id, file: followCode?.file, repositoryStep: followTarget.id })}>{t('askStep')}</button>;
+  const [sourceOpen, setSourceOpen] = useState(false);
+  const [selections, setSelections] = useState({});
+  const ranges = evidenceItems.filter(item => item.kind === 'code');
+  const followCode = ranges[selections[followTarget.id] ?? 0] ?? ranges[0];
+  function askRange() {
+    onTool([followTarget.title, followCode.purpose, followCode.file + ' L' + followCode.from + '–L' + followCode.to].filter(Boolean).join('\n'),
+      { repoId: repo.id, suggestedQuestion: t('rangeQuestion'), file: followCode.file, from: followCode.from, to: followCode.to, repositoryStep: followTarget.id });
+  }
+  const followup = onTool && <Button type="button" onClick={() => onTool([followTarget.title, followTarget.operation].filter(Boolean).join('\n'),
+    { repoId: repo?.id, file: followCode?.file, from: followCode?.from, to: followCode?.to, repositoryStep: followTarget.id })}>{t('askStep')}</Button>;
   return <DemoFocus expanded={expanded} onExpandedChange={setExpanded}><Tabs.Root value={view} onValueChange={mode => change({ mode })}>
     <ReadingCard className={'repository-workbench ' + (demo ? 'repository-geometry' : 'engineering-card')} label={guide.title} kicker={t('repoSteps')} title={guide.title}
       intro={<div className="repository-card-intro">
@@ -66,32 +71,31 @@ export function RepositoryWorkbench({ guide, repo, onTool, initialStep, explorat
           title={t('pinnedCommit', { commit: repo.commit })}><GitCommitHorizontal size={16} aria-hidden="true"/>{repo.commit.slice(0, 7)}<ArrowUpRight size={14} aria-hidden="true"/></a>}
       </div>}
       actions={<>
-        <MotionTabsList className="repository-views" value={view} aria-label={t('readingViews')}>
+        <Tabs.List className="repository-views" aria-label={t('readingViews')}>
           <Tabs.Trigger value="sample">{t('followSample')}</Tabs.Trigger>
           {canCompare && <Tabs.Trigger value="mapping">{t('formulaCode')}</Tabs.Trigger>}
           {canPractice && <Tabs.Trigger value="practice">{t('practiceFirst')}</Tabs.Trigger>}
-        </MotionTabsList>
+        </Tabs.List>
         {view !== 'practice' && <StepSelector nodes={guide.nodes} current={current} select={selectStep}/>}
       </>}
       result={<>
         <Tabs.Content value="sample" className="repository-view">
-          {guide.sample && !sample && <p className="repository-caption repository-sample-description">{guide.sample}</p>}
+          {guide.sample && !sample && <p className="repository-caption repository-sample-description">{t('teachingSample')} · {guide.sample}</p>}
           <div className={sample ? 'repository-pair' : undefined}>
             {sample}
-            <div key={current.id} className="repository-pane repository-step-entry">
+            <TransitionPanel step={current.id} className="repository-pane">
               <h4>{current.title}</h4>
               {current.concept && <p className="repository-caption">{current.concept}</p>}
               {formula}
-              {demo && implementation}
               {current.why && <Markdown>{current.why}</Markdown>}
               <dl className="repository-fields">{[[t('inputLabel'), current.input], [t('processLabel'), current.operation], [t('outputLabel'), current.output]].filter(([, value]) => value)
                 .map(([label, value]) => <div key={label}><dt>{label}</dt><dd><Markdown>{value}</Markdown></dd></div>)}</dl>
-            </div>
+            </TransitionPanel>
           </div>
           {guide.reuse && <section className="repository-reuse"><h4>{t('reusablePractice')}</h4><Markdown>{guide.reuse}</Markdown></section>}
         </Tabs.Content>
         <Tabs.Content value="mapping" className="repository-view">
-          <div key={current.id} className="repository-pane repository-step-entry">
+          <TransitionPanel step={current.id} className="repository-pane">
             <div className="repository-comparison">
               <div><h4>{t('paperSide')}</h4>
                 {(current.concept || !formula) && <p>{current.concept || t('formulaPending')}</p>}
@@ -100,11 +104,10 @@ export function RepositoryWorkbench({ guide, repo, onTool, initialStep, explorat
               </div>
               <div><h4>{t('codeSide')}</h4>
                 <Markdown>{current.operation}</Markdown>
-                {implementation}
               </div>
             </div>
-          </div>
-          {sample && <details open={expanded || undefined} className="repository-demo-details"><summary>{t('checkWithSample')}</summary>{sample}</details>}
+          </TransitionPanel>
+          {sample && <details open={expanded || undefined} className="repository-demo-details"><DisclosureTrigger>{t('checkWithSample')}</DisclosureTrigger>{sample}</details>}
         </Tabs.Content>
         {canPractice && <Tabs.Content value="practice" className="repository-view">
           <div className={guide.reuse ? 'repository-pair' : undefined}>
@@ -120,11 +123,18 @@ export function RepositoryWorkbench({ guide, repo, onTool, initialStep, explorat
             {guide.reuse && <section className="repository-pane"><h4>{t('reusablePractice')}</h4><Markdown>{guide.reuse}</Markdown></section>}
           </div>
         </Tabs.Content>}
+        {evidenceReady && <div>
+          <Button type="button" aria-expanded={sourceOpen} onClick={() => setSourceOpen(!sourceOpen)}>{t('viewStepSource')}</Button>
+          {sourceOpen && <React.Suspense fallback={<p role="status">{t('viewSnippet')}</p>}>
+            <StepSource key={followTarget.id + readerEvidenceHref(followCode)} step={followTarget} selected={followCode} sources={ranges}
+              onSelect={index => setSelections(previous => ({ ...previous, [followTarget.id]: index }))}
+              onExplain={onTool && askRange}/>
+          </React.Suspense>}
+        </div>}
       </>}
       showEvidenceInline={expanded}
       evidence={evidenceReady ? <>
         <EvidenceLinks items={evidenceItems} implementation/>
-        {showSnippet && <details open={expanded || undefined} key={evidenceStep.id}><summary>{t('viewStepSource')}</summary><pre className="file-code">{snippet}</pre></details>}
       </> : <p className="muted">{t('evidenceAfterAnswer')}</p>}
       save={followup || <p className="muted">{t('cannotAskStep')}</p>}/>
   </Tabs.Root></DemoFocus>;
@@ -133,35 +143,35 @@ export function RepositoryWorkbench({ guide, repo, onTool, initialStep, explorat
 function StepSelector({ nodes, current, select }) {
   const { t } = useLocale();
   return <nav className="repository-steps" aria-label={t('sampleSteps')}>
-    {nodes.map((node, index) => <button key={node.id} type="button" aria-pressed={current.id === node.id}
-      onClick={() => select(node.id)}><span aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>{node.title}</button>)}
+    {nodes.map((node, index) => <Button key={node.id} type="button" aria-pressed={current.id === node.id}
+      onClick={() => select(node.id)}><span aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>{node.title}</Button>)}
   </nav>;
 }
 
 function GeometrySample({ demo, inputs, quantities, onChange }) {
   const { t } = useLocale();
-  let readings;
-  try { readings = solveDemo(demo, inputs); }
-  catch { /* Controls stay available outside the formula domain. */ }
+  const { readings, problem } = calculateDemo(demo, inputs);
   const labels = [...demo.inputs, ...demo.steps];
   const visible = [...new Set([...quantities, ...demo.outputs])].filter(id => labels.some(item => item.id === id));
   return <section className="repository-pane repository-sample" aria-label={demo.title}>
     <h4>{demo.title}</h4><p className="repository-caption">{t('teachingSample')} · {demo.objective}</p>
-    <Geometry demo={demo} result={readings} activeValues={quantities} onDrag={onChange}/>
+    {demo.construction && <Construction demo={demo} result={readings} problem={problem} onDrag={onChange}/>}
+    {demo.marks.length > 0 && <Geometry demo={demo} result={readings} activeValues={quantities} onDrag={onChange}/>}
     {demo.inputs.map(input => <label key={input.id}>{input.label}
       <input type="range" aria-label={input.label} min={input.min} max={input.max} step={input.step} value={inputs[input.id]}
         onChange={event => onChange({ [input.id]: event.target.valueAsNumber })}/>
       <output>{inputs[input.id]}</output>
     </label>)}
-    {readings ? <dl className="lab-results">{visible.map(id => <div key={id} data-active={quantities.includes(id)}>
+    {problem && !demo.construction && <p role="status">{t('geometryDomain')}</p>}
+    {readings && <dl className="lab-results">{visible.filter(id => Object.hasOwn(readings, id)).map(id => <div key={id} data-active={quantities.includes(id)}>
       <dt>{labels.find(item => item.id === id)?.label || id}</dt>
       <dd><output>{formatReading(readings[id])}</output></dd>
-    </div>)}</dl> : <p role="status">{t('geometryDomain')}</p>}
+    </div>)}</dl>}
   </section>;
 }
 
 function QuizOptions({ options, guess, onGuess }) {
   return <div className="repository-choices">
-    {options.map(value => <button key={value} type="button" aria-pressed={value === guess} onClick={() => onGuess(value)}>{value}</button>)}
+    {options.map(value => <Button key={value} type="button" aria-pressed={value === guess} onClick={() => onGuess(value)}>{value}</Button>)}
   </div>;
 }

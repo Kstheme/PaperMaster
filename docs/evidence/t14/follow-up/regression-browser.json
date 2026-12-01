@@ -1,0 +1,80 @@
+{
+  "swish": [
+    {
+      "values": [
+        "输入 x\n-1",
+        "sigmoid 门值 σ(x)\n0.2689",
+        "Swish 输出 f(x)\n-0.2689"
+      ],
+      "x": "-1"
+    },
+    {
+      "values": [
+        "输入 x\n1",
+        "sigmoid 门值 σ(x)\n0.7311",
+        "Swish 输出 f(x)\n0.7311"
+      ],
+      "x": "1"
+    }
+  ],
+  "fire2": [
+    {
+      "node": "fire2/expand1x1",
+      "lines": [
+        "60  layer {\n",
+        "61    name: \"fire2/expand1x1\"\n",
+        "62    type: \"Convolution\"\n",
+        "63    bottom: \"fire2/squeeze1x1\"\n",
+        "64    top: \"fire2/expand1x1\"\n",
+        "65    convolution_param {\n",
+        "66      num_output: 64\n",
+        "67      kernel_size: 1\n",
+        "68    }\n",
+        "69  }\n",
+        "70  layer {\n",
+        "71    name: \"fire2/relu_expand1x1\"\n",
+        "72    type: \"ReLU\"\n",
+        "73    bottom: \"fire2/expand1x1\"\n",
+        "74    top: \"fire2/expand1x1\"\n",
+        "75  }\n"
+      ],
+      "source": "SqueezeNet_v1.0/deploy.prototxt L60–L75 · 51147dc0681638c28aad593b9e923f3500117125"
+    },
+    {
+      "node": "fire2/expand3x3",
+      "lines": [
+        "76  layer {\n",
+        "77    name: \"fire2/expand3x3\"\n",
+        "78    type: \"Convolution\"\n",
+        "79    bottom: \"fire2/squeeze1x1\"\n",
+        "80    top: \"fire2/expand3x3\"\n",
+        "81    convolution_param {\n",
+        "82      num_output: 64\n",
+        "83      pad: 1\n",
+        "84      kernel_size: 3\n",
+        "85    }\n",
+        "86  }\n",
+        "87  layer {\n",
+        "88    name: \"fire2/relu_expand3x3\"\n",
+        "89    type: \"ReLU\"\n",
+        "90    bottom: \"fire2/expand3x3\"\n",
+        "91    top: \"fire2/expand3x3\"\n",
+        "92  }\n"
+      ],
+      "source": "SqueezeNet_v1.0/deploy.prototxt L76–L92 · 51147dc0681638c28aad593b9e923f3500117125"
+    },
+    {
+      "node": "fire2/concat",
+      "lines": [
+        "93  layer {\n",
+        "94    name: \"fire2/concat\"\n",
+        "95    type: \"Concat\"\n",
+        "96    bottom: \"fire2/expand1x1\"\n",
+        "97    bottom: \"fire2/expand3x3\"\n",
+        "98    top: \"fire2/concat\"\n",
+        "99  }\n"
+      ],
+      "source": "SqueezeNet_v1.0/deploy.prototxt L93–L99 · 51147dc0681638c28aad593b9e923f3500117125"
+    }
+  ]
+}

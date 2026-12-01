@@ -1,0 +1,98 @@
+{
+  "id": "e8ca1749-3120-4a87-b995-2276a1239f90",
+  "mode": "deep",
+  "focus": "",
+  "created": "2026-11-30T16:14:52.381Z",
+  "completedAt": "2026-11-30T16:18:43.630Z",
+  "generationLanguage": "zh",
+  "codexModel": "gpt-6.2-sol",
+  "formatVersion": 4,
+  "status": "completed",
+  "references": [
+    {
+      "id": "ca91a023-f15d-4658-9bf9-fe05416ab170",
+      "versionId": "f97e510f-924a-4985-8701-31403aeb1d33"
+    }
+  ],
+  "chapters": [
+    "overview",
+    "mechanism",
+    "innovation",
+    "evidence",
+    "limitations",
+    "research"
+  ],
+  "cards": {
+    "formulamechanism1": {
+      "chapter": "mechanism",
+      "question": "为什么 Swish 的门值始终为正，局部梯度却可以为负？",
+      "status": "ready",
+      "primary": true,
+      "model": "gpt-6.2-sol",
+      "evidence": {
+        "kind": "paper",
+        "paperId": "ca91a023-f15d-4658-9bf9-fe05416ab170",
+        "versionId": "f97e510f-924a-4985-8701-31403aeb1d33",
+        "title": "Swish: a Self-Gated Activation Function",
+        "version": "1710.05941v1",
+        "url": "https://arxiv.org/pdf/1710.05941v1#page=2",
+        "page": 2,
+        "quote": "f  \n′\n( x ) =   σ ( x ) +   x   ·   σ ( x )(1   −   σ ( x ))"
+      }
+    }
+  },
+  "observations": [
+    {
+      "curve": "预激活输入 x（教学示例）变化时的输出曲线 路 x = -1, gradient = 0.0723",
+      "input": -1,
+      "readings": [
+        {
+          "label": "sigmoid 门值 σ(x)，也是梯度的直接项",
+          "value": 0.2689
+        },
+        {
+          "label": "Swish 输出 f(x)",
+          "value": -0.2689
+        },
+        {
+          "label": "梯度的门值变化项",
+          "value": -0.1966
+        },
+        {
+          "label": "Swish 局部梯度 f′(x)",
+          "value": 0.0723
+        }
+      ],
+      "substitution": "swish = (-1 × 0.2689) = -0.2689"
+    },
+    {
+      "curve": "预激活输入 x（教学示例）变化时的输出曲线 路 x = 1, gradient = 0.9277",
+      "input": 1,
+      "readings": [
+        {
+          "label": "sigmoid 门值 σ(x)，也是梯度的直接项",
+          "value": 0.7311
+        },
+        {
+          "label": "Swish 输出 f(x)",
+          "value": 0.7311
+        },
+        {
+          "label": "梯度的门值变化项",
+          "value": 0.1966
+        },
+        {
+          "label": "Swish 局部梯度 f′(x)",
+          "value": 0.9277
+        }
+      ],
+      "substitution": "swish = (1 × 0.7311) = 0.7311"
+    }
+  ],
+  "evidenceDialog": {
+    "href": "/?paper=ca91a023-f15d-4658-9bf9-fe05416ab170&pdf=f97e510f-924a-4985-8701-31403aeb1d33&page=2",
+    "text": "原始证据\n关闭\nSwish: a Self-Gated Activation Function\n1710.05941v1 · 第 2 页\nf ′ ( x ) = σ ( x ) + x · σ ( x )(1 − σ ( x ))"
+  },
+  "noteStatus": "已加入主笔记",
+  "recovery": "No reader retry or resume"
+}

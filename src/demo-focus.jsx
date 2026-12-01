@@ -1,3 +1,4 @@
+import { Button } from '@animate-ui/react/primitives/buttons/button';
 import React, { useId } from 'react';
 import { Maximize2, Minimize2 } from 'lucide-react';
 import { useLocale } from './locale.jsx';
@@ -8,9 +9,9 @@ export function DemoFocus({ expanded, onExpandedChange, children }) {
   const id = useId();
   const Icon = expanded ? Minimize2 : Maximize2;
   return <div className="demo-focus" data-expanded={expanded}>
-    <button type="button" aria-expanded={expanded} aria-controls={id} onClick={() => onExpandedChange(!expanded)}>
+    <Button type="button" aria-expanded={expanded} aria-controls={id} onClick={() => onExpandedChange(!expanded)}>
       <Icon size={16} aria-hidden="true"/>{t(expanded ? 'returnInline' : 'expandDemo')}
-    </button>
+    </Button>
     <div id={id}>{children}</div>
   </div>;
 }

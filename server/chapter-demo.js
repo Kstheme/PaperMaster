@@ -21,10 +21,10 @@ export function repositoryDemoBlock(section) {
 
 export function needsDemoSupplement(section, kind, repo, job) {
   if (kind === 'formula' || kind === 'formula2') {
-    if (!job || !figureKeys(job).includes(kind) || figureChapter(job.mode, kind) !== section.key) return false;
+    if (!job || !figureKeys(job).includes(kind) || figureChapter(job, kind) !== section.key) return false;
     const record = job.interaction.components[kind];
     if (record?.status === 'ready') return !readChapterDemo(record.data, key => key);
-    return (job.formatVersion ?? 1) < 4 && (!record || record.status === 'failed');
+    return !record || ((job.formatVersion ?? 1) < 4 && record.status === 'failed');
   }
   if (kind === 'chapter') {
     return Boolean(section.sample?.length || section.simulation || section.markdown?.includes('[[PAPERMASTER_DEMO]]')) &&

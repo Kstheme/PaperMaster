@@ -1,0 +1,259 @@
+{
+  "id": "1d108d34-f646-4bda-a664-7fbf7752ca21",
+  "created": "2026-11-30T23:51:33.877Z",
+  "completedAt": "2026-12-01T00:10:56.528Z",
+  "status": "completed",
+  "focus": "",
+  "versionId": "d8baaf5c-f0df-4b4e-8ac8-d23b01560a7d",
+  "pdfSha256": "cbca3e2a3e93317534336896b2678f0ba75b898b272fdd864312311a7e23291e",
+  "extractionSha256": "ee7b78eceb18b8a11a9d10b26aad102c0e9d2008daf52b8a4bf6d9d249d008b9",
+  "model": "gpt-6.2-sol",
+  "language": "zh",
+  "sendImages": true,
+  "chapterCount": 6,
+  "cardCount": 13,
+  "cards": [
+    {
+      "key": "formulaoverview1",
+      "status": "ready",
+      "page": 3
+    },
+    {
+      "key": "graphoverview2",
+      "status": "ready",
+      "page": 5
+    },
+    {
+      "key": "tableoverview3",
+      "status": "ready",
+      "page": 7
+    },
+    {
+      "key": "graphmechanism1",
+      "status": "ready",
+      "page": 4
+    },
+    {
+      "key": "formulamechanism2",
+      "status": "ready",
+      "page": 3
+    },
+    {
+      "key": "graphmechanism3",
+      "status": "ready",
+      "page": 5
+    },
+    {
+      "key": "formulamechanism4",
+      "status": "ready",
+      "page": 4
+    },
+    {
+      "key": "formulamechanism5",
+      "status": "ready",
+      "page": 8
+    },
+    {
+      "key": "graphinnovation1",
+      "status": "ready",
+      "page": 9
+    },
+    {
+      "key": "tableevidence1",
+      "status": "ready",
+      "page": 7
+    },
+    {
+      "key": "formulaevidence2",
+      "status": "ready",
+      "page": 8
+    },
+    {
+      "key": "formulaevidence3",
+      "status": "ready",
+      "page": 9
+    },
+    {
+      "key": "tableevidence4",
+      "status": "ready",
+      "page": 10
+    }
+  ],
+  "key": "graphoverview2",
+  "question": "沿 v1.0 的 fire2 配置追踪，两条 expand 支路各读取哪个张量，拼接后有多少通道？",
+  "evidence": {
+    "kind": "paper",
+    "paperId": "843126b1-4a01-4d89-9225-58d88d3ceb31",
+    "versionId": "d8baaf5c-f0df-4b4e-8ac8-d23b01560a7d",
+    "title": "Under review as a conference paper at ICLR 2017",
+    "version": "1602.07360v4",
+    "url": "https://arxiv.org/pdf/1602.07360v4#page=5",
+    "page": 5,
+    "quote": "•   The Caffe framework does not natively support a convolution layer that contains multiple\nfilter resolutions (e.g. 1x1 and 3x3) (Jia et al., 2014). To get around this, we implement\nour expand layer with two separate convolution layers: a layer with 1x1 filters, and a layer\nwith 3x3 filters. Then, we concatenate the outputs of these layers together in the channel\ndimension. This is numerically equivalent to implementing one layer that contains both\n1x1 and 3x3 filters.\nWe released the SqueezeNet configuration files in the format defined by the Caffe CNN frame-\nwork.   However, in addition to Caffe, several other CNN frameworks have emerged, including\nMXNet (Chen et al., 2015a), Chainer (Tokui et al., 2015), Keras (Chollet, 2016), and Torch (Col-\nlobert et al., 2011).   Each of these has its own native format for representing a CNN architec-\nture.   That said, most of these libraries"
+  },
+  "repository": {
+    "id": "d112e143-cf45-4cdc-8564-351819be5188",
+    "url": "https://github.com/DeepScale/SqueezeNet",
+    "commit": "51147dc0681638c28aad593b9e923f3500117125"
+  },
+  "edges": [
+    [
+      "pool1",
+      "squeeze"
+    ],
+    [
+      "squeeze",
+      "expand1x1"
+    ],
+    [
+      "squeeze",
+      "expand3x3"
+    ],
+    [
+      "expand1x1",
+      "concat"
+    ],
+    [
+      "expand3x3",
+      "concat"
+    ],
+    [
+      "concat",
+      "fire3Squeeze"
+    ]
+  ],
+  "ranges": [
+    {
+      "node": "pool1",
+      "title": "pool1",
+      "code": [
+        {
+          "file": "SqueezeNet_v1.0/train_val.prototxt",
+          "from": 68,
+          "to": 78,
+          "purpose": "核对上游池化的输出",
+          "rangeSha256": "9b20956a64149a33d791298fbc8551160c150ce6630d9d38a567769f61c1ee68",
+          "originalFileSha256": "d3715fdd1769ae3ae0c50a2e238f02abc6583ec9e88e840cd5641848857f3167"
+        },
+        {
+          "file": "SqueezeNet_v1.0/deploy.prototxt",
+          "from": 33,
+          "to": 43,
+          "purpose": "核对部署配置中的上游池化",
+          "rangeSha256": "9b20956a64149a33d791298fbc8551160c150ce6630d9d38a567769f61c1ee68",
+          "originalFileSha256": "6e4ecef2a27347e226a5ef8be31d6d1b9d19f5a40afa1986ec259fd5fa3bd91c"
+        }
+      ]
+    },
+    {
+      "node": "squeeze",
+      "title": "fire2/squeeze1x1",
+      "code": [
+        {
+          "file": "SqueezeNet_v1.0/train_val.prototxt",
+          "from": 79,
+          "to": 97,
+          "purpose": "核对共享张量名、通道数和原地 ReLU",
+          "rangeSha256": "e23fed3f6e3b1d0aa2436d988826b4d87d3029bbd6ca023c6d0b057560decc06",
+          "originalFileSha256": "d3715fdd1769ae3ae0c50a2e238f02abc6583ec9e88e840cd5641848857f3167"
+        },
+        {
+          "file": "SqueezeNet_v1.0/deploy.prototxt",
+          "from": 44,
+          "to": 59,
+          "purpose": "核对部署配置中的共享张量",
+          "rangeSha256": "f7f297bc9a5e971a926a2bd975f766d42db5d2aa366d0f169eab09e16121ce0a",
+          "originalFileSha256": "6e4ecef2a27347e226a5ef8be31d6d1b9d19f5a40afa1986ec259fd5fa3bd91c"
+        }
+      ]
+    },
+    {
+      "node": "expand1x1",
+      "title": "fire2/expand1x1",
+      "code": [
+        {
+          "file": "SqueezeNet_v1.0/train_val.prototxt",
+          "from": 98,
+          "to": 116,
+          "purpose": "核对 1×1 支路的输入和输出",
+          "rangeSha256": "5a7fe443995018acd564393cbc058b6cd24207d5525e59fd69e75fb71fcadb1a",
+          "originalFileSha256": "d3715fdd1769ae3ae0c50a2e238f02abc6583ec9e88e840cd5641848857f3167"
+        },
+        {
+          "file": "SqueezeNet_v1.0/deploy.prototxt",
+          "from": 60,
+          "to": 75,
+          "purpose": "核对部署配置中的 1×1 支路",
+          "rangeSha256": "f90911a1f4898dcf797facc9fa256b965fbbd25afc5d4d1a3016f5ffce6234fc",
+          "originalFileSha256": "6e4ecef2a27347e226a5ef8be31d6d1b9d19f5a40afa1986ec259fd5fa3bd91c"
+        }
+      ]
+    },
+    {
+      "node": "expand3x3",
+      "title": "fire2/expand3x3",
+      "code": [
+        {
+          "file": "SqueezeNet_v1.0/train_val.prototxt",
+          "from": 117,
+          "to": 136,
+          "purpose": "核对 3×3 支路的输入、输出和 padding",
+          "rangeSha256": "150f5cf0186f68515de61f07b3c8d8ff48c0863af14f8a3a95641e272da58dd5",
+          "originalFileSha256": "d3715fdd1769ae3ae0c50a2e238f02abc6583ec9e88e840cd5641848857f3167"
+        },
+        {
+          "file": "SqueezeNet_v1.0/deploy.prototxt",
+          "from": 76,
+          "to": 92,
+          "purpose": "核对部署配置中的 3×3 支路",
+          "rangeSha256": "76519e4a7407ab7cd87acbd2df90e8958f3015e60b0108d1906f1af32321c1de",
+          "originalFileSha256": "6e4ecef2a27347e226a5ef8be31d6d1b9d19f5a40afa1986ec259fd5fa3bd91c"
+        }
+      ]
+    },
+    {
+      "node": "concat",
+      "title": "fire2/concat",
+      "code": [
+        {
+          "file": "SqueezeNet_v1.0/train_val.prototxt",
+          "from": 137,
+          "to": 143,
+          "purpose": "核对 Concat 的两个输入和输出名",
+          "rangeSha256": "1db7f02de577a4d14906c39067b5bd191cac8cd8470d22a78ee7d861b7ba821e",
+          "originalFileSha256": "d3715fdd1769ae3ae0c50a2e238f02abc6583ec9e88e840cd5641848857f3167"
+        },
+        {
+          "file": "SqueezeNet_v1.0/deploy.prototxt",
+          "from": 93,
+          "to": 99,
+          "purpose": "核对部署配置中的拼接连接",
+          "rangeSha256": "1db7f02de577a4d14906c39067b5bd191cac8cd8470d22a78ee7d861b7ba821e",
+          "originalFileSha256": "6e4ecef2a27347e226a5ef8be31d6d1b9d19f5a40afa1986ec259fd5fa3bd91c"
+        }
+      ]
+    },
+    {
+      "node": "fire3Squeeze",
+      "title": "fire3/squeeze1x1",
+      "code": [
+        {
+          "file": "SqueezeNet_v1.0/train_val.prototxt",
+          "from": 144,
+          "to": 156,
+          "purpose": "核对 fire2 输出接入 fire3",
+          "rangeSha256": "99b724be7de2c9039a85ab3480a28f4d6748311bdd2e5bf3adf1d26f68a952b1",
+          "originalFileSha256": "d3715fdd1769ae3ae0c50a2e238f02abc6583ec9e88e840cd5641848857f3167"
+        },
+        {
+          "file": "SqueezeNet_v1.0/deploy.prototxt",
+          "from": 100,
+          "to": 109,
+          "purpose": "核对部署配置中的下游连接",
+          "rangeSha256": "7d014777549ed3edf6797398db33d03a1bedf942e748ac67b0f4709cddc51e62",
+          "originalFileSha256": "6e4ecef2a27347e226a5ef8be31d6d1b9d19f5a40afa1986ec259fd5fa3bd91c"
+        }
+      ]
+    }
+  ]
+}

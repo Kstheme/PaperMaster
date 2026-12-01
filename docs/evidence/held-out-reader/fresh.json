@@ -1,0 +1,705 @@
+{
+  "id": "343425ca-3c22-41ea-8587-95e25c39b3ca",
+  "created": "2026-11-30T16:22:20.929Z",
+  "updated": "2026-11-30T16:32:40.126Z",
+  "status": "completed",
+  "mode": "deep",
+  "focus": "",
+  "generationLanguage": "zh",
+  "references": [
+    {
+      "id": "d0133071-e5ca-4ba7-8767-82ff1ede9f10",
+      "versionId": "bced78f9-c846-4eb2-b416-dce74e885f9e"
+    }
+  ],
+  "errorCode": null,
+  "hash": "cbca3e2a3e93317534336896b2678f0ba75b898b272fdd864312311a7e23291e",
+  "repositories": [
+    {
+      "url": "https://github.com/DeepScale/SqueezeNet",
+      "commit": "51147dc0681638c28aad593b9e923f3500117125"
+    }
+  ],
+  "provider": "codex",
+  "models": [
+    "gpt-6.2-sol"
+  ],
+  "chapters": [
+    "overview",
+    "mechanism",
+    "innovation",
+    "evidence",
+    "limitations",
+    "research"
+  ],
+  "components": {
+    "graphoverview1": {
+      "question": "Fire2 的 16 通道 squeeze 输出怎样经过两条 expand 支路，最终拼成 128 个输出通道？",
+      "status": "ready",
+      "passage": {
+        "page": 5,
+        "quote": "Then, we concatenate the outputs of these layers together in the channel dimension."
+      },
+      "edges": [
+        [
+          "pool1",
+          "squeeze"
+        ],
+        [
+          "squeeze",
+          "expand1x1"
+        ],
+        [
+          "squeeze",
+          "expand3x3"
+        ],
+        [
+          "expand1x1",
+          "concat"
+        ],
+        [
+          "expand3x3",
+          "concat"
+        ],
+        [
+          "concat",
+          "fire3Squeeze"
+        ]
+      ],
+      "nodes": [
+        {
+          "id": "pool1",
+          "title": "pool1",
+          "ranges": [
+            {
+              "file": "SqueezeNet_v1.0/train_val.prototxt",
+              "from": 68,
+              "to": 78,
+              "role": "implementation",
+              "purpose": "训练配置的上游 Pooling"
+            },
+            {
+              "file": "SqueezeNet_v1.0/deploy.prototxt",
+              "from": 34,
+              "to": 43,
+              "role": "implementation",
+              "purpose": "部署配置的上游 Pooling"
+            }
+          ]
+        },
+        {
+          "id": "squeeze",
+          "title": "fire2/squeeze1x1 + ReLU",
+          "ranges": [
+            {
+              "file": "SqueezeNet_v1.0/train_val.prototxt",
+              "from": 79,
+              "to": 97,
+              "role": "implementation",
+              "purpose": "squeeze 通道数与原地 ReLU"
+            },
+            {
+              "file": "SqueezeNet_v1.0/deploy.prototxt",
+              "from": 44,
+              "to": 59,
+              "role": "implementation",
+              "purpose": "部署配置的 squeeze 定义"
+            }
+          ]
+        },
+        {
+          "id": "expand1x1",
+          "title": "fire2/expand1x1 + ReLU",
+          "ranges": [
+            {
+              "file": "SqueezeNet_v1.0/train_val.prototxt",
+              "from": 98,
+              "to": 116,
+              "role": "implementation",
+              "purpose": "1×1 支路的输入、通道数与原地 ReLU"
+            },
+            {
+              "file": "SqueezeNet_v1.0/deploy.prototxt",
+              "from": 60,
+              "to": 75,
+              "role": "implementation",
+              "purpose": "部署配置的 1×1 支路"
+            }
+          ]
+        },
+        {
+          "id": "expand3x3",
+          "title": "fire2/expand3x3 + ReLU",
+          "ranges": [
+            {
+              "file": "SqueezeNet_v1.0/train_val.prototxt",
+              "from": 117,
+              "to": 136,
+              "role": "implementation",
+              "purpose": "3×3 支路的共享输入、padding、通道数与原地 ReLU"
+            },
+            {
+              "file": "SqueezeNet_v1.0/deploy.prototxt",
+              "from": 76,
+              "to": 92,
+              "role": "implementation",
+              "purpose": "部署配置的 3×3 支路"
+            }
+          ]
+        },
+        {
+          "id": "concat",
+          "title": "fire2/concat",
+          "ranges": [
+            {
+              "file": "SqueezeNet_v1.0/train_val.prototxt",
+              "from": 137,
+              "to": 143,
+              "role": "implementation",
+              "purpose": "Concat 的两个独立输入与输出"
+            },
+            {
+              "file": "SqueezeNet_v1.0/deploy.prototxt",
+              "from": 93,
+              "to": 99,
+              "role": "implementation",
+              "purpose": "部署配置的 Concat 定义"
+            },
+            {
+              "file": "README.md",
+              "from": 25,
+              "to": 25,
+              "role": "example",
+              "purpose": "仓库对两条支路和拼接轴的说明"
+            }
+          ]
+        },
+        {
+          "id": "fire3Squeeze",
+          "title": "fire3/squeeze1x1",
+          "ranges": [
+            {
+              "file": "SqueezeNet_v1.0/train_val.prototxt",
+              "from": 144,
+              "to": 156,
+              "role": "implementation",
+              "purpose": "Fire2 输出与 Fire3 输入的连接"
+            },
+            {
+              "file": "SqueezeNet_v1.0/deploy.prototxt",
+              "from": 100,
+              "to": 109,
+              "role": "implementation",
+              "purpose": "部署配置中的下游连接"
+            }
+          ]
+        }
+      ]
+    },
+    "graphmechanism1": {
+      "question": "沿着 fire2 的两条 expand 路径追踪，为什么它们能从同一个 16 通道张量得到一个 128 通道输出？",
+      "status": "ready",
+      "passage": {
+        "page": 5,
+        "quote": "Then, we concatenate the outputs of these layers together in the channel\ndimension."
+      },
+      "edges": [
+        [
+          "pool1",
+          "squeeze"
+        ],
+        [
+          "squeeze",
+          "expand1x1"
+        ],
+        [
+          "squeeze",
+          "expand3x3"
+        ],
+        [
+          "expand1x1",
+          "reluExpand1x1"
+        ],
+        [
+          "expand3x3",
+          "reluExpand3x3"
+        ],
+        [
+          "reluExpand1x1",
+          "concat"
+        ],
+        [
+          "reluExpand3x3",
+          "concat"
+        ]
+      ],
+      "nodes": [
+        {
+          "id": "pool1",
+          "title": "pool1",
+          "ranges": [
+            {
+              "file": "SqueezeNet_v1.0/train_val.prototxt",
+              "from": 68,
+              "to": 78,
+              "role": "implementation",
+              "purpose": "核对池化输入、输出和参数"
+            },
+            {
+              "file": "SqueezeNet_v1.0/train_val.prototxt",
+              "from": 49,
+              "to": 67,
+              "role": "implementation",
+              "purpose": "追溯 96 通道及原地 ReLU"
+            },
+            {
+              "file": "SqueezeNet_v1.0/deploy.prototxt",
+              "from": 17,
+              "to": 43,
+              "role": "implementation",
+              "purpose": "核对部署配置中的上游连接"
+            }
+          ]
+        },
+        {
+          "id": "squeeze",
+          "title": "fire2/squeeze1x1 → fire2/relu_squeeze1x1",
+          "ranges": [
+            {
+              "file": "SqueezeNet_v1.0/train_val.prototxt",
+              "from": 79,
+              "to": 97,
+              "role": "implementation",
+              "purpose": "核对 16 通道输出及原地 ReLU"
+            },
+            {
+              "file": "SqueezeNet_v1.0/deploy.prototxt",
+              "from": 44,
+              "to": 59,
+              "role": "implementation",
+              "purpose": "核对部署配置中的 squeeze 和 ReLU"
+            }
+          ]
+        },
+        {
+          "id": "expand1x1",
+          "title": "fire2/expand1x1",
+          "ranges": [
+            {
+              "file": "SqueezeNet_v1.0/train_val.prototxt",
+              "from": 99,
+              "to": 105,
+              "role": "implementation",
+              "purpose": "确认共享输入和 64 通道输出"
+            },
+            {
+              "file": "SqueezeNet_v1.0/deploy.prototxt",
+              "from": 61,
+              "to": 67,
+              "role": "implementation",
+              "purpose": "核对部署配置中的 1×1 分支"
+            }
+          ]
+        },
+        {
+          "id": "expand3x3",
+          "title": "fire2/expand3x3",
+          "ranges": [
+            {
+              "file": "SqueezeNet_v1.0/train_val.prototxt",
+              "from": 118,
+              "to": 125,
+              "role": "implementation",
+              "purpose": "确认共享输入、padding 和 64 通道输出"
+            },
+            {
+              "file": "SqueezeNet_v1.0/deploy.prototxt",
+              "from": 77,
+              "to": 84,
+              "role": "implementation",
+              "purpose": "核对部署配置中的 3×3 分支"
+            }
+          ]
+        },
+        {
+          "id": "reluExpand1x1",
+          "title": "fire2/relu_expand1x1",
+          "ranges": [
+            {
+              "file": "SqueezeNet_v1.0/train_val.prototxt",
+              "from": 112,
+              "to": 115,
+              "role": "implementation",
+              "purpose": "确认 1×1 分支原地激活"
+            },
+            {
+              "file": "SqueezeNet_v1.0/deploy.prototxt",
+              "from": 71,
+              "to": 74,
+              "role": "implementation",
+              "purpose": "核对部署配置中的原地激活"
+            }
+          ]
+        },
+        {
+          "id": "reluExpand3x3",
+          "title": "fire2/relu_expand3x3",
+          "ranges": [
+            {
+              "file": "SqueezeNet_v1.0/train_val.prototxt",
+              "from": 132,
+              "to": 135,
+              "role": "implementation",
+              "purpose": "确认 3×3 分支原地激活"
+            },
+            {
+              "file": "SqueezeNet_v1.0/deploy.prototxt",
+              "from": 88,
+              "to": 91,
+              "role": "implementation",
+              "purpose": "核对部署配置中的原地激活"
+            }
+          ]
+        },
+        {
+          "id": "concat",
+          "title": "fire2/concat",
+          "ranges": [
+            {
+              "file": "SqueezeNet_v1.0/train_val.prototxt",
+              "from": 137,
+              "to": 148,
+              "role": "implementation",
+              "purpose": "确认两个独立输入及输出的下游连接"
+            },
+            {
+              "file": "SqueezeNet_v1.0/deploy.prototxt",
+              "from": 93,
+              "to": 104,
+              "role": "implementation",
+              "purpose": "核对部署配置中的合并与下游连接"
+            }
+          ]
+        }
+      ]
+    },
+    "graphinnovation1": {
+      "question": "演示：沿 Fire2 的两条 expand 分支追踪数据流。为什么每路只读取 16 个输入通道，拼接后却有 128 个输出通道？",
+      "status": "ready",
+      "passage": {
+        "page": 5,
+        "quote": "Then, we concatenate the outputs of these layers together in the channel dimension."
+      },
+      "edges": [
+        [
+          "squeeze",
+          "reluSqueeze"
+        ],
+        [
+          "reluSqueeze",
+          "expandOne"
+        ],
+        [
+          "reluSqueeze",
+          "expandThree"
+        ],
+        [
+          "expandOne",
+          "reluOne"
+        ],
+        [
+          "expandThree",
+          "reluThree"
+        ],
+        [
+          "reluOne",
+          "concat"
+        ],
+        [
+          "reluThree",
+          "concat"
+        ]
+      ],
+      "nodes": [
+        {
+          "id": "squeeze",
+          "title": "fire2/squeeze1x1",
+          "ranges": [
+            {
+              "file": "SqueezeNet_v1.0/train_val.prototxt",
+              "from": 79,
+              "to": 91,
+              "role": "implementation",
+              "purpose": "核对输入 blob、卷积核和输出通道"
+            },
+            {
+              "file": "SqueezeNet_v1.0/deploy.prototxt",
+              "from": 44,
+              "to": 53,
+              "role": "implementation",
+              "purpose": "核对部署配置中的 squeeze"
+            }
+          ]
+        },
+        {
+          "id": "reluSqueeze",
+          "title": "fire2/relu_squeeze1x1",
+          "ranges": [
+            {
+              "file": "SqueezeNet_v1.0/train_val.prototxt",
+              "from": 92,
+              "to": 97,
+              "role": "implementation",
+              "purpose": "核对 squeeze 的原位 ReLU"
+            },
+            {
+              "file": "SqueezeNet_v1.0/deploy.prototxt",
+              "from": 54,
+              "to": 59,
+              "role": "implementation",
+              "purpose": "核对部署配置中的原位 ReLU"
+            }
+          ]
+        },
+        {
+          "id": "expandOne",
+          "title": "fire2/expand1x1",
+          "ranges": [
+            {
+              "file": "SqueezeNet_v1.0/train_val.prototxt",
+              "from": 98,
+              "to": 110,
+              "role": "implementation",
+              "purpose": "核对 1x1 分支的输入和输出通道配置"
+            },
+            {
+              "file": "SqueezeNet_v1.0/deploy.prototxt",
+              "from": 60,
+              "to": 69,
+              "role": "implementation",
+              "purpose": "核对部署配置中的 1x1 分支"
+            }
+          ]
+        },
+        {
+          "id": "expandThree",
+          "title": "fire2/expand3x3",
+          "ranges": [
+            {
+              "file": "SqueezeNet_v1.0/train_val.prototxt",
+              "from": 117,
+              "to": 130,
+              "role": "implementation",
+              "purpose": "核对 3x3 分支的输入、padding 和输出通道"
+            },
+            {
+              "file": "SqueezeNet_v1.0/deploy.prototxt",
+              "from": 76,
+              "to": 86,
+              "role": "implementation",
+              "purpose": "核对部署配置中的 3x3 分支"
+            }
+          ]
+        },
+        {
+          "id": "reluOne",
+          "title": "fire2/relu_expand1x1",
+          "ranges": [
+            {
+              "file": "SqueezeNet_v1.0/train_val.prototxt",
+              "from": 111,
+              "to": 116,
+              "role": "implementation",
+              "purpose": "核对 1x1 分支的原位 ReLU"
+            },
+            {
+              "file": "SqueezeNet_v1.0/deploy.prototxt",
+              "from": 70,
+              "to": 75,
+              "role": "implementation",
+              "purpose": "核对部署配置中的分支激活"
+            }
+          ]
+        },
+        {
+          "id": "reluThree",
+          "title": "fire2/relu_expand3x3",
+          "ranges": [
+            {
+              "file": "SqueezeNet_v1.0/train_val.prototxt",
+              "from": 131,
+              "to": 136,
+              "role": "implementation",
+              "purpose": "核对 3x3 分支的原位 ReLU"
+            },
+            {
+              "file": "SqueezeNet_v1.0/deploy.prototxt",
+              "from": 87,
+              "to": 92,
+              "role": "implementation",
+              "purpose": "核对部署配置中的分支激活"
+            }
+          ]
+        },
+        {
+          "id": "concat",
+          "title": "fire2/concat",
+          "ranges": [
+            {
+              "file": "SqueezeNet_v1.0/train_val.prototxt",
+              "from": 137,
+              "to": 143,
+              "role": "implementation",
+              "purpose": "核对两个 bottom 及其声明顺序"
+            },
+            {
+              "file": "SqueezeNet_v1.0/train_val.prototxt",
+              "from": 145,
+              "to": 148,
+              "role": "call",
+              "purpose": "核对 Fire3 读取拼接结果"
+            },
+            {
+              "file": "SqueezeNet_v1.0/deploy.prototxt",
+              "from": 93,
+              "to": 99,
+              "role": "implementation",
+              "purpose": "核对部署配置中的两个拼接输入"
+            },
+            {
+              "file": "SqueezeNet_v1.0/deploy.prototxt",
+              "from": 101,
+              "to": 104,
+              "role": "call",
+              "purpose": "核对部署配置中的 Fire3 输入"
+            },
+            {
+              "file": "README.md",
+              "from": 25,
+              "to": 25,
+              "role": "implementation",
+              "purpose": "核对论文与 Caffe 配置的表示差异"
+            }
+          ]
+        }
+      ]
+    },
+    "graphevidence1": {
+      "question": "教学演示中，Fire2 输出沿哪两条路径到达 Fire4，合流时怎样计算？",
+      "status": "ready",
+      "passage": {
+        "page": 9,
+        "quote": "we set the input to Fire4 equal to (output of Fire2 + output of Fire3), where the + operator is elementwise addition."
+      },
+      "edges": [
+        [
+          "Fire2",
+          "Fire3Squeeze"
+        ],
+        [
+          "Fire3Squeeze",
+          "Fire3Expand"
+        ],
+        [
+          "Fire2",
+          "ElementwiseAdd"
+        ],
+        [
+          "Fire3Expand",
+          "ElementwiseAdd"
+        ],
+        [
+          "ElementwiseAdd",
+          "Fire4"
+        ]
+      ],
+      "nodes": [
+        {
+          "id": "Fire2",
+          "title": "Fire2 输出（fire2/concat）",
+          "ranges": [
+            {
+              "file": "SqueezeNet_v1.0/train_val.prototxt",
+              "from": 138,
+              "to": 142,
+              "role": "implementation",
+              "purpose": "训练配置中的 Fire2 输出"
+            },
+            {
+              "file": "SqueezeNet_v1.0/deploy.prototxt",
+              "from": 94,
+              "to": 98,
+              "role": "implementation",
+              "purpose": "部署配置中的 Fire2 输出"
+            },
+            {
+              "file": "README.md",
+              "from": 25,
+              "to": 25,
+              "role": "implementation",
+              "purpose": "说明 Concat 的拼接维度"
+            }
+          ]
+        },
+        {
+          "id": "Fire3Squeeze",
+          "title": "Fire3 的 squeeze（fire3/squeeze1x1）",
+          "ranges": [
+            {
+              "file": "SqueezeNet_v1.0/train_val.prototxt",
+              "from": 145,
+              "to": 162,
+              "role": "implementation",
+              "purpose": "训练配置中的 Fire3 输入、squeeze 和 ReLU"
+            },
+            {
+              "file": "SqueezeNet_v1.0/deploy.prototxt",
+              "from": 101,
+              "to": 115,
+              "role": "implementation",
+              "purpose": "部署配置中的 Fire3 输入、squeeze 和 ReLU"
+            }
+          ]
+        },
+        {
+          "id": "Fire3Expand",
+          "title": "Fire3 的 expand 与输出（fire3/concat）",
+          "ranges": [
+            {
+              "file": "README.md",
+              "from": 25,
+              "to": 25,
+              "role": "implementation",
+              "purpose": "说明 Concat 的拼接维度"
+            }
+          ]
+        },
+        {
+          "id": "ElementwiseAdd",
+          "title": "逐元素相加（elementwise addition）",
+          "ranges": []
+        },
+        {
+          "id": "Fire4",
+          "title": "Fire4",
+          "ranges": [
+            {
+              "file": "SqueezeNet_v1.0/train_val.prototxt",
+              "from": 210,
+              "to": 213,
+              "role": "implementation",
+              "purpose": "基础版训练配置中的 Fire4 接线"
+            },
+            {
+              "file": "SqueezeNet_v1.0/deploy.prototxt",
+              "from": 157,
+              "to": 160,
+              "role": "implementation",
+              "purpose": "基础版部署配置中的 Fire4 接线"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

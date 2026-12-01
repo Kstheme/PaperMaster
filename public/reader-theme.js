@@ -10,10 +10,23 @@
   }
 
   const listeners = new Set();
+  let transition;
   function apply() {
-    document.documentElement.dataset.theme = preference === 'system'
-      ? (system.matches ? 'dark' : 'light') : preference;
-    for (const listener of listeners) listener();
+    const root = document.documentElement;
+    const resolve = () => preference === 'system' ? (system.matches ? 'dark' : 'light') : preference;
+    const update = () => {
+      root.dataset.theme = resolve();
+      for (const listener of listeners) listener();
+    };
+    transition?.skipTransition();
+    if (!root.dataset.theme || root.dataset.theme === resolve() || document.hidden ||
+        !document.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      update();
+      return;
+    }
+    transition = document.startViewTransition(update);
+    const current = transition;
+    current.finished.finally(() => { if (transition === current) transition = null; });
   }
   // This same-origin script runs before the reader bundle and its first paint.
   apply();
