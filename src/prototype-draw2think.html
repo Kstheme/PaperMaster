@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Draw2Think · PaperMaster 原型</title>
+<style>
+  :root { color-scheme: dark; --ink:#edf2f6; --quiet:#aab9c7; --surface:#111d29; --deep:#0c1621; --stroke:#2b3d4c; --teal:#72e1d4; --signal:#ffc787; --mono:"Cascadia Code","SFMono-Regular",Consolas,monospace; }
+  * { box-sizing:border-box; }
+  body { margin:0; color:var(--ink); font:16px/1.6 "Segoe UI","Microsoft YaHei",sans-serif; }
+  .prototype { position:relative; width:min(1100px,100%); margin:auto; }
+  h1,h2,h3,p { margin:0; } h2 { font-size:20px; line-height:1.35; } h3 { font-size:15px; }
+  a { color:var(--teal); text-underline-offset:4px; }
+  button,input { font:inherit; } button { cursor:pointer; }
+  :focus-visible { outline:2px solid var(--teal); outline-offset:3px; }
+  .mast { background:var(--deep); border-radius:16px 16px 0 0; border-bottom:1px solid var(--stroke); padding:20px clamp(16px,4vw,32px) 24px; }
+  .brand { display:flex; align-items:center; justify-content:space-between; color:var(--quiet); gap:10px; font:12px/1.5 var(--mono); letter-spacing:.025em; }
+  .brand b { color:var(--teal); font-weight:600; }
+  .descriptor { margin-top:20px; color:var(--teal); font-size:13px; }
+  h1 { margin:.12em 0 .22em; font:500 clamp(28px,5.5vw,52px)/1.12 Georgia,"Songti SC",serif; letter-spacing:-.035em; }
+  .lede { color:var(--quiet); max-width:68ch; }
+  .stage { background:var(--surface); padding:clamp(14px,3.5vw,27px); border-radius:0 0 16px 16px; min-width:0; }
+  .kicker { color:var(--teal); font:12px/1.6 var(--mono); margin-bottom:5px; }
+  .sub { color:var(--quiet); font-size:13px; }
+  .timeline { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); border-bottom:1px solid var(--stroke); margin:0 0 18px; gap:8px; }
+  .timeline button,.plain { background:transparent; color:var(--quiet); border:1px solid transparent; min-height:44px; padding:7px 10px; border-radius:8px; text-align:left; }
+  .timeline button[aria-pressed=true] { background:#19343c; color:var(--teal); border-color:#325a61; }
+  .timeline button span { display:block; font:11px/1.4 var(--mono); opacity:.85; }
+  .timeline button:hover,.plain:hover { border-color:var(--stroke); color:var(--ink); }
+  .duo { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,.94fr); gap:14px; margin-top:12px; }
+  .pane { min-width:0; border:1px solid var(--stroke); border-radius:11px; background:var(--deep); padding:14px; }
+  .pane p+p,.copy p+p { margin-top:9px; }
+  .copy { margin-top:9px; color:var(--quiet); }
+  .copy strong { color:var(--ink); }
+  pre { margin:10px 0; background:#08121b; color:#dcebf5; padding:10px; border-radius:7px; white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.65 var(--mono); }
+  code { font-family:var(--mono); }
+  .canvas { width:100%; height:168px; display:block; background:#0b1520; border-radius:7px; }
+  .metric { display:flex; justify-content:space-between; align-items:end; gap:8px; margin:2px 0 6px; }
+  .metric strong { font:600 23px/1.2 var(--mono); color:var(--signal); }
+  .controls { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+  .pill { color:var(--ink); background:#142834; border:1px solid var(--stroke); border-radius:7px; min-height:44px; padding:7px 10px; }
+  .pill:hover,.pill[aria-pressed=true] { border-color:var(--teal); }
+  label { display:block; margin-top:9px; color:var(--quiet); font-size:13px; }
+  input[type=range] { width:100%; accent-color:var(--teal); margin:0; min-height:44px; }
+  .meta { display:flex; justify-content:space-between; color:var(--quiet); font:12px/1.6 var(--mono); gap:8px; margin:12px 0 0; flex-wrap:wrap; }
+  .matrix { width:100%; border-collapse:collapse; margin-top:12px; table-layout:fixed; }
+  .matrix th,.matrix td { padding:8px; border-bottom:1px solid var(--stroke); text-align:left; vertical-align:top; overflow-wrap:anywhere; }
+  .matrix th { color:var(--teal); font-size:13px; }
+  .matrix tr.current td { background:#19343c; }
+  .matrix .plain { color:var(--ink); padding:4px; font-weight:600; }
+  .detail { border-left:3px solid var(--teal); padding:0 0 0 13px; margin:15px 0; }
+  .challenge { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:14px; margin:12px 0; }
+  .status { color:var(--signal); margin:8px 0; }
+  .source-link { display:inline-block; margin-top:8px; font-size:13px; }
+  summary { padding:10px 0; min-height:44px; cursor:pointer; }
+  .variant-switch { width:max-content; max-width:100%; margin:12px auto 8px; display:flex; gap:8px; flex-wrap:wrap; justify-content:center; background:#0c1722; padding:8px; border:1px solid var(--stroke); border-radius:10px; }
+  .variant-switch button { min-width:44px; min-height:44px; }
+  .variant-switch .pill[aria-pressed=true] { color:var(--teal); background:#19343c; }
+  @media(max-width:610px) { .duo,.challenge { grid-template-columns:1fr; } .timeline { grid-template-columns:repeat(2,minmax(0,1fr)); } .matrix th,.matrix td { padding:5px; font-size:13px; } }
+  @media(prefers-reduced-motion:no-preference) { .plain,.pill { transition:background .15s,border-color .15s; } }
+</style>
+</head>
+<body>
+<main class="prototype">
+  <header class="mast">
+    <div class="brand"><b>PaperMaster / 阅读实验</b><span>交互原型</span></div>
+    <p class="descriptor">Draw2Think · Algorithm 1 · 固定仓库提交 1941cd7</p>
+    <h1>从一次量角读懂实现</h1>
+    <p class="lede">沿同一个样本，看模型怎样提出工具调用、画布怎样给出读数，以及结果怎样回到下一轮推理。</p>
+  </header>
+  <div class="stage" id="stage"></div>
+  <nav class="variant-switch" aria-label="切换原型布局" id="variants"></nav>
+</main>
+<script>
+  // Exploratory prototype. No repository execution, model calls, or saved data.
+  const paper='https://arxiv.org/pdf/2605.20743v1';
+  const repo='https://github.com/draw2think/harness-geometry/blob/1941cd7db0c6b80773e9f207c7b4d965e99f394a/';
+  const tools=repo+'symbolic/tools/geogebra_tools.py';
+  const agent=repo+'eval/test_agentic_geo_constructer.py';
+  const learning=[
+    {title:'选择动作', theory:'论文 §3.1 的动作 aₖ', object:'工具名与参数', impl:'函数调用 → tracker.execute',
+      body:'模型提交 <code>query_angle</code> 及三个点的名称。中间参数 B 是顶点。主循环把函数参数转成字典，再交给二维工具执行器。',
+      sample:'query_angle → {a: "A", b: "B", c: "C", name: "θ"}', href:agent+'#L1057-L1068', label:'主循环 · L1057–1068'},
+    {title:'读取角度', theory:'式（1）的画布状态 Sₖ 与查询',object:'GeoGebra 命令、弧度、返回度数',impl:'Angle → get_value → degrees',
+      body:'工具先在当前画布提交 <code>Angle(A, B, C)</code>，读取弧度并转成度数。初始度数大于 180 时，代码取补到 360 的值，并交换 A、C 重新提交绘图命令。论文把查询视为几何状态的读出，具体实现也维护用于显示的角对象。',
+      sample:'Sₖ = T(Sₖ₋₁, aₖ)   ·   Oₖ = O(Sₖ, aₖ)\n\n教学伪代码\nvalue_deg = degrees(value_rad)\n反角时：360° − value_deg；交换 A 和 C 后重画',href:tools+'#L1283-L1303',label:'量角实现 · L1283–1303',extra:paper+'#page=4',extraLabel:'论文式（1）'},
+    {title:'回填观测', theory:'式（1）的 Oₖ；Algorithm 1 的历史 H',object:'数值、画布或错误',impl:'_exec_query → FunctionResponse',
+      body:'执行器把命令、成功状态、读数和画布封装进结果；失败走错误分支。主循环把工具结果封装成 <code>FunctionResponse</code>，追加到下一轮使用的上下文。',
+      sample:'成功：{success, value, canvas}\n失败：{success: false, error}',href:agent+'#L1066-L1073',label:'回填下一轮 · L1066–1073',extra:tools+'#L1514-L1529'},
+    {title:'抽出经验', theory:'§3.2 的测量忠实性与构造保真度',object:'一个准确读数及其使用前提',impl:'区分引擎成功、读到值、画对题意',
+      body:'可复用的做法是让工具返回结构化观测，并由调用方检查读数是否存在。源码中命令成功仍可能返回空读数；论文也指出，测量准确只说明当前画布上的结果，画布还需符合题意。',
+      sample:'迁移检查\n① 反角是否按同一规则处理？\n② success=true 且 value=null 时，是否仍会给答案？\n③ 画布没画对时，谁检查题设？',href:paper+'#page=5',label:'论文 §3.2 · 证据边界',extra:tools+'#L1287-L1303'}
+  ];
+  const labels={A:'沿样本走',B:'公式与代码对照',C:'先做验证题'};
+  const scenarios={normal:'常规角',reflex:'反角',empty:'无读数'};
+  const state={variant:['A','B','C'].includes(new URLSearchParams(location.search).get('variant'))?new URLSearchParams(location.search).get('variant'):'A',step:1,angle:285,scenario:'reflex',guess:null};
+  const esc=value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+  function outcome() {
+    const input=state.angle;
+    if(state.scenario==='empty') return {input:null,output:null,swap:false};
+    return {input,output:input>180?360-input:input,swap:input>180};
+  }
+  function links(item) {
+    return `<a class="source-link" href="${item.href}" target="_blank" rel="noreferrer">${item.label} ↗</a>
+    ${item.extra?` · <a class="source-link" href="${item.extra}" target="_blank" rel="noreferrer">${item.extraLabel??'另一个源码位置'} ↗</a>`:''}`;
+  }
+  function controls() {
+    return `<div class="controls">${Object.entries(scenarios).map(([key,name])=>`<button class="pill" data-scenario="${key}" aria-pressed="${state.scenario===key}">${name}</button>`).join('')}</div>`;
+  }
+  function visual() {
+    const o=outcome();
+    return `<div class="pane">
+      <div class="metric"><div><h3>教学样本 · ∠ABC</h3><p class="sub">原型用坐标演示，读数由页面模拟</p></div><strong>${o.output===null?'—':o.output+'°'}</strong></div>
+      <canvas class="canvas" role="img" aria-label="量角示意，以 B 为顶点的 BA 与 BC 两条射线"></canvas>
+      <div class="meta"><span>引擎角度 · ${o.input===null?'空':o.input+'°'}</span><span>重绘 · ${o.swap?'交换 A 与 C':'沿原顺序'}</span></div>
+      <label for="angle">旋转射线 BC</label><input type="range" id="angle" min="1" max="359" value="${state.angle}" ${o.input===null?'disabled':''}>
+      ${controls()}
+    </div>`;
+  }
+  function selectedPoint() {
+    const item=learning[state.step];
+    return `<div class="pane"><p class="kicker">${item.theory}</p><h2>${item.title}</h2>
+      <div class="copy"><p>${item.body}</p></div><pre>${esc(item.sample)}</pre>${links(item)}</div>`;
+  }
+  function variantA() {
+    return `<nav class="timeline" aria-label="沿一个样本的阅读步骤">
+      ${learning.map((item,i)=>`<button data-step="${i}" aria-pressed="${state.step===i}"><span>0${i+1}</span>${item.title}</button>`).join('')}
+    </nav><div class="duo">${visual()}${selectedPoint()}</div>`;
+  }
+  function variantB() {
+    const item=learning[state.step];
+    return `<h2>沿论文符号定位实现</h2><p class="sub">选择一行，查看公式对应的变量、数据对象和源码。</p>
+      <table class="matrix"><thead><tr><th>论文位置</th><th>数据对象</th><th>代码入口</th></tr></thead>
+      <tbody>${learning.map((row,i)=>`<tr class="${state.step===i?'current':''}"><td><button class="plain" data-step="${i}" aria-pressed="${state.step===i}">${row.theory}</button></td>
+      <td>${row.object}</td><td>${row.impl}</td></tr>`).join('')}</tbody></table>
+      <div class="detail"><h3>${item.title}</h3><p class="copy">${item.body}</p><pre>${esc(item.sample)}</pre>${links(item)}</div>
+      <details id="sample-details"><summary>用同一个教学样本核对</summary>${visual()}</details>`;
+  }
+  function variantC() {
+    const o=outcome();
+    const question=state.scenario==='empty'?'命令成功，但引擎没给读数。回填给模型的数值是什么？':'当前画布给出 '+state.angle+'°，模型最终收到多少度？';
+    const answer=o.output===null?'null':String(o.output)+'°';
+    const options=[...new Set(o.output===null?['0°','null','75°']:[state.angle+'°',answer,'null'])];
+    return `<div class="challenge"><div class="pane"><p class="kicker">在读源码之前</p><h2>先预测工具会返回什么</h2>
+      ${controls()}<p class="copy">${question}</p>
+      <div class="controls">${options.map(value=>`<button class="pill" data-guess="${value}">${value}</button>`).join('')}</div>
+      ${state.guess===null?'':`<div aria-live="polite"><p class="status">${state.guess===answer?'预测正确':'你的预测：'+state.guess+' · 实现返回 '+answer}</p>
+      <p>${o.input===null?'调用可以成功并携带空读数。下一步需要决定是否补充信息或重新构造。':o.swap?'执行器用 360° 减去反角，并反转端点来显示内角。':'执行器按原顺序使用当前读数。'}</p>
+      <p class="sub">回包节选 · 教学模拟</p><pre>${esc(JSON.stringify({success:true,value:o.output},null,2))}</pre>${links(learning[1])}</div>`}</div>
+      <div class="pane"><p class="kicker">带到自己的项目</p><h2>把边界写进接口</h2><p class="copy">用结构化观测同时表达执行状态和数值。调用方分别检查命令是否成功、是否有读数、当前画布是否满足前提。</p>
+      <pre>复用验收
+75° → 75°
+285° → 75°
+成功但空读数 → 交给下一步判断</pre>${links(learning[3])}</div></div>`;
+  }
+  function draw() {
+    const canvas=document.querySelector('canvas'); if(!canvas || !canvas.clientWidth) return;
+    const w=canvas.clientWidth,h=canvas.clientHeight,dpr=Math.min(devicePixelRatio||1,2);
+    canvas.width=w*dpr;canvas.height=h*dpr;
+    const g=canvas.getContext('2d');g.scale(dpr,dpr);
+    for(let x=12;x<w;x+=16) for(let y=12;y<h;y+=16){g.fillStyle='#263849';g.fillRect(x,y,1,1);}
+    const x=w*.46,y=h*.51, r=Math.min(h*.33,w*.22), t=-state.angle*Math.PI/180;
+    function ray(toX,toY,label,color){g.strokeStyle=color;g.fillStyle=color;g.lineWidth=2;g.beginPath();g.moveTo(x,y);g.lineTo(toX,toY);g.stroke();g.beginPath();g.arc(toX,toY,4,0,Math.PI*2);g.fill();g.font='15px monospace';g.fillText(label,toX+7,toY-6);}
+    ray(x+r,y,'A','#7bdccf');
+    ray(x+r*Math.cos(t),y+r*Math.sin(t),'C','#7bdccf');
+    if(state.scenario!=='empty'){
+      g.strokeStyle='#ffc787';g.lineWidth=3;g.beginPath();
+      g.arc(x,y,r*.45,0,t,state.angle<=180);g.stroke();
+    }
+    g.fillStyle='#edf2f6';g.beginPath();g.arc(x,y,4,0,Math.PI*2);g.fill();g.fillText('B',x-19,y+17);
+  }
+  function render(refocus) {
+    const sampleOpen=document.querySelector('#sample-details')?.open;
+    document.querySelector('#stage').innerHTML=({A:variantA,B:variantB,C:variantC})[state.variant]();
+    if(sampleOpen && state.variant==='B') document.querySelector('#sample-details').open=true;
+    document.querySelector('#variants').innerHTML=`<button class="plain" aria-label="上一个原型" data-cycle="-1">←</button>
+      ${Object.entries(labels).map(([key,label])=>`<button class="pill" data-variant="${key}" aria-pressed="${state.variant===key}">${key} · ${label}</button>`).join('')}
+      <button class="plain" aria-label="下一个原型" data-cycle="1">→</button>`;
+    if(refocus) document.querySelector(refocus)?.focus({preventScroll:true});
+    draw();
+  }
+  function cycle(delta) { const keys=Object.keys(labels);setVariant(keys[(keys.indexOf(state.variant)+delta+keys.length)%keys.length]); }
+  function setVariant(key) {
+    state.variant=key;
+    try { const url=new URL(location.href);url.searchParams.set('variant',key);history.replaceState(null,'',url); } catch {}
+    render('[data-variant="'+key+'"]');
+  }
+  document.addEventListener('click',e=>{
+    const button=e.target.closest('button'); if(!button) return;
+    if(button.dataset.variant){setVariant(button.dataset.variant);return;}
+    if(button.dataset.cycle){cycle(Number(button.dataset.cycle));return;}
+    if(button.dataset.step!==undefined){state.step=Number(button.dataset.step);render('[data-step="'+state.step+'"]');return;}
+    if(button.dataset.scenario){state.scenario=button.dataset.scenario;state.guess=null;if(state.scenario!=='empty') state.angle=state.scenario==='normal'?75:285;render('[data-scenario="'+state.scenario+'"]');return;}
+    if(button.dataset.guess){state.guess=button.dataset.guess;render('[data-guess="'+state.guess+'"]');}
+  });
+  document.addEventListener('input',e=>{
+    if(e.target.id!=='angle')return;
+    state.angle=Number(e.target.value);state.scenario=state.angle>180?'reflex':'normal';state.guess=null;
+    const o=outcome(); document.querySelector('.metric strong').textContent=o.output+'°';
+    const meta=document.querySelectorAll('.meta span');meta[0].textContent='引擎角度 · '+o.input+'°';meta[1].textContent='重绘 · '+(o.swap?'交换 A 与 C':'沿原顺序');
+    document.querySelectorAll('[data-scenario]').forEach(button=>button.setAttribute('aria-pressed',button.dataset.scenario===state.scenario));
+    draw();
+  });
+  document.addEventListener('toggle',e=>{if(e.target.open)draw();},true);
+  document.addEventListener('keydown',e=>{
+    if(e.target.closest('input,textarea,[contenteditable],button,summary') || !['ArrowLeft','ArrowRight'].includes(e.key)) return;
+    e.preventDefault();cycle(e.key==='ArrowRight'?1:-1);
+  });
+  window.addEventListener('resize',draw);
+  render();
+</script>
+</body>
+</html>
