@@ -1,0 +1,364 @@
+{
+  "id": "a9da184a-9652-42de-93d2-910ee9e05e00",
+  "created": "2026-11-30T23:48:12.372Z",
+  "completedAt": "2026-11-30T23:56:23.235Z",
+  "status": "completed",
+  "references": [
+    {
+      "id": "ef8a861b-d7fd-4766-b38a-dd8fc5cd4d58",
+      "versionId": "18efe875-3610-4324-b692-a5fbd50ccb36"
+    }
+  ],
+  "mode": "deep",
+  "focus": "",
+  "generationLanguage": "en",
+  "codexModel": "gpt-6.2-sol",
+  "repoId": null,
+  "sendImages": false,
+  "chapters": [
+    {
+      "key": "overview",
+      "evidencePages": [
+        2,
+        8
+      ]
+    },
+    {
+      "key": "mechanism",
+      "evidencePages": [
+        2,
+        6
+      ]
+    },
+    {
+      "key": "innovation",
+      "evidencePages": [
+        1,
+        2,
+        4
+      ]
+    },
+    {
+      "key": "evidence",
+      "evidencePages": [
+        8,
+        1
+      ]
+    },
+    {
+      "key": "limitations",
+      "evidencePages": [
+        1,
+        8,
+        16
+      ]
+    },
+    {
+      "key": "research",
+      "evidencePages": [
+        2,
+        16
+      ]
+    }
+  ],
+  "cards": {
+    "formulaoverview1": {
+      "chapter": "overview",
+      "status": "ready",
+      "question": "As you move $B$ around the circumcircle, does the line from the center to the midpoint of $AB$ stay perpendicular to the chord?",
+      "page": 2,
+      "error": null,
+      "objects": [
+        [
+          "Center",
+          "point"
+        ],
+        [
+          "A",
+          "point"
+        ],
+        [
+          "Guide",
+          "point"
+        ],
+        [
+          "Circumcircle",
+          "circle"
+        ],
+        [
+          "GuideSegment",
+          "segment"
+        ],
+        [
+          "B",
+          "intersection"
+        ],
+        [
+          "Chord",
+          "segment"
+        ],
+        [
+          "M",
+          "midpoint"
+        ],
+        [
+          "CenterLine",
+          "line"
+        ],
+        [
+          "PerpendicularLine",
+          "perpendicular"
+        ]
+      ]
+    },
+    "formulamechanism1": {
+      "chapter": "mechanism",
+      "status": "ready",
+      "question": "As one chord endpoint moves around the circle, does the perpendicular through the chord midpoint still pass through the center?",
+      "page": 2,
+      "error": null,
+      "objects": [
+        [
+          "A",
+          "point"
+        ],
+        [
+          "D",
+          "point"
+        ],
+        [
+          "guide",
+          "point"
+        ],
+        [
+          "omega",
+          "midpoint"
+        ],
+        [
+          "circle",
+          "circle"
+        ],
+        [
+          "diameter",
+          "segment"
+        ],
+        [
+          "guideLine",
+          "line"
+        ],
+        [
+          "endpointPerpendicular",
+          "perpendicular"
+        ],
+        [
+          "B",
+          "intersection"
+        ],
+        [
+          "AB",
+          "segment"
+        ],
+        [
+          "M",
+          "midpoint"
+        ],
+        [
+          "bisector",
+          "perpendicular"
+        ],
+        [
+          "crossing",
+          "intersection"
+        ]
+      ]
+    },
+    "formulainnovation1": {
+      "chapter": "innovation",
+      "status": "ready",
+      "question": "As you move $B$ around the circle, does the line through the chord midpoint $M$ perpendicular to $AB$ keep passing through the center $\\omega$?",
+      "page": 2,
+      "error": null,
+      "objects": [
+        [
+          "center",
+          "point"
+        ],
+        [
+          "pointA",
+          "point"
+        ],
+        [
+          "guide",
+          "point"
+        ],
+        [
+          "circumcircle",
+          "circle"
+        ],
+        [
+          "guideSegment",
+          "segment"
+        ],
+        [
+          "pointB",
+          "intersection"
+        ],
+        [
+          "chord",
+          "segment"
+        ],
+        [
+          "midpointM",
+          "midpoint"
+        ],
+        [
+          "perpendicularLine",
+          "perpendicular"
+        ]
+      ]
+    },
+    "formulainnovation2": {
+      "chapter": "innovation",
+      "status": "ready",
+      "question": "At what value of $c$ does the conic switch from a hyperbola to a pair of lines?",
+      "page": 6,
+      "error": null,
+      "objects": []
+    },
+    "formulaevidence1": {
+      "chapter": "evidence",
+      "status": "ready",
+      "question": "Can any point on the open segment $NP$ make the required lines for $BC$ and $CD$ meet?",
+      "page": 8,
+      "error": null,
+      "objects": [
+        [
+          "pointN",
+          "point"
+        ],
+        [
+          "pointP",
+          "point"
+        ],
+        [
+          "segmentNP",
+          "segment"
+        ],
+        [
+          "lineBC",
+          "perpendicular"
+        ],
+        [
+          "lineDC",
+          "perpendicular"
+        ]
+      ]
+    },
+    "formulalimitations1": {
+      "chapter": "limitations",
+      "status": "ready",
+      "question": "As $B$ moves around the circle, does the perpendicular to chord $AB$ through its midpoint still pass through the center?",
+      "page": 2,
+      "error": null,
+      "objects": [
+        [
+          "omega",
+          "point"
+        ],
+        [
+          "pointA",
+          "point"
+        ],
+        [
+          "guidePoint",
+          "point"
+        ],
+        [
+          "circumcircle",
+          "circle"
+        ],
+        [
+          "guideSegment",
+          "segment"
+        ],
+        [
+          "pointB",
+          "intersection"
+        ],
+        [
+          "chord",
+          "segment"
+        ],
+        [
+          "midpoint",
+          "midpoint"
+        ],
+        [
+          "bisector",
+          "perpendicular"
+        ]
+      ]
+    },
+    "formularesearch1": {
+      "chapter": "research",
+      "status": "ready",
+      "question": "As endpoint $B$ moves, how does the distance from $M$ to the perpendicular through $\\omega$ compare with $|\\omega M|$?",
+      "page": 2,
+      "error": null,
+      "objects": [
+        [
+          "omega",
+          "point"
+        ],
+        [
+          "A",
+          "point"
+        ],
+        [
+          "guide",
+          "point"
+        ],
+        [
+          "circleAB",
+          "circle"
+        ],
+        [
+          "guideSegment",
+          "segment"
+        ],
+        [
+          "B",
+          "intersection"
+        ],
+        [
+          "chordAB",
+          "segment"
+        ],
+        [
+          "M",
+          "midpoint"
+        ],
+        [
+          "radialLine",
+          "line"
+        ],
+        [
+          "midpointPerpendicular",
+          "perpendicular"
+        ],
+        [
+          "centerPerpendicular",
+          "perpendicular"
+        ],
+        [
+          "foot",
+          "intersection"
+        ],
+        [
+          "distanceSegment",
+          "segment"
+        ]
+      ]
+    }
+  }
+}

@@ -1,0 +1,546 @@
+{
+  "scope": "Preserved compatible-endpoint response files, chronological order, starting with the native JSON run. The earlier invalid-JSON job is outside this response-file set.",
+  "runs": {
+    "nativeJson": [
+      {
+        "sha256": "343fa96cd532b31b8a5dd9f5dc998590146fc2460d74de29391d1817342033b7",
+        "fields": [
+          "summary",
+          "takeaways",
+          "markdown"
+        ],
+        "headings": [
+          "Research Overview on Cyclic Quadrilaterals and Varignon Parallelograms",
+          "Research Problem",
+          "Method",
+          "Key Experimental Conclusion",
+          "Geometric Locus",
+          "Conclusion"
+        ],
+        "markers": [],
+        "proposals": []
+      },
+      {
+        "sha256": "7eef7c557cb811c8f0667205956d4548f432f76977a26a7ee3f98659ef39f7c4",
+        "fields": [
+          "summary",
+          "takeaways",
+          "markdown"
+        ],
+        "headings": [
+          "Method and Key Formulas",
+          "Input and Key Transformations",
+          "Output",
+          "Key Design and Assumptions",
+          "Detailed Explanation of the Hyperbola",
+          "Demonstration: Perpendiculars and Hyperbola",
+          "Conclusion"
+        ],
+        "markers": [],
+        "proposals": []
+      },
+      {
+        "sha256": "acdbf943bff4b563bddcd41fd71172da5e94d5566c8e73942ff58a6fcdc811b1",
+        "fields": [
+          "summary",
+          "takeaways",
+          "markdown"
+        ],
+        "headings": [
+          "Innovation and Contribution",
+          "Previous Approaches",
+          "New Designs and Substantive Differences",
+          "Case I: ω in the Interior of the Parallelogram",
+          "Case II: ω on the Sides of the Parallelogram",
+          "Case III: ω in the Exterior of the Parallelogram",
+          "Generalizations and Constructions",
+          "Why It Matters"
+        ],
+        "markers": [],
+        "proposals": []
+      },
+      {
+        "sha256": "8de8230cfa4b83084b24354e2182aa6a11a3808ff5df52200a95ba9f41fc1f94",
+        "fields": [
+          "summary",
+          "takeaways",
+          "markdown"
+        ],
+        "headings": [
+          "Experiments and Evidence Limits: Determining the Geometric Locus of <omega> for Cyclic Quadrilaterals Corresponding to a Given Varignon Parallelogram",
+          "Key Question",
+          "Evidence and Analysis",
+          "Conclusions and Implications"
+        ],
+        "markers": [],
+        "proposals": []
+      },
+      {
+        "sha256": "ddbaa601245201d9117f6d88f4750b16010bf195a3ca266543a76bf3742b45a8",
+        "fields": [
+          "summary",
+          "takeaways",
+          "markdown"
+        ],
+        "headings": [
+          "Limitations and Open Questions",
+          "Hyperbolic and Linear Loci",
+          "Applicability and Cost-Benefit Tradeoffs",
+          "Open Questions"
+        ],
+        "markers": [],
+        "proposals": []
+      },
+      {
+        "sha256": "5f51743d3d91a6bdf9ae3e28e64bcf746d0dcf9df6307057269f51f61da6f5fd",
+        "fields": [
+          "summary",
+          "takeaways",
+          "markdown"
+        ],
+        "headings": [
+          "Further Research Questions",
+          "Question 1: Hyperbola Conditions for Varignon Parallelogram",
+          "Question 2: Lines for Rhomb Parallelogram"
+        ],
+        "markers": [
+          "[[FIGURE:formularesearch1]]"
+        ],
+        "proposals": []
+      }
+    ],
+    "chapterGuidance": [
+      {
+        "sha256": "85e73209c0bcbb1f2615d48482f26eab97b626aa17b5948db5dfe6945fa666c6",
+        "fields": [
+          "markdown",
+          "summary",
+          "takeaways",
+          "demonstrations"
+        ],
+        "headings": [
+          "Research Problem Overview",
+          "Research Problem",
+          "Main Method",
+          "Most Important Experimental Conclusion"
+        ],
+        "markers": [],
+        "proposals": [
+          {
+            "kind": "graph",
+            "question": "What is the geometric locus of the center of the circumcircle of a cyclic quadrilateral corresponding to a given Varignon parallelogram?"
+          }
+        ]
+      },
+      {
+        "sha256": "b143e23517120b61ccf783615b8fb920a3b11541c722aa0b7a3b3b0750f2d066",
+        "fields": [
+          "markdown",
+          "summary",
+          "takeaways",
+          "demonstrations"
+        ],
+        "headings": [
+          "Method and Key Formulas",
+          "Input: Given Varignon Parallelogram",
+          "Key Transformation: Cyclic Quadrilateral to Varignon Parallelogram",
+          "Output: Geometric Locus of $\\omega$"
+        ],
+        "markers": [],
+        "proposals": [
+          {
+            "kind": "formula",
+            "question": "Derive the key equality involving the angles formed by the perpendiculars from $\\omega$ to the sides of $MNPQ$."
+          }
+        ]
+      },
+      {
+        "sha256": "15e5580fa9627deefce4659ac410467e432a4f0e86b442bb9ce4bb27d3bf1a50",
+        "fields": [
+          "markdown",
+          "summary",
+          "takeaways",
+          "demonstrations"
+        ],
+        "headings": [
+          "Innovation and Contribution",
+          "Previous Approaches and New Designs",
+          "Substantive Differences and Why They Matter",
+          "Summary and Takeaways"
+        ],
+        "markers": [],
+        "proposals": [
+          {
+            "kind": "formula",
+            "question": "How does the geometric locus of the center of the circumcircle of a cyclic quadrilateral corresponding to a given Varignon parallelogram change based on the angle of the parallelogram?"
+          }
+        ]
+      },
+      {
+        "sha256": "e756155255e45b5bf7a55dfbb2b03a589ddf3c23b811783658597ab95e2ec67c",
+        "fields": [
+          "summary",
+          "takeaways",
+          "markdown"
+        ],
+        "headings": [
+          "Chapter Focus: Geometric Locus of the Center of a Circumscribed Circle Corresponding to a Given Varignon Parallelogram",
+          "Hyperbola Conditions for Locus",
+          "Conditions and Angles",
+          "Examples of Locus Determination",
+          "Configuration and Angle Relationships",
+          "Key Formulas and Equations",
+          "Summary and Takeaways",
+          "Demonstrations"
+        ],
+        "markers": [
+          "[[FIGURE:formulaevidence1]]",
+          "[[FIGURE:formulaevidence1]]",
+          "[[FIGURE:formulaevidence1]]"
+        ],
+        "proposals": []
+      },
+      {
+        "sha256": "71758d9d1cb4176da04902af1b645b5c575994ee0c9cd43df6d148112ce1a827",
+        "fields": [
+          "markdown",
+          "summary",
+          "takeaways",
+          "demonstrations"
+        ],
+        "headings": [
+          "Limitations and Open Questions",
+          "Specific Question",
+          "Untested Settings and Possible Confounders",
+          "Case I: Cyclic Quadrilateral with Center Inside the Varignon Parallelogram",
+          "Case II: Cyclic Quadrilateral with Center on the Varignon Parallelogram",
+          "Case III: Cyclic Quadrilateral with Center Outside the Varignon Parallelogram",
+          "Cost-Benefit Tradeoffs",
+          "Computational Complexity",
+          "Geometric Interpretation",
+          "Open Questions",
+          "Generalizability",
+          "Application to Non-Standard Cases"
+        ],
+        "markers": [],
+        "proposals": [
+          {
+            "kind": "formula",
+            "question": "Under what conditions can the geometric locus of the center of the circumcircle be described using a hyperbola for a cyclic quadrilateral with its center outside the Varignon parallelogram?"
+          },
+          {
+            "kind": "graph",
+            "question": "How does the geometric locus of the center of the circumcircle change when the center is on the Varignon parallelogram?"
+          }
+        ]
+      },
+      {
+        "sha256": "9d96700b1e50b44ee30c116ca49d98d52afe41702d7ead6c44305dff57f0ea07",
+        "fields": [
+          "markdown"
+        ],
+        "headings": [
+          "Further Research",
+          "Open Questions",
+          "Question 1: Conditions for Unique Solutions for Cyclic Quadrilaterals",
+          "Question 2: Geometric Locus of Center for Given Parallelogram Configurations",
+          "Demonstrations",
+          "Demonstration 1: Conditions for a Unique Cyclic Quadrilateral"
+        ],
+        "markers": [],
+        "proposals": []
+      }
+    ],
+    "sourceAndHeading": [
+      {
+        "sha256": "06de990f1879d592a72cd29d52a41fa51bee81c9d114ee01dbbe2ed0c3177990",
+        "fields": [
+          "markdown",
+          "summary",
+          "takeaways",
+          "demonstrations"
+        ],
+        "headings": [
+          "Research Problem and Method Overview",
+          "Research Problem",
+          "Method as a Whole",
+          "Most Important Experimental Conclusion",
+          "Key Judgment",
+          "Key Judgment"
+        ],
+        "markers": [],
+        "proposals": [
+          {
+            "kind": "formula",
+            "sourceId": "p7b2",
+            "afterHeading": "Theorem 2.2",
+            "question": "Determine the specific hyperbola equation that describes the locus of the center of the circumscribed circle of a cyclic quadrilateral corresponding to a given Varignon parallelogram."
+          }
+        ]
+      },
+      {
+        "sha256": "afdf2ef2a62299051b19bd6ede055e36f709648b33aba9ba95973c3f7c7b0a6e",
+        "fields": [
+          "markdown",
+          "summary",
+          "takeaways",
+          "demonstrations"
+        ],
+        "headings": [
+          "Method and key formulas",
+          "Explanation of the method and key transformations",
+          "Derivation of key formulas",
+          "Key Design and Reasoning",
+          "Demonstration of a key mechanism"
+        ],
+        "markers": [
+          "[[FIGURE:formula1]]"
+        ],
+        "proposals": [
+          {
+            "kind": "formula",
+            "sourceId": "p13b31",
+            "afterHeading": "Derivation of key formulas",
+            "question": "Derive the hyperbola equation $(H)$ for the geometric locus of points $\\omega$."
+          }
+        ]
+      },
+      {
+        "sha256": "bed7888a087c68719e3caa8577c9a8c223140ce0f944d598024e0576c6108442",
+        "fields": [
+          "markdown",
+          "summary",
+          "takeaways",
+          "demonstrations"
+        ],
+        "headings": [
+          "Innovation and Contribution",
+          "Contribution 1: Hyperbola Description for Cyclic Quadrilaterals",
+          "Contribution 2: Special Cases and Geometric Loci",
+          "Contribution 3: Geometric Construction of the Locus"
+        ],
+        "markers": [
+          "[[FIGURE:formulainnovation1]]"
+        ],
+        "proposals": [
+          {
+            "kind": "formula",
+            "sourceId": "2b15",
+            "afterHeading": "b ) if $c = -\frac{b^2}{a}$, the lines",
+            "question": "Derive the hyperbola equation for the geometric locus of the centers of the circumscribed circles of cyclic quadrilaterals corresponding to a given Varignon parallelogram (where the parallelogram is not a rhomb)."
+          },
+          {
+            "kind": "formula",
+            "sourceId": "6b10",
+            "afterHeading": "b ) if $c = -\frac{b^2}{a}$, the lines",
+            "question": "Derive the line equations for the geometric locus of the centers of the circumscribed circles of cyclic quadrilaterals corresponding to a given Varignon parallelogram (where the parallelogram is a rhomb)."
+          },
+          {
+            "kind": "graph",
+            "sourceId": "13b27",
+            "afterHeading": "Theorem 2.6",
+            "question": "Construct the geometric locus of the centers of the circumscribed circles of cyclic quadrilaterals corresponding to a given Varignon parallelogram using the provided construction method."
+          }
+        ]
+      },
+      {
+        "sha256": "fcf59fcb2f105baf38352aeb5ddc48c5af99fda06fa94b4e4d6b29caefee746a",
+        "fields": [
+          "markdown"
+        ],
+        "headings": [
+          "Experiments and Evidence Limits",
+          "Summary",
+          "Takeaways",
+          "Demonstrations"
+        ],
+        "markers": [],
+        "proposals": []
+      },
+      {
+        "sha256": "96e598bc0bb0630bedd55b5e869d20dbd58c20f0878fe2c7fc8e63ffb94061a6",
+        "fields": [
+          "markdown",
+          "summary",
+          "takeaways",
+          "demonstrations"
+        ],
+        "headings": [
+          "Limitations and open questions",
+          "Experiments and Evidence Limits",
+          "Summary",
+          "Takeaways",
+          "Hypothesis Testing and Limitations",
+          "Summary",
+          "Takeaways",
+          "Demonstration"
+        ],
+        "markers": [
+          "[[FIGURE:formula1]]"
+        ],
+        "proposals": [
+          {
+            "kind": "formula",
+            "sourceId": "p6b6",
+            "afterHeading": "Theorem 2.2. The geometric locus of ω points situated in the interior of the M N P Q parallelogram so that ωQ ≡ ωN M is:",
+            "question": "Given a specific parallelogram configuration, verify if the hyperbola equation (2.4) applies."
+          }
+        ]
+      },
+      {
+        "sha256": "a5f7708273584ebf653fd36d994d176e143183927e0b826671eb5294aef8d559",
+        "fields": [
+          "markdown",
+          "summary",
+          "takeaways",
+          "demonstrations"
+        ],
+        "headings": [
+          "Further Research",
+          "Open Questions for Further Investigation",
+          "Hypothesis 1",
+          "Hypothesis 2"
+        ],
+        "markers": [],
+        "proposals": [
+          {
+            "kind": "formula",
+            "sourceId": "p14b36",
+            "afterHeading": "Case III",
+            "question": "For a parallelogram with a given angle $m(\n÷\nQP N) > 90^°$, determine the geometric locus of the points $\\omega$ in the exterior of the parallelogram such that $\\omega Q \\cap \\text{Int } M N P Q = \\omega N \\cap \\text{Int } M N P Q = \\emptyset$ and $’\\omega Q P \\equiv ÷\\omega N P$."
+          },
+          {
+            "kind": "formula",
+            "sourceId": "p8b4",
+            "afterHeading": "Case II",
+            "question": "For a parallelogram with a given angle $m(\n÷\nP QM) > 90^°$, determine the geometric locus of the points $\\omega$ in the interior of the parallelogram such that $\\omega M \\perp AB$, $\\omega N \\perp BC$, $\\omega P \\perp CD$, and $\\omega Q \\perp DA$."
+          }
+        ]
+      }
+    ],
+    "methodDefinitionAndCorrection": [
+      {
+        "sha256": "250cd1396ba9f691fc54375df9a849b08a244e218a438c98f9d90d552b327275",
+        "fields": [
+          "title",
+          "latex",
+          "objective",
+          "prediction",
+          "explanation",
+          "domain",
+          "inputs",
+          "steps",
+          "outputs",
+          "marks",
+          "bars",
+          "curve"
+        ],
+        "firstStep": {
+          "id": "1",
+          "label": "Define the variables",
+          "expr": "[a, b, c]"
+        },
+        "outputs": [
+          {
+            "id": "hyperbola_eq",
+            "label": "Hyperbola equation",
+            "value": "3x^2 - 3y^2 + 3xy + 27 - 15 = 0"
+          }
+        ],
+        "hasConstruction": false
+      },
+      {
+        "sha256": "3f032f7d775c897575830d112bee5b7ca2e38d15b30a55094174cbc4a8d2cd91",
+        "fields": [
+          "title",
+          "latex",
+          "objective",
+          "prediction",
+          "explanation",
+          "domain",
+          "inputs",
+          "steps",
+          "outputs",
+          "marks",
+          "bars",
+          "curve"
+        ],
+        "firstStep": {
+          "id": "1",
+          "label": "Define the variables",
+          "expr": "[a, b, c]"
+        },
+        "outputs": [
+          {
+            "id": "hyperbola_eq",
+            "label": "Hyperbola equation",
+            "value": "3x^2 - 3y^2 - 3xy + 27 - 15 = 0"
+          }
+        ],
+        "hasConstruction": false
+      }
+    ],
+    "individualRetryAndCorrection": [
+      {
+        "sha256": "8991555fde290a6b1b9e23a5a7b96e528efe4f3a61d2c17165e51c6c59c9806f",
+        "fields": [
+          "title",
+          "latex",
+          "objective",
+          "prediction",
+          "explanation",
+          "domain",
+          "inputs",
+          "steps",
+          "outputs",
+          "marks",
+          "bars",
+          "curve"
+        ],
+        "firstStep": {
+          "id": "1",
+          "label": "Substitute the values of a, b, and c into the hyperbola equation.",
+          "expr": "bx^2 - by^2 - (a + c)xy + b^3 + abc"
+        },
+        "outputs": [
+          {
+            "id": "hyperbola",
+            "label": "Hyperbola equation",
+            "value": "5x^2 - 5y^2 - (5 - 5)xy + 5^3 + 5(-5) = 0"
+          }
+        ],
+        "hasConstruction": false
+      },
+      {
+        "sha256": "ce942794016d9d2cada2a678aa0b06dc648ad15c6c445b65d2515afcafceaafe",
+        "fields": [
+          "title",
+          "latex",
+          "objective",
+          "prediction",
+          "explanation",
+          "domain",
+          "inputs",
+          "steps",
+          "outputs",
+          "marks",
+          "bars",
+          "curve"
+        ],
+        "firstStep": {
+          "id": "1",
+          "label": "Substitute the values of a, b, and c into the hyperbola equation.",
+          "expr": "bx^2 - by^2 - (a + c)xy + b^3 + abc"
+        },
+        "outputs": [
+          {
+            "id": "hyperbola",
+            "label": "Hyperbola equation",
+            "value": "5x^2 - 5y^2 - (5 - 5)xy + 5^3 + 5(-5) = 0"
+          }
+        ],
+        "hasConstruction": false
+      }
+    ]
+  }
+}
