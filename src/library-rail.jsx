@@ -26,7 +26,7 @@ export function LibraryRail({ library, query, setQuery, foundPapers, selected, s
         <div className="library-search-field"><Search size={16} aria-hidden="true"/>
           <input className="library-search" aria-label={t('searchLibrary')} type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder={t('searchPlaceholder')}/>
         </div>
-        <nav aria-label={t('paperLibraryNav')}>{foundPapers.map(item => <Button key={item.id} aria-current={item.id === selected ? 'page' : undefined} onClick={() => select(item.id)}>
+        <nav aria-label={t('paperLibraryNav')}>{foundPapers.map(item => <Button key={item.id} title={item.title} aria-current={item.id === selected ? 'page' : undefined} onClick={() => select(item.id)}>
           <FileText size={15}/><span>{item.title}</span></Button>)}</nav>
         {query.trim() && !foundPapers.length && <p className="rail-empty muted">{t('noMatch')}</p>}
         </div>
