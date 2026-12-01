@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { AppError, requiredText } from './errors.js';
+import { isCliModel } from './cli-models.js';
 import { advertisedRepository, attachRepository, loadPaper } from './import.js';
 import { generateInteraction, formulaPrompt } from './interaction.js';
 import { optionalSimulation } from './interaction-schema.js';
@@ -230,7 +231,8 @@ export function createReadingService(library, models, onDeepReadCompleted) {
     return library.put('jobs', {
       id: randomUUID(), status: 'queued', created: date(), updated: date(), connectionId,
       sections: [], formatVersion: 2, ...(connection.provider === 'codex' && { codexModel: connection.model, effort }),
-      ...(connection.provider === 'opencode' && { openCodeModel: connection.model, effort }), ...values,
+      ...(connection.provider === 'opencode' && { openCodeModel: connection.model, effort }),
+      ...(isCliModel(connection.provider) && { cliModel: connection.model }), ...values,
     });
   }
 
@@ -308,6 +310,7 @@ export function createReadingService(library, models, onDeepReadCompleted) {
     const effort = await models.resolveEffort(target, selectedEffort ?? job.effort);
     const updated = update(job, { connectionId: connection, codexModel: target.provider === 'codex' ? target.model : undefined, effort,
       openCodeModel: target.provider === 'opencode' ? target.model : undefined,
+      cliModel: isCliModel(target.provider) ? target.model : undefined,
       status: 'queued', error: undefined, errorCode: undefined, onlyComponent: undefined });
     schedule(id);
     return present(updated);
@@ -351,7 +354,8 @@ export function createReadingService(library, models, onDeepReadCompleted) {
       job = update(job, { status: 'running' });
       const saved = library.get('connections', job.connectionId);
       if (!saved) throw new AppError('原来的模型连接已删除。请改用现存连接续跑。', 409, 'connection_missing');
-      const pinnedModel = saved.provider === 'codex' ? job.codexModel : saved.provider === 'opencode' ? job.openCodeModel : undefined;
+      const pinnedModel = saved.provider === 'codex' ? job.codexModel
+        : saved.provider === 'opencode' ? job.openCodeModel : job.cliModel;
       const connection = { ...saved, model: pinnedModel ?? saved.model, effort: job.effort };
       const texts = await Promise.all(job.references.map(ref => loadPaper(library, ref.id, ref.versionId)));
       const signal = run.controller.signal;

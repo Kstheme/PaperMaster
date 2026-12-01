@@ -25,7 +25,7 @@ papermaster
 2. 导入可提取正文的 PDF，或粘贴 arXiv 链接，再配置「模型连接」。
 3. 选择「泛读」了解全篇，或直接进入精读。论文有公开 GitHub 仓库时，可以选择「关联仓库精读」。
 
-下文的阅读方式以 npm **0.5.3** 为准。要安装指定的 GitHub 版本，下载该版本的 `.tgz`，再执行 `npm install -g ./papermaster-reader-<版本>.tgz`。Windows 上如果 PowerShell 拦截脚本，可使用 `npm.cmd` 和 `papermaster.cmd`。运行 `papermaster --help` 查看论文库目录、端口和浏览器启动选项。
+下文的阅读方式以 npm **0.6.0** 为准。要安装指定的 GitHub 版本，下载该版本的 `.tgz`，再执行 `npm install -g ./papermaster-reader-<版本>.tgz`。Windows 上如果 PowerShell 拦截脚本，可使用 `npm.cmd` 和 `papermaster.cmd`。运行 `papermaster --help` 查看论文库目录、端口和浏览器启动选项。
 
 ## 从理解到留痕
 
@@ -59,10 +59,14 @@ papermaster
 | --- | --- |
 | Codex 订阅 | 安装 Codex CLI，并运行 `codex login` |
 | OpenCode | 安装 OpenCode v2 并在其中配置模型。PaperMaster 通过本机 OpenCode 接入。 |
+| Claude Code | 安装 [Claude Code CLI](https://code.claude.com/docs/en/setup)，在 [CC Switch](https://cc-switch.atomgit.com/en/user-manual/5-faq/5.1-config-files.html) 中启用提供方。模型留空时沿用本机默认值，也可以单独配置 Anthropic Console API Key |
+| Antigravity CLI | 安装 [Antigravity CLI](https://antigravity.google/docs/cli/headless/)，运行 `agy` 完成 Google 登录，再回到 PaperMaster 选择模型 |
 | OpenAI、Claude 或 Gemini API | 模型名，以及放在系统凭证或环境变量里的密钥。环境变量名以 `API_KEY` 结尾 |
 | OpenAI 兼容端点 | HTTPS 的 Base URL。本机端点可以用 HTTP |
 
 可以先加两条连接，把常用的那条标成「默认」。长阅读之前可以点「检查」。
+
+Claude Code 和 Antigravity CLI 连接仅发送文本。交互式阅读使用提取的正文，不发送 PDF 截图。
 
 使用这条连接的任务还在排队或运行时，不能删除它。任务结束后，点「删除」。如果删的是默认连接，PaperMaster 不会自动改选另一条。下次阅读前，你要从剩下的连接里自己选。旧阅读记录里仍看得到当时的模型名。「用所选连接续跑」可以把任务换到另一条连接上继续。
 
