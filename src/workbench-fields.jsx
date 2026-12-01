@@ -40,6 +40,8 @@ export function useCodexCatalog(enabled, revision = 0) {
 }
 
 export const modelTool = provider => ['codex', 'opencode'].includes(provider) ? provider : undefined;
+export const hasModelCatalog = provider => ['opencode', 'antigravity'].includes(provider);
+export const textOnlyCli = provider => ['claude-code', 'antigravity'].includes(provider);
 
 export function useToolCatalog(provider, revision = 0) {
   const [catalog, setCatalog] = useState(null);
@@ -52,7 +54,7 @@ export function useToolCatalog(provider, revision = 0) {
         if (!controller.signal.aborted) setCatalog({ provider, models, version, empty: !models.length });
       })
       .catch(error => {
-        if (!controller.signal.aborted) setCatalog({ provider, models: [], error: error.message });
+        if (!controller.signal.aborted) setCatalog({ provider, models: [], error: error.message, errorCode: error.code });
       });
     return () => controller.abort();
   }, [provider, revision]);

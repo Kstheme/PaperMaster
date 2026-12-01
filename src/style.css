@@ -61,14 +61,17 @@ summary { cursor: pointer; color: var(--text); font-weight: 550; }
 .rail-content { position: sticky; top: 18px; display: flex; flex-direction: column; max-height: calc(100dvh - 36px); }
 .rail-heading { display: flex; justify-content: space-between; font-size: 14px; color: var(--text); margin: 0 8px 14px; font-weight: 650; }
 .rail-heading span { color: var(--muted); font-variant-numeric: tabular-nums; }
-.rail nav { display: grid; gap: 6px; overflow-y: auto; padding: 4px; margin: -4px; }
+.rail nav { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; gap: 6px; overflow-y: auto; padding: 4px; margin: -4px; }
 .library-search-field { display: flex; align-items: center; position: relative; margin-bottom: 14px; color: var(--muted); }
 .library-search-field svg { position: absolute; left: 10px; pointer-events: none; }
 .rail .library-search { width: 100%; min-height: 44px; padding-inline-start: 34px; font-size: 14px; }
 .rail-empty { padding: 8px 10px; }
 .rail button { text-align: left; min-height: 44px; padding: 8px 9px; background: transparent; border-color: transparent; align-items: start; font-size: 14px; }
 .rail button svg { margin-top: 3px; }
-.rail button span { overflow-wrap: anywhere; }
+.rail nav button > span {
+  min-width: 0; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box;
+  -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
 .rail [aria-current="page"] { background: var(--tint); border-color: var(--accent); color: var(--accent); box-shadow: inset 2px 0 var(--accent); font-weight: 650; }
 main { width: min(100%, 1420px); padding: clamp(16px, 3.25vw, 56px); min-width: 0; }
 .eyebrow { display: flex; align-items: center; gap: 8px; color: var(--accent); font-size: 13px; }
@@ -400,7 +403,7 @@ fieldset legend { color: var(--muted); }
   .rail-heading { margin: 0 0 4px; }
   .rail nav { display: flex; overflow: auto; }
   .rail button { flex: 0 0 auto; max-width: 220px; }
-  .rail button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rail nav button > span { display: block; text-overflow: ellipsis; white-space: nowrap; }
   .sample-columns { grid-template-columns: 1fr; }
   button, .tabs button, .chapter-tabs button { min-height: 44px; }
   .slider, .import input { min-height: 44px; }

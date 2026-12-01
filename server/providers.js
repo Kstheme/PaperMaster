@@ -3,10 +3,13 @@ import { readFile } from 'node:fs/promises';
 import { AppError, requiredText } from './errors.js';
 import { codexGenerate, codexModels, codexStatus } from './codex.js';
 import { openCode } from './opencode.js';
+import { cliModelId, cliModels, isCliModel } from './cli-models.js';
 
 export const providers = {
   codex: { label: 'Codex 订阅' },
   opencode: { label: 'OpenCode' },
+  'claude-code': { label: 'Claude Code', env: 'ANTHROPIC_API_KEY' },
+  antigravity: { label: 'Antigravity CLI' },
   openai: { label: 'OpenAI API', api: 'https://api.openai.com/v1', env: 'OPENAI_API_KEY' },
   compatible: { label: 'OpenAI 兼容端点', env: 'PAPERMASTER_COMPATIBLE_API_KEY' },
   claude: { label: 'Claude 原生 API', api: 'https://api.anthropic.com/v1', env: 'ANTHROPIC_API_KEY' },
@@ -34,8 +37,9 @@ function rejectsJsonFormat(body) {
     (generic.test(message.trim()) || (option.test(message) && reason.test(message))));
 }
 
-export function modelServices(library, vault, remoteFetch = fetch, codex = { generate: codexGenerate, models: codexModels, status: codexStatus }, openCodeConnect) {
+export function modelServices(library, vault, remoteFetch = fetch, codex = { generate: codexGenerate, models: codexModels, status: codexStatus }, openCodeConnect, cliSpawn) {
   const opencode = openCode({ connect: openCodeConnect, events: sseEvents });
+  const cli = cliModels(cliSpawn);
   let catalog;
   let loadedAt = 0;
   let loading;
@@ -73,7 +77,11 @@ export function modelServices(library, vault, remoteFetch = fetch, codex = { gen
     const definition = providers[provider];
     const id = randomUUID();
     const label = input.label ? requiredText(input.label, '连接名称', 80) : definition.label;
-    const model = provider === 'codex' && !input.model ? '' : requiredText(input.model, '模型名', 180);
+    const useLocalClaude = provider === 'claude-code' && (input.credentialSource === 'local' || (!input.key && !input.env));
+    const model = provider === 'codex' && !input.model ? '' : isCliModel(provider)
+      ? cliModelId(input.model, { claude: provider === 'claude-code', allowDefault: useLocalClaude }) : requiredText(input.model, '模型名', 180);
+    if (isCliModel(provider)) await resolveEffort({ provider }, input.effort);
+    if (provider === 'antigravity') await validateAntigravityModel(model);
     let base = definition.api;
     let credential;
     if (provider === 'compatible') {
@@ -85,7 +93,9 @@ export function modelServices(library, vault, remoteFetch = fetch, codex = { gen
       }
       base = url.href.replace(/\/+$/, '');
     }
-    if (!['codex', 'opencode'].includes(provider)) {
+    if (useLocalClaude) {
+      credential = 'local';
+    } else if (definition.env) {
       if (input.key) {
         const key = requiredText(input.key, 'API Key', 4096);
         if (/[^\x21-\x7e]/.test(key)) throw new AppError('API Key 含无效字符。');
@@ -133,8 +143,13 @@ export function modelServices(library, vault, remoteFetch = fetch, codex = { gen
       if (images.length) throw new AppError('OpenCode 阅读连接仅支持文本输入。', 422, 'model_image_input');
       return opencode.generate({ model: connection.model, prompt, signal, onDelta, effort, maxTokens });
     }
-    const key = connection.credential === 'vault' ? await vault.get(connection.id) : process.env[connection.credential];
-    if (!key) throw new AppError('此连接找不到 API Key。请检查本机凭证或环境变量。', 424, 'missing_key');
+    if (isCliModel(connection.provider)) {
+      if (images.length) throw new AppError('此 CLI 阅读连接仅支持文本输入。', 422, 'model_image_input');
+      const useLocalClaude = connection.provider === 'claude-code' && connection.credential === 'local';
+      const key = connection.provider === 'claude-code' && !useLocalClaude ? await connectionKey(connection) : undefined;
+      return cli.generate(connection.provider, { model: connection.model, prompt, signal, onDelta, key, useLocalClaude });
+    }
+    const key = await connectionKey(connection);
     const png = await Promise.all(images.map(path => readFile(path).then(contents => contents.toString('base64'))));
     const { path, body, headers, delta, done } = requestFor(connection.provider, connection.model, prompt, key, maxTokens, png);
     const url = connection.base + path;
@@ -189,6 +204,17 @@ export function modelServices(library, vault, remoteFetch = fetch, codex = { gen
     return opencode.catalog(signal, selected);
   }
 
+  async function connectionKey(connection) {
+    const key = connection.credential === 'vault' ? await vault.get(connection.id) : process.env[connection.credential];
+    if (!key) throw new AppError('此连接找不到 API Key。请检查本机凭证或环境变量。', 424, 'missing_key');
+    return key;
+  }
+
+  async function validateAntigravityModel(model) {
+    const { models } = await cli.catalog();
+    if (!models.some(entry => entry.id === model)) throw new AppError('Antigravity 无法使用所选模型。', 422, 'cli_model');
+  }
+
   async function changeModel(connection, { model, effort }) {
     if (connection.provider === 'opencode') {
       const nextModel = requiredText(model, '模型名', 180);
@@ -196,13 +222,20 @@ export function modelServices(library, vault, remoteFetch = fetch, codex = { gen
       validateOpenCodeModel(await listOpenCodeModels(undefined, nextModel), nextModel, nextEffort);
       return library.put('connections', { ...connection, model: nextModel, effort: nextEffort });
     }
+    if (isCliModel(connection.provider)) {
+      const claude = connection.provider === 'claude-code';
+      const nextModel = cliModelId(model, { claude, allowDefault: claude && connection.credential === 'local' });
+      await resolveEffort(connection, effort);
+      if (connection.provider === 'antigravity') await validateAntigravityModel(nextModel);
+      return library.put('connections', { ...connection, model: nextModel });
+    }
     if (connection.provider !== 'codex') throw new AppError('此入口仅支持切换本机工具的模型。');
     const next = { ...connection, model: model === '' ? '' : requiredText(model, '模型名', 180) };
     return library.put('connections', { ...next, effort: await resolveEffort(next, effort) });
   }
 
   return {
-    save, remove, generate, resolveEffort, listCodexModels, listOpenCodeModels, changeModel,
+    save, remove, generate, resolveEffort, listCodexModels, listOpenCodeModels, listAntigravityModels: cli.catalog, changeModel,
     async check(connection, signal) {
       if (connection.provider === 'codex') return codex.status(AbortSignal.timeout(25_000));
       if (connection.provider === 'opencode') {
@@ -211,7 +244,7 @@ export function modelServices(library, vault, remoteFetch = fetch, codex = { gen
         return { ...report, model: connection.model };
       }
       const result = await generate(connection, 'Reply with exactly: OK', { signal, maxTokens: 256 });
-      return { model: result.model, mode: 'api' };
+      return { model: result.model, mode: isCliModel(connection.provider) ? connection.provider : 'api' };
     },
   };
 }
