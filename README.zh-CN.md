@@ -1,4 +1,4 @@
-![PaperMaster 品牌图形，连接论文、角度观测和研究笔记](docs/brand/papermaster-hero.svg)
+![PaperMaster 图标与连接论文、角度观测和研究笔记的示意图](docs/brand/papermaster-hero.svg)
 
 # PaperMaster
 
@@ -8,7 +8,7 @@
 
 PaperMaster 是本地的论文阅读工作台。导入 PDF 或 arXiv 论文，用可操作的图和公式理解方法，沿固定提交核对实现，再把有出处的发现留在主笔记里。
 
-![PaperMaster 的 Draw2Think 仓库精读界面，展示可调角度、实现步骤和源码链接](docs/images/repository-workbench.webp)
+![PaperMaster 的 Draw2Think 仓库精读界面，展示可调角度、实现步骤和源码链接](docs/images/home-workbench-zh.webp)
 
 *Draw2Think 仓库精读。把射线的读数调到 285°，看看实现为什么返回 75°，再打开对应的论文和源码。*
 
@@ -39,11 +39,11 @@ papermaster
 
 ## 教程
 
-下面的动图演示如何开始阅读、切换读法、保存批注，以及导出方法快照。
+下面的截图展示首次阅读引导、精读设置、高亮批注和主题方法表。
 
 ### 1. 打开一个空论文库
 
-![导入论文、连接模型，再开始第一次阅读](docs/images/flow-start.zh.gif)
+![首次阅读引导中的导入论文、连接模型和开始阅读步骤](docs/images/readme/start-zh.webp)
 
 新的数据目录里没有示例论文。主区标题是「从空论文库开始」，三步是「导入论文」「连接模型」「开始阅读」。
 
@@ -68,7 +68,7 @@ papermaster
 
 ### 3. 选择读法
 
-![依次展示泛读摘要、完整精读的公式示例，以及关联仓库精读的源码片段](docs/images/flow-reading.zh.gif)
+![PaperMaster 的阅读方式与精细交互精读设置](docs/images/readme/reading-zh.webp)
 
 在论文的「阅读」页选择一种方式。三种方式不必按顺序做完。
 
@@ -98,7 +98,7 @@ papermaster
 
 ### 5. 留下一段正文
 
-![高亮一句话，写下批注，再连同章节链接加入主笔记](docs/images/flow-keep.zh.gif)
+![阅读正文中的高亮段落与右侧已保存的批注](docs/images/readme/keep-zh.webp)
 
 在章节正文里划选一句话。工具条上有黄色、绿色、蓝色、粉色，以及「写批注」。
 
@@ -123,7 +123,7 @@ papermaster
 
 ### 8. 建立主题方法表
 
-![按共同机制并排比较两篇论文的候选行，并确认导出快照](docs/images/flow-method.zh.gif)
+![主题方法表中的机制、具体做法和原文出处](docs/images/readme/method-zh.webp)
 
 打开「主题方法表」。新建主题，例如「有界搜索」，也可以写明这张表要解决的问题。选择最多 12 个已经有阅读记录的论文版本，点「生成候选行」。
 

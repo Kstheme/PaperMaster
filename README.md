@@ -1,4 +1,4 @@
-![PaperMaster — a paper, a measured angle, and a research note](docs/brand/papermaster-hero.svg)
+![PaperMaster logo and a diagram linking a paper, a measured angle, and a research note](docs/brand/papermaster-hero.svg)
 
 # PaperMaster
 
@@ -8,7 +8,7 @@
 
 PaperMaster is a local paper-reading workspace. Import a PDF or arXiv paper, explore its methods with interactive figures and equations, trace the implementation at a pinned commit, and keep source-linked notes.
 
-![The Draw2Think geometry demo in PaperMaster, with implementation steps and source links](docs/images/repository-workbench.webp)
+![The Draw2Think geometry demo in PaperMaster, with implementation steps and source links](docs/images/home-workbench-en.webp)
 
 *Draw2Think repository reading. Set the ray to 285°, see why the implementation returns 75°, then open the paper and source code.*
 
@@ -39,11 +39,11 @@ Your library lives on your machine. During generation, relevant paper material a
 
 ## Tutorial
 
-The short animations show how to start a reading, switch modes, save a passage, and export a method snapshot.
+The screenshots below show the first-reading guide, reading setup, highlight notes, and the method table.
 
 ### 1. Open an empty library
 
-![Import a paper, connect a model, and open the first reading](docs/images/flow-start.gif)
+![The first-reading guide with import, model connection, and reading steps](docs/images/readme/start-en.webp)
 
 A new data directory has no sample paper. The main area says **Start from an empty library**, with three steps: **Import a paper**, **Connect a model**, and **Start reading**.
 
@@ -68,7 +68,7 @@ A connection cannot be deleted while a job that uses it is queued or running. Af
 
 ### 3. Choose how to read
 
-![Switch between a skim summary, a formula example, and a repository code excerpt](docs/images/flow-reading.gif)
+![Reading modes and the detailed interactive setting in PaperMaster](docs/images/readme/reading-en.webp)
 
 On the paper's **Read** tab, pick one mode. They do not have to be done in order.
 
@@ -98,7 +98,7 @@ The same cards work in a narrow window. Inputs stack, and buttons stay large eno
 
 ### 5. Keep a passage
 
-![Highlight a sentence, write an annotation, and save it with a link to the chapter](docs/images/flow-keep.gif)
+![A highlighted passage beside its saved annotation](docs/images/readme/keep-en.webp)
 
 In the chapter body, select a sentence. The toolbar offers yellow, green, blue, and pink, plus **Write a note**.
 
@@ -123,7 +123,7 @@ Switching the interface does not rewrite the paper, a finished reading, a saved 
 
 ### 8. Build a method table
 
-![Compare candidate rows from two papers by mechanism and confirm an export snapshot](docs/images/flow-method.gif)
+![A topic method table showing the mechanism, practice, and source evidence](docs/images/readme/method-en.webp)
 
 Open **Method tables**. Create a topic, for example `bounded search`, and optionally say which problem the table is for. Select up to twelve paper versions that already have a reading. **Generate candidates**.
 

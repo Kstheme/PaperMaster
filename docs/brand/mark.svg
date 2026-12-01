@@ -1,4 +1,31 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="8" fill="#263d2d"/>
-  <path d="M16 23c-3-2-6-2.5-9-2V9c3-.5 6 0 9 2 3-2 6-2.5 9-2v12c-3-.5-6 0-9 2V11" fill="none" stroke="#d7efaa" stroke-width="1.5" stroke-linejoin="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="PaperMaster Icon">
+  <defs>
+    <clipPath id="pm-icon-paper-clip">
+      <path d="M 42 18 L 76 18 L 76 28 L 57 102 L 20 102 L 20 40 Z" />
+    </clipPath>
+  </defs>
+
+
+  <path d="M 42 18 L 76 18 L 76 28 L 57 102 L 20 102 L 20 40 Z" fill="#EAE4D8" />
+
+  <path d="M 20 40 L 42 40 L 42 18 Z" fill="#57534E" />
+
+  <g clip-path="url(#pm-icon-paper-clip)" fill="#57534E">
+    <rect x="48" y="42" width="26" height="5" rx="1.5" />
+    <rect x="30" y="54" width="40" height="5" rx="1.5" />
+    <rect x="30" y="66" width="36" height="5" rx="1.5" />
+    <rect x="30" y="78" width="32" height="5" rx="1.5" />
+    <rect x="30" y="90" width="28" height="5" rx="1.5" />
+  </g>
+
+
+  <path d="M 81 24 L 94 24 Q 102 24 102 32 L 102 49 L 92 40 L 92 34 L 81 34 Z" fill="#1C1917" />
+  <path d="M 102 75 L 102 100 Q 102 108 94 108 L 62 108 L 66 94 L 89 94 Q 92 94 92 91 L 92 84 Z" fill="#1C1917" />
+
+
+  <path d="M 80 40 L 87.5 40 L 73.5 90 L 66 90 Z" fill="#0F766E" />
+  <polyline points="91,47 108,62 91,77" fill="none" stroke="#0F766E" stroke-width="8.5" stroke-linecap="butt" stroke-linejoin="miter" />
+
+
+  <path d="M 80.5 76.5 L 91.5 82 L 87 84.2 L 89.8 89.5 L 86.5 91.2 L 83.8 86 L 80.5 89 Z" fill="#EA580C" stroke="#EA580C" stroke-width="1" stroke-linejoin="round" />
 </svg>

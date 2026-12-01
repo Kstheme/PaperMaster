@@ -30,8 +30,8 @@
     "dist",
     "README.zh-CN.md",
     "docs/auto-research-export.md",
-    "docs/images/flow-*.gif",
-    "docs/images/repository-workbench.webp",
+    "docs/images/readme/*.webp",
+    "docs/images/home-workbench-*.webp",
     "docs/images/visual-scaffolding-skim.gif",
     "docs/images/visual-scaffolding-formula.gif",
     "docs/brand/papermaster-hero.svg",
@@ -48,7 +48,9 @@
     "test:reader-theme": "npm run build && node --test --test-concurrency=1 browser/reader-theme.js browser/auxiliary-themes.js",
     "test:teaching-samples": "npm run build && node --test --test-concurrency=1 browser/teaching-samples.js browser/parameter-curve.js browser/reader-theme.js",
     "test:question-demos": "npm run build && node --test browser/question-demos.js",
-    "test:paper-reuse": "npm run build && node --test browser/paper-reuse.js"
+    "test:paper-reuse": "npm run build && node --test browser/paper-reuse.js",
+    "build:home": "vite build --config vite.home.config.js",
+    "preview:home": "vite preview --config vite.home.config.js --host 127.0.0.1"
   },
   "dependencies": {
     "@animate-ui/react": "^2.4.6",
