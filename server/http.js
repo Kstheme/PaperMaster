@@ -14,7 +14,7 @@ import { attachRepository, importPaper, importPaperVersion, loadPaper, PDF_LIMIT
 import { connectionInUse, createReadingService, modes } from './reading.js';
 import { readingFigureParts, splitReadingMarkdown } from './reading-markdown.js';
 import { components, figureChapter, figureKeys } from './reading-figures.js';
-import { solveDemo } from './interaction-math.js';
+import { calculateDemo } from './interaction-math.js';
 import { prepareSource } from './interaction-source.js';
 import { modelServices, providers } from './providers.js';
 import { readerEvidenceMarkdown, matchesSnapshot, graphCodeEvidence, paperIdentity, paperLocation, evidenceMarkdown, markdownText, uuid as idPattern } from './evidence.js';
@@ -379,13 +379,14 @@ async function route(req, res, url, { library, reader, models, supplementDemo, f
         if (!demo) throw new AppError('找不到可保存的公式演示。', 404);
         if (!input.values || Array.isArray(input.values) || typeof input.values !== 'object' ||
           !demo.inputs.every(item => Number.isFinite(input.values[item.id]))) throw new AppError('试算输入不完整。');
-        let calculated;
-        try { calculated = solveDemo(demo, input.values); }
-        catch (error) { throw new AppError(error.message); }
+        const { readings, problem } = calculateDemo(demo, input.values);
+        if (!readings) throw new AppError(problem);
         const observation = input.observation ? requiredText(input.observation, '观察', 2500) : '';
-        const fields = items => items.map(item => `${item.label || item.id} = ${JSON.stringify(calculated[item.id])}`).join('；');
+        const fields = items => items.map(item => `${item.label || item.id} = ${JSON.stringify(readings[item.id])}`).join('；');
+        const outputs = demo.outputs.filter(id => Object.hasOwn(readings, id)).map(id => demo.steps.find(item => item.id === id));
         const passage = ['### 教学演示 · ' + demo.title, '输入：' + fields(demo.inputs),
-          '输出：' + fields(demo.outputs.map(key => demo.steps.find(item => item.id === key))),
+          ...(outputs.length ? ['输出：' + fields(outputs)] : []),
+          ...(problem ? ['失效原因：' + problem] : []),
           ...(observation ? ['观察：' + observation] : [])].join('\n\n');
         const paperId = job.references[0].id;
         return json(res, await serialized(async () => {

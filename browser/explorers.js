@@ -2,15 +2,13 @@ import { generateInteraction } from '../server/interaction.js';
 import { displayPreference } from './display-settings.js';
 import { captureSurface } from './design-evidence.js';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { once } from 'node:events';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { createInterface } from 'node:readline';
 import { test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { openLibrary } from '../server/library.js';
+import { createApp } from '../server/http.js';
 import { assertReadable } from './contrast.js';
 
 const graph = {
@@ -36,6 +34,7 @@ test('Windows reader explores configured stages and reported experiments in both
   t.after(() => rm(directory, { recursive: true, force: true, maxRetries: 3 }));
   const library = await openLibrary(directory);
   const id = crypto.randomUUID(), versionId = crypto.randomUUID(), jobId = crypto.randomUUID();
+  const connectionId = crypto.randomUUID();
   const repo = { id: crypto.randomUUID(), url: 'https://github.com/example/retrieval', commit: 'd'.repeat(40) };
   try {
     const code = 'dense_input = split(tokens, dtype=int32)';
@@ -69,26 +68,29 @@ test('Windows reader explores configured stages and reported experiments in both
     const snapshot = library.path(id, repo.id + '.repo.json');
     await mkdir(dirname(snapshot), { recursive: true });
     await writeFile(snapshot, JSON.stringify(files));
-    library.put('jobs', { id: jobId, repoId: repo.id, references: [{ id, versionId }], mode: 'deep', status: 'completed', formatVersion: 4,
+    await writeFile(library.path(id, versionId + '.json'), JSON.stringify(['Retrieval', quote]));
+    library.put('connections', { id: connectionId, provider: 'codex', model: 'fixture', label: 'Fixture' });
+    library.put('jobs', { id: jobId, repoId: repo.id, connectionId, references: [{ id, versionId }], mode: 'deep', status: 'completed', formatVersion: 4,
       sections: [{ key: 'overview', title: 'Stages', markdown: graph.title }, { key: 'mechanism', title: 'Branches', markdown: 'Fusion' }, { key: 'evidence', title: 'Trials', markdown: table.title }],
       interaction: { sources: [], components: { graphDetail: { status: 'ready', ...branch }, graph: { status: 'ready', data: graph }, main: { status: 'ready', data: table } } } });
   } finally { library.close(); }
 
-  const server = spawn(process.execPath, ['bin/papermaster.js', '--data-dir', directory, '--port', '0', '--no-open'], {
-    windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'],
-  });
-  const exited = once(server, 'exit');
+  let followup;
+  const app = await createApp({ directory, port: 0, codex: {
+    models: async () => [{ id: 'fixture', isDefault: true }],
+    async generate({ prompt }) {
+      followup = JSON.parse(prompt.split('\n\n').at(-1));
+      return { text: JSON.stringify({ answer: 'These lines return the encoded weights.' }) };
+    },
+  } });
   let browser;
   try {
-    const lines = createInterface({ input: server.stdout });
-    const [banner] = await Promise.race([once(lines, 'line'), exited.then(() => { throw Error('CLI exited before startup'); })]);
-    const url = banner.match(/http:\/\/127\.0\.0\.1:\d+/)[0];
     browser = await chromium.launch({ channel: process.env.PAPERMASTER_BROWSER_CHANNEL || 'msedge' });
     const page = await browser.newPage({ reducedMotion: 'reduce' });
     page.setDefaultTimeout(8000);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    await page.goto(url + '/?paper=' + id + '&job=' + jobId);
+    await page.goto(app.url + '/?paper=' + id + '&job=' + jobId);
 
 
     for (const locale of ['zh', 'en']) {
@@ -184,10 +186,17 @@ test('Windows reader explores configured stages and reported experiments in both
     assert.equal(await canvas.getByRole('button', { name: 'Dense' }).getAttribute('aria-pressed'), 'true');
     await canvas.getByRole('button', { name: 'Split' }).press('Enter');
     assert.equal(await list.inputValue(), 'Split');
+    await list.selectOption('Dense');
+    await page.getByRole('button', { name: 'Ask about this step' }).click();
+    await page.getByText('Core mechanism · Dense · dense.py L2–L3', { exact: true }).waitFor();
+    await page.getByRole('textbox', { name: 'Follow-up' }).fill('What do these two lines implement?');
+    await page.getByRole('button', { name: 'Send follow-up' }).click();
+    await page.getByText('These lines return the encoded weights.', { exact: true }).waitFor();
+    assert.deepEqual([followup.position.file, followup.position.from, followup.position.to, followup.commit], ['dense.py', 2, 3, repo.commit]);
+    assert.equal(followup.code.find(file => file.name === 'dense.py').lines[3], 'return weights');
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();
-    server.kill();
-    await exited;
+    await app.close();
   }
 });

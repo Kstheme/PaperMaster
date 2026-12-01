@@ -79,12 +79,13 @@ export function guidedProgress(plan, state) {
       const record = questions[question.id] ??= {};
       record.latestAssessmentAttemptId = attempt.id;
       const { status, excerpts } = assessment.understanding ?? {};
-      if (assessment.observation?.status !== 'insufficient' && status === 'passed' && excerpts?.length && excerpts.every(text => text && answer.includes(text))) {
+      if (status === 'passed' && excerpts?.length && excerpts.every(text => text && answer.includes(text))) {
         record.understoodAttemptId ??= attempt.id;
       }
       const english = assessment.english;
       if (english?.status === 'passed' && english.excerpt && answer.includes(english.excerpt)) record.englishAttemptId ??= attempt.id;
-      if (record.understoodAttemptId && (question.answerLanguage !== 'en' || record.englishAttemptId)) {
+      if (assessment.observation?.status !== 'insufficient' && record.understoodAttemptId &&
+          (question.answerLanguage !== 'en' || record.englishAttemptId)) {
         record.verifiedAttemptId ??= attempt.id;
         delete record.deferredAt;
       }

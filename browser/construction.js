@@ -8,9 +8,59 @@ import { chromium } from 'playwright-core';
 import { createApp } from '../server/http.js';
 import { openLibrary } from '../server/library.js';
 import { circumcenter } from '../test/fixtures/circumcenter.mjs';
+import { displayPreference } from './display-settings.js';
 
 test('record collinear and valid constructions, retry feedback and reopen independent submission state', t => exercise(t, false));
 test('supplement one recorded construction with a collinear observation and reopen both submissions', t => exercise(t, true));
+
+test('Deep read records a degenerate construction in the main note and restores it after restart', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'papermaster-deep-construction-'));
+  let browser, app;
+  t.after(async () => {
+    await browser?.close();
+    await app?.close();
+    await rm(directory, { recursive: true, force: true, maxRetries: 3 });
+  });
+  const id = randomUUID(), versionId = randomUUID(), jobId = randomUUID();
+  const key = 'formulaoverview1';
+  const library = await openLibrary(directory);
+  try {
+    library.put('papers', { id, versionId, title: 'Circumcenters', versions: [{ id: versionId, pages: 1, name: 'Geometry.pdf' }], repos: [] });
+    library.put('jobs', { id: jobId, references: [{ id, versionId }], mode: 'deep', status: 'completed', formatVersion: 4,
+      sections: [{ key: 'overview', title: 'Circumcenters', markdown: 'Adjust the vertex.\n\n[[FIGURE:' + key + ']]' }],
+      interaction: { questionDemos: true, components: { [key]: {
+        status: 'ready', chapter: 'overview', primary: true, question: 'When does the center vanish?', data: circumcenter,
+      } } } });
+    await mkdir(library.path(id, ''));
+  } finally { library.close(); }
+  app = await createApp({ directory, port: 0 });
+  browser = await chromium.launch({ channel: process.env.PAPERMASTER_BROWSER_CHANNEL || 'msedge' });
+  const page = await browser.newPage({ reducedMotion: 'reduce' });
+  page.setDefaultTimeout(10000);
+  const open = () => page.goto(app.url + '/?paper=' + id + '&job=' + jobId);
+  await open();
+  await displayPreference(page, 'interface', 'en');
+  const card = page.locator('[data-reading-figure="' + key + '"]');
+  await card.getByRole('spinbutton', { name: 'cy' }).fill('0');
+  const reason = await card.locator('.geometry .error').innerText();
+  assert.match(reason, /O.*平行/);
+  await card.getByRole('button', { name: 'Record this trial' }).click();
+  const observation = 'The base survives when the center disappears.';
+  await card.getByRole('textbox', { name: 'Your observation (optional)', exact: true }).fill(observation);
+  await card.getByRole('button', { name: 'Save to the main note' }).click();
+  await card.getByText('Added to the main note', { exact: true }).waitFor();
+  await card.getByRole('spinbutton', { name: 'cy' }).fill('4');
+  await app.close();
+  app = await createApp({ directory, port: 0 });
+  await open();
+  await page.getByRole('tab', { name: 'Main note' }).click();
+  await page.waitForFunction(() => document.querySelector('#note-text')?.value.includes('cy = 0'));
+  const stored = await page.locator('#note-text').inputValue();
+  assert.match(stored, /cy = 0/);
+  assert.match(stored, /输出：base = 6/);
+  assert.ok(stored.includes(reason) && stored.includes(observation));
+  assert.doesNotMatch(stored, /d[ABC] =|undefined/);
+});
 
 async function exercise(t, supplement) {
   const finding = 'At fixed base the circumcenter disappears when C reaches AB.';
@@ -52,8 +102,11 @@ async function exercise(t, supplement) {
     const payload = JSON.parse(JSON.parse(init.body).input.split('\n\n').at(-1));
     prompts.push(payload);
     if (prompts.length === 1) return new Response('retry', { status: 400 });
+    const supplementOnly = supplement && Boolean(payload.fragments);
+    if (supplementOnly) assert.equal(payload.targets[0].understood, true);
     const feedback = { markdown: payload.demoState.problem || 'The cited positions support the answer.', assessments: [{ targetId: 'core',
-      understanding: { status: 'passed', met: [quote], missing: [], excerpts: [quote] }, evidence, english: null,
+      understanding: supplementOnly ? { status: 'unverified', met: [], missing: [quote], excerpts: [] }
+        : { status: 'passed', met: [quote], missing: [], excerpts: [quote] }, evidence, english: null,
       observation: { kind: 'singleComparison', variable: 'cy', status: 'sufficient', citations: payload.fragments || payload.observations.length === 2 ? [1, 2] : [1],
         feedback: finding } }], repair: null, example: null };
     const events = [{ type: 'response.output_text.delta', delta: JSON.stringify(feedback) }, { type: 'response.completed' }];
@@ -137,6 +190,10 @@ async function exercise(t, supplement) {
   if (supplement) {
     await page.getByText(/(观察不足|Insufficient observations).*cy/).waitFor();
     await page.getByText(/(解释 · 论文理解已验证|Explanation · Paper understanding verified)/).waitFor();
+    const session = (await (await page.request.get(app.url + '/api/session')).json()).token;
+    const progress = async () => (await (await page.request.get(app.url + '/api/jobs/' + jobId,
+      { headers: { 'x-papermaster-session': session } })).json()).guidedProgress;
+    assert.equal((await progress()).verified, 0);
     assert.deepEqual(prompts[1], prompts[0]);
     await drag(0);
     await record.click();
@@ -144,6 +201,7 @@ async function exercise(t, supplement) {
     await page.getByRole('textbox', { name: /Your answer|你的回答/ }).fill('The collinear observation has only the base length.');
     await page.getByRole('button', { name: /Submit expanded answer|提交补充回答/ }).click();
     await page.getByText(/(观察充分|Sufficient observations).*At fixed base the circumcenter disappears/).waitFor();
+    assert.equal((await progress()).verified, 1);
     assert.deepEqual(prompts[2].fragments.flatMap(fragment => fragment.observations).map(o => [o.values.cy, o.readings.dC, o.problem]),
       [[4, 3.125, undefined], [0, undefined, reason]]);
     assert.equal(prompts[2].demoState.readings.dC, 3);

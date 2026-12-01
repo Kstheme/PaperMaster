@@ -255,7 +255,7 @@ function AnimatedGraph({ graph, name, repo, onTool, repository = false, evidence
       {!implementation && !evidence && <p className="muted">{t('noStepEvidence')}</p>}
     </>}
     save={onTool ? <div className="actions"><Button type="button" onClick={() => onTool([current.title, current.operation].join('\n'),
-      { repoId: repo?.id, file: codeSource?.file,
+      { repoId: repo?.id, file: codeSource?.file, from: codeSource?.from, to: codeSource?.to ?? codeSource?.from,
         repositoryStep: current.id })}>{t('askStep')}</Button></div>
       : <p className="muted">{t('cannotAskStep')}</p>}/>;
 }

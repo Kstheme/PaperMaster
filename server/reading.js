@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import { AppError, requiredText } from './errors.js';
 import { advertisedRepository, attachRepository, loadPaper } from './import.js';
 import { generateInteraction, formulaPrompt } from './interaction.js';
@@ -60,6 +61,21 @@ export const modes = {
 };
 
 const date = () => new Date().toISOString();
+
+async function boundedSetup(signal, milliseconds, work) {
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(milliseconds)]);
+  deadline.throwIfAborted();
+  let abort;
+  try {
+    const stopped = new Promise((_, reject) => {
+      abort = () => reject(deadline.reason);
+      deadline.addEventListener('abort', abort, { once: true });
+    });
+    return await Promise.race([stopped, work(deadline)]);
+  } finally {
+    deadline.removeEventListener('abort', abort);
+  }
+}
 
 export function connectionInUse(jobs, connectionId) {
   return jobs.some(job => (job.connectionId === connectionId && (job.status === 'queued' || job.status === 'running')) ||
@@ -331,43 +347,74 @@ export function createReadingService(library, models, onDeepReadCompleted) {
         await runGuided(job, connection, texts[0], signal);
         return;
       }
-      if (job.interaction?.questionDemos && !job.repoId && !texts[0].paper.repos.length && !job.sections.length && !job.onlyComponent) {
-        const material = texts[0];
-        const url = advertisedRepository(material.pages[0] || '');
-        if (url) {
-          try {
-            const pinned = await attachRepository(library, material.paper, { url }, signal);
-            signal.throwIfAborted();
-            material.paper = library.get('papers', material.paper.id);
-            job = update(job, { repoId: pinned.id, discoveredRepository: { id: pinned.id, url: pinned.url, commit: pinned.commit } });
-          } catch (error) {
-            signal.throwIfAborted();
-            if (!['repo_empty', 'repo_unavailable', 'git_missing'].includes(error.code)) throw error;
-            job = update(job, { repositoryError: error.code });
+      const preparing = job.interaction?.questionDemos && !job.onlyComponent && !job.sections.length;
+      const openingController = new AbortController();
+      const openingSignal = AbortSignal.any([signal, openingController.signal]);
+      if (preparing && !job.draft && !job.interaction.relationshipPlan) {
+        const [key, title] = stepsFor(job)[0];
+        const language = job.generationLanguage;
+        const prose = readingProse({ language, earlyProse: true });
+        const publish = markdown => {
+          if (openingSignal.aborted || !markdown || job.draft?.markdown === markdown) return;
+          job = update(job, { draft: { key, title, markdown } });
+        };
+        // Keep the planned overview intact while giving readers prose during slow setup.
+        void delay(1000, undefined, { signal: openingSignal }).then(async () => {
+          const instructions = language === 'en'
+            ? 'Write one short opening paragraph explaining this paper’s research question from the supplied text. Return JSON {"markdown":"paragraph"}. No headings or demonstrations.'
+            : '根据所给原文，用一小段话介绍论文的研究问题。返回 JSON {"markdown":"正文"}。不要加入标题或演示。';
+          const result = await models.generate(connection, instructions + '\n\n' + (texts[0].pages[0] ?? '').slice(0, 9000), {
+            signal: openingSignal, jsonObject: true, maxTokens: 300, onDelta: prose.observe(publish),
+          });
+          if (!openingSignal.aborted) publish(prose.finish(modelObject(result.text).markdown || ''));
+        }).catch(() => {}); // The opening is optional; the full chapter has its own error handling.
+      }
+      let repo;
+      try {
+        if (preparing && !job.repoId) {
+          const material = texts[0];
+          const url = advertisedRepository(material.pages[0] || '');
+          const attached = material.paper.repos.find(item => item.url === url);
+          if (url && (attached || !material.paper.repos.length)) {
+            try {
+              const pinned = attached ?? await boundedSetup(signal, 25_000, deadline => attachRepository(library, material.paper, { url }, deadline));
+              signal.throwIfAborted();
+              material.paper = library.get('papers', material.paper.id);
+              job = update(job, { repoId: pinned.id, repositoryError: undefined,
+                discoveredRepository: { id: pinned.id, url: pinned.url, commit: pinned.commit } });
+            } catch (error) {
+              signal.throwIfAborted();
+              if (error.name !== 'TimeoutError' && !['repo_empty', 'repo_unavailable', 'git_missing'].includes(error.code)) throw error;
+              job = update(job, { repositoryError: error.name === 'TimeoutError' ? 'repo_unavailable' : error.code });
+            }
           }
         }
+        repo = !job.repoGuide && job.repoId && JSON.parse(await readFile(library.path(texts[0].paper.id, job.repoId + '.repo.json'), 'utf8'));
+        if (preparing && !job.interaction.relationshipPlan) {
+          const chapters = stepsFor(job).map(([key, title]) => ({ key, title }));
+          const pages = texts[0].pages.map((page, i) => page.trim() && numberedDemoPage(page, i + 1));
+          const prompt = relationshipPlanPrompt(selectText(pages, job.focus, 'overview', 72000), chapters,
+            job.focus, job.generationLanguage, repo ? repo.map(file => file.name) : undefined);
+          let relationshipPlan = [];
+          try {
+            const result = await boundedSetup(signal, 240_000, deadline => models.generate(connection, prompt,
+              { signal: deadline, jsonObject: true, maxTokens: 3000 }));
+            relationshipPlan = readRelationshipPlan(modelObject(result.text), texts[0], chapters.map(item => item.key));
+          } catch (error) {
+            signal.throwIfAborted();
+            if (!(error instanceof AppError) && error.name !== 'TimeoutError') throw error;
+            // Chapter generation can still select demonstrations from its own source passages.
+          }
+          signal.throwIfAborted();
+          job = update(job, { interaction: { ...job.interaction, relationshipPlan } });
+        }
+      } finally {
+        openingController.abort();
       }
-      const repo = !job.repoGuide && job.repoId && JSON.parse(await readFile(library.path(texts[0].paper.id, job.repoId + '.repo.json'), 'utf8'));
       if (!job.onlyComponent && job.integratedRepo && !job.repositoryStudy) {
         const repositoryStudy = await generateRepositoryChapters({ library, models, connection, job, material: texts[0], signal });
         signal.throwIfAborted();
         job = update(job, { repositoryStudy });
-      }
-      if (job.interaction?.questionDemos && !job.onlyComponent && !job.sections.length && !job.interaction.relationshipPlan) {
-        const chapters = stepsFor(job).map(([key, title]) => ({ key, title }));
-        const pages = texts[0].pages.map((page, i) => page.trim() && numberedDemoPage(page, i + 1));
-        const prompt = relationshipPlanPrompt(selectText(pages, job.focus, 'overview', 72000), chapters,
-          job.focus, job.generationLanguage, repo ? repo.map(file => file.name) : undefined);
-        let relationshipPlan = [];
-        try {
-          const result = await models.generate(connection, prompt, { signal, jsonObject: true, maxTokens: 3000 });
-          relationshipPlan = readRelationshipPlan(modelObject(result.text), texts[0], chapters.map(item => item.key));
-        } catch (error) {
-          if (!(error instanceof AppError)) throw error;
-          // Chapter generation can still select demonstrations from its own source passages.
-        }
-        signal.throwIfAborted();
-        job = update(job, { interaction: { ...job.interaction, relationshipPlan } });
       }
       const plan = job.onlyComponent ? [{ key: job.onlyComponent, figure: true }] : readingPlan(job);
       for (const { key, title, goal, figure } of plan) {

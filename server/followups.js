@@ -1,6 +1,6 @@
 import { AppError, requiredText } from './errors.js';
 import { loadPaper } from './import.js';
-import { evidenceMarkdown, markdownText, matchesSnapshot, modelObject, numberedExcerpt, relevantPages, uuid, validateEvidence } from './evidence.js';
+import { evidenceMarkdown, graphCodeEvidence, markdownText, matchesSnapshot, modelObject, numberedExcerpt, relevantPages, uuid, validateEvidence } from './evidence.js';
 import { repositoryFiles } from './repository-reading.js';
 import { readingProse } from './stream-markdown.js';
 import { readLanguage } from './language.js';
@@ -84,7 +84,7 @@ export function followupService(library, models) {
       const supplement = position.supplementKind && library.get('demoSupplements', job.id)?.items[chapter.key + '/' + position.supplementKind];
       const nodes = position.supplementKind ? supplement?.graph?.nodes : graph?.nodes ?? (block?.walkthrough ?? block?.graph)?.nodes;
       const step = nodes?.find(node => node.id === position.repositoryStep);
-      const ranges = step?.evidence?.filter(item => item.kind === 'code' && matchesSnapshot(item, repo)) ?? [];
+      const ranges = step ? graphCodeEvidence(step, repo).filter(item => item.kind === 'code' && matchesSnapshot(item, repo)) : [];
       const code = position.from === undefined ? ranges[0] : ranges.find(item =>
         item.file === position.file && item.from === position.from && (item.to ?? item.from) === position.to);
       if (position.from !== undefined && !code) throw new AppError('所选行段不属于该步骤的固定提交。', 409);
@@ -92,7 +92,7 @@ export function followupService(library, models) {
       if (step) {
         if (repo) position.repoId = repo.id;
         position.file = code?.file || step.code?.file;
-        if (code) Object.assign(position, { from: code.from, to: code.to });
+        if (code) Object.assign(position, { from: code.from, to: code.to ?? code.from });
         if (paper) position.page = paper.page;
       } else {
         delete position.repositoryStep;
@@ -108,7 +108,7 @@ export function followupService(library, models) {
         pages.unshift({ page: position.page, text: material.pages[position.page - 1].slice(0, 4500) });
       }
       const selectedFiles = [...files].sort((a, b) => Number(b.name === position.file) - Number(a.name === position.file)).slice(0, 7);
-      const legacy = code && code === step.evidence.find(item => item.kind === 'code') && step.snippet;
+      const legacy = code && code === step.evidence?.find(item => item.kind === 'code') && step.snippet;
       if (typeof code?.raw === 'string' || legacy) {
         const lines = typeof code.raw === 'string'
           ? Object.fromEntries(code.raw.split('\n').map((text, i) => [code.from + i, text]))

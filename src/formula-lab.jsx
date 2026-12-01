@@ -137,13 +137,13 @@ export function FormulaLab({ demo, jobId, component, onNote, evidence, implement
     evidence={expanded && implementation ? <>{implementation}{evidence}</> : evidence || (jobId ? <p className="muted">{t('noDemoEvidence')}</p> : null)}
     save={jobId && <>
       <div className="actions lab-note">
-        <Button type="button" disabled={!result || Boolean(problem) || save.busy} onClick={() => { setObserve(value => !value); setSave({}); }}><Archive size={15}/>{t('recordTrial')}</Button>
+        <Button type="button" disabled={!result || save.busy} onClick={() => { setObserve(value => !value); setSave({}); }}><Archive size={15}/>{t('recordTrial')}</Button>
         {onAsk && <Button type="button" onClick={onAsk}>{t('askFigure')}</Button>}
         {save.message && <p role="status">{save.message}</p>}
       </div>
       {observe && <form className="settings-form" onSubmit={submit}>
         <label>{t('yourObservation')}<textarea rows="2" maxLength={2500} value={observation} onChange={event => setObservation(event.target.value)}/></label>
-        <div><Button className="primary" disabled={!result || Boolean(problem) || save.busy}>{t('saveToMainNote')}</Button></div>
+        <div><Button className="primary" disabled={!result || save.busy}>{t('saveToMainNote')}</Button></div>
         {save.error && <p className="error" role="alert">{save.error}</p>}
       </form>}
     </>}/>;

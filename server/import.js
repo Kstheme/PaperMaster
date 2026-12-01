@@ -241,6 +241,7 @@ export async function attachRepository(library, paper, input, signal) {
       : /attent|transform|model|core|algorithm|main/i.test(name) ? 2 : /train|inference|evaluate/i.test(name) ? 3 : 4;
     const selected = candidates.sort((a, b) => rank(a) - rank(b) || a.length - b.length).slice(0, 9);
     const existing = paper.repos.find(item => item.url === url && item.commit === commit);
+    signal?.throwIfAborted();
     if (existing) {
       const latest = library.get('papers', paper.id);
       const indexed = { ...existing, sourceIndex, inventoryVersion: 2 };
@@ -249,16 +250,23 @@ export async function attachRepository(library, paper, input, signal) {
     }
     const excerpts = [];
     for (const name of selected) {
+      signal?.throwIfAborted();
       const content = await git('show', commit + ':' + name).then(result => codeExcerpt(result.stdout)).catch(() => '');
       if (content.trim()) excerpts.push({ name, content });
     }
+    signal?.throwIfAborted();
     if (!excerpts.length) throw new AppError('仓库未提供可读取的源文件。', 422, 'repo_empty');
     const repo = { id: randomUUID(), url, commit, ref: ref || 'HEAD', files: excerpts.map(x => x.name), sourceIndex, inventoryVersion: 2 };
-    await writeAtomic(library.path(paper.id, repo.id + '.repo.json'), JSON.stringify(excerpts));
+    const snapshot = library.path(paper.id, repo.id + '.repo.json');
+    await writeAtomic(snapshot, JSON.stringify(excerpts));
+    if (signal?.aborted) {
+      await rm(snapshot, { force: true });
+      signal.throwIfAborted();
+    }
     const latest = library.get('papers', paper.id);
     const same = latest.repos.find(item => item.url === repo.url && item.commit === repo.commit);
     if (same) {
-      await rm(library.path(paper.id, repo.id + '.repo.json'), { force: true });
+      await rm(snapshot, { force: true });
       return same;
     }
     library.put('papers', { ...latest, repos: [...latest.repos, repo] });

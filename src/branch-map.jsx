@@ -1,16 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Button } from '@animate-ui/react/primitives/buttons/button';
 import { Handle, MarkerType, Position, ReactFlow } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import './branch-map.css';
 import { matchesSnapshot, readerEvidenceHref } from '../server/evidence.js';
 import { DemoFocus } from './demo-focus.jsx';
+import { DisclosureTrigger } from './disclosure-trigger.jsx';
 import { EvidenceLinks } from './evidence-card.jsx';
 import { useLocale } from './locale.jsx';
 
 function ModuleNode({ data }) {
   return <>
     <Handle type="target" position={Position.Left}/>
-    <button type="button" className="branch-module" aria-pressed={data.active} onClick={data.select}>{data.title}</button>
+    <Button type="button" className="branch-module" aria-pressed={data.active} onClick={data.select}>{data.title}</Button>
     <Handle type="source" position={Position.Right}/>
   </>;
 }
@@ -64,9 +66,9 @@ export default function BranchMap({ graph, active, onSelect, repo, loop, onRetur
   }
   return <DemoFocus expanded={expanded} onExpandedChange={setExpanded}>
     {expanded && <div className="actions branch-controls">
-      <button onClick={() => flow?.zoomIn()}>{t('zoomInGraph')}</button>
-      <button onClick={() => flow?.zoomOut()}>{t('zoomOutGraph')}</button>
-      <button onClick={() => flow?.fitView(fitOptions)}>{t('fitGraph')}</button>
+      <Button type="button" onClick={() => flow?.zoomIn()}>{t('zoomInGraph')}</Button>
+      <Button type="button" onClick={() => flow?.zoomOut()}>{t('zoomOutGraph')}</Button>
+      <Button type="button" onClick={() => flow?.fitView(fitOptions)}>{t('fitGraph')}</Button>
     </div>}
     <div className="branch-canvas" ref={canvas} role="region" aria-label={t('graphCanvas')} tabIndex={expanded ? 0 : -1} onKeyDown={pan}>
       <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} onInit={setFlow} fitView fitViewOptions={fitOptions}
@@ -86,9 +88,9 @@ export default function BranchMap({ graph, active, onSelect, repo, loop, onRetur
           const details = annotation(edge);
           return <div key={index} className="branch-link">
             {end === 'to' && edge.from === loop?.from && edge.to === loop.to
-              ? <button onClick={onReturn}>{t('nextIteration')} · {graph.nodes.find(node => node.id === edge.to).title}</button>
-              : <button onClick={() => onSelect(edge[end])}>{graph.nodes.find(node => node.id === edge[end]).title}</button>}
-            {details && <details><summary>{details}</summary><EvidenceLinks items={[edge.evidence]}/></details>}
+              ? <Button type="button" onClick={onReturn}>{t('nextIteration')} · {graph.nodes.find(node => node.id === edge.to).title}</Button>
+              : <Button type="button" onClick={() => onSelect(edge[end])}>{graph.nodes.find(node => node.id === edge[end]).title}</Button>}
+            {details && <details><DisclosureTrigger>{details}</DisclosureTrigger><EvidenceLinks items={[edge.evidence]}/></details>}
           </div>;
         })}</div>)}
     </div>

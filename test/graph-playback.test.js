@@ -42,12 +42,26 @@ test('teaching order visits every module once and iteration requires a sourced r
   assert.equal(parse({ ...value, teachingOrder: ['Rank', 'Encode', 'Split'] }).loop, undefined);
 });
 
-test('a code return condition must guard the cited calls inside the loop', () => {
-  const check = content => {
-    const evidence = { kind: 'code', file: 'method.py', from: 1, to: 3, quote: content };
-    return graphPlayback({ loop: { from: 'Rank', to: 'Encode', condition: 'score > limit', evidence } },
-      nodes, edges, { ...context, files: [{ name: 'method.py', content }] }).loop;
+test('verified code loops require a straight-line body with both reachable calls', () => {
+  const check = (content, file = 'method.py', quoted = content, condition = 'score > limit', from = 1) => {
+    const evidence = { kind: 'code', file, from, to: from + quoted.split('\n').length - 1, quote: quoted.trim() };
+    return graphPlayback({ loop: { from: 'Rank', to: 'Encode', condition, evidence } },
+      nodes, edges, { ...context, files: [{ name: file, content }] }).loop;
   };
-  assert.ok(check('while score > limit:\n    Encode(x)\n    Rank(x)'));
+  const python = 'while score > limit:\n    Encode(x)\n    score = Rank(x)';
+  const braces = 'while (score > limit) {\n  const encoded = Encode(x);\n  score = Rank(encoded);';
+  assert.ok(check(python));
+  assert.ok(check(braces + '\n}', 'method.ts', braces));
+  assert.ok(check(braces + '\n}', 'method.ts'));
   assert.equal(check('while score > limit:\n    Encode(x)\nRank(x)'), undefined);
+  for (const contents of ['    break\n    Rank(x)', '    return\n    Rank(x)', '    if x:\n        Rank(x)',
+    '    continue\n    Rank(x)', '    Rank(x)\n    break', '    Rank(x); return', '    raise Error',
+    '    return(x)\n    Rank(x)']) {
+    assert.equal(check('while score > limit:\n    Encode(x)\n' + contents), undefined);
+  }
+  assert.equal(check(python + '\n    break', 'method.py', python), undefined);
+  assert.equal(check(braces + '\n  return;\n}', 'method.ts', braces), undefined);
+  assert.equal(check('while False:\n    Encode(x)\n    Rank(x)', 'method.py', undefined, 'False'), undefined);
+  const nested = python.replace(/^/gm, '    ');
+  assert.equal(check('def run():\n    return\n' + nested, 'method.py', nested, 'score > limit', 3), undefined);
 });
