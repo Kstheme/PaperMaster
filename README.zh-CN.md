@@ -25,7 +25,7 @@ papermaster
 2. 导入可提取正文的 PDF，或粘贴 arXiv 链接，再配置「模型连接」。
 3. 选择「泛读」了解全篇，或直接进入精读。论文有公开 GitHub 仓库时，可以选择「关联仓库精读」。
 
-下文的阅读方式以 npm **0.6.0** 为准。要安装指定的 GitHub 版本，下载该版本的 `.tgz`，再执行 `npm install -g ./papermaster-reader-<版本>.tgz`。Windows 上如果 PowerShell 拦截脚本，可使用 `npm.cmd` 和 `papermaster.cmd`。运行 `papermaster --help` 查看论文库目录、端口和浏览器启动选项。
+下文的阅读方式以 npm **0.6.1** 为准。要安装指定的 GitHub 版本，下载该版本的 `.tgz`，再执行 `npm install -g ./papermaster-reader-<版本>.tgz`。Windows 上如果 PowerShell 拦截脚本，可使用 `npm.cmd` 和 `papermaster.cmd`。运行 `papermaster --help` 查看论文库目录、端口和浏览器启动选项。
 
 ## 从理解到留痕
 

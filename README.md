@@ -25,7 +25,7 @@ papermaster
 2. Import a PDF with extractable text or paste an arXiv link, then configure **Model connection**.
 3. Choose **Skim** for an overview, go straight to a deep read, or select **Repository reading** for a paper with a public GitHub repository.
 
-The reading modes below are documented for npm **0.6.0**. To install a specific GitHub release, download its `.tgz` and run `npm install -g ./papermaster-reader-<version>.tgz`. If PowerShell blocks the Windows shims, use `npm.cmd` and `papermaster.cmd`. Run `papermaster --help` for data-directory, port, and browser options.
+The reading modes below are documented for npm **0.6.1**. To install a specific GitHub release, download its `.tgz` and run `npm install -g ./papermaster-reader-<version>.tgz`. If PowerShell blocks the Windows shims, use `npm.cmd` and `papermaster.cmd`. Run `papermaster --help` for data-directory, port, and browser options.
 
 ## From reading to evidence
 
