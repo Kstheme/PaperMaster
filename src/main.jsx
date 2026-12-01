@@ -12,7 +12,7 @@ import { ReadingFigure, ReadingSources } from './interaction-reader.jsx';
 import { Followups } from './reading-tools.jsx';
 const MethodWorkspace = React.lazy(() => import('./method-workspace.jsx').then(module => ({ default: module.MethodWorkspace })));
 import { PaperRelationships, RelatedPapersTabLabel } from './paper-relationships.jsx';
-import { ConnectionPicker, EffortField, modelTool, paperMatches, useAction, useCodexCatalog, useConnectionChoice, useToolCatalog } from './workbench-fields.jsx';
+import { ConnectionPicker, EffortField, hasModelCatalog, modelTool, paperMatches, textOnlyCli, useAction, useCodexCatalog, useConnectionChoice, useToolCatalog } from './workbench-fields.jsx';
 import { FirstReading, firstReadingSkipped, rememberFirstReading } from './first-reading.jsx';
 import { ZoteroImport } from './zotero-import.jsx';
 import { GuidedReading, useGuidedViewport } from './guided-reading.jsx';
@@ -94,22 +94,23 @@ function CodexModelField({ catalog, value, onChange }) {
   </label>;
 }
 
-function OpenCodeModelField({ catalog, value, onChange, refresh }) {
+function ListedModelField({ provider, catalog, value, onChange, refresh }) {
   const { t } = useLocale();
+  const detail = catalog.errorCode && t(catalog.errorCode);
   return <>
     <label>{t('modelName')}<select name="model" value={value} required onChange={event => onChange(event.target.value)}>
-      <option value="" disabled>{catalog.loading ? t('openCodeLoading') : t('chooseConnectionModel')}</option>
+      <option value="" disabled>{catalog.loading ? t(provider === 'opencode' ? 'openCodeLoading' : 'antigravityLoading') : t('chooseConnectionModel')}</option>
       {catalog.models.map(item => <option key={item.id} value={item.id}>{item.label} · {item.id}</option>)}
       {value && !catalog.models.some(item => item.id === value) && <option value={value} disabled>{value}{t('configuredSuffix')}</option>}
     </select></label>
     <div className="actions">
-      <span className="muted" role="status">{catalog.error || (catalog.version && t('openCodeVersion', catalog))}</span>
+      <span className="muted" role="status">{(detail && detail !== catalog.errorCode ? detail : catalog.error) || (catalog.version && t('openCodeVersion', catalog))}</span>
       <Button type="button" disabled={catalog.loading} onClick={refresh}>{t('refreshModelList')}</Button>
     </div>
   </>;
 }
 
-function ProviderForm({ library, catalog, openCodeCatalog, refreshOpenCode, provider, setProvider, onSaved }) {
+function ProviderForm({ library, catalog, listedCatalog, refreshListed, provider, setProvider, onSaved }) {
   const [toolModel, setToolModel] = useState('');
   const [effort, setEffort] = useState('default');
   const [feedback, setFeedback] = useState('');
@@ -119,6 +120,7 @@ function ProviderForm({ library, catalog, openCodeCatalog, refreshOpenCode, prov
   const { language, t } = useLocale();
   const definition = library.providers[provider];
   const tool = modelTool(provider);
+  const listed = hasModelCatalog(provider);
   const changeModel = value => { setToolModel(value); setEffort('default'); };
   return <section className="panel auxiliary-panel">
     <h2>{t('modelConnection')}</h2>
@@ -141,15 +143,17 @@ function ProviderForm({ library, catalog, openCodeCatalog, refreshOpenCode, prov
       </select></label>
       <label>{t('connectionName')}<input name="label" placeholder={t('provider.' + provider)}/></label>
       {provider === 'codex' ? <CodexModelField catalog={catalog} value={toolModel} onChange={setToolModel}/>
-        : provider === 'opencode' ? <OpenCodeModelField catalog={openCodeCatalog} value={toolModel} onChange={changeModel} refresh={refreshOpenCode}/>
-        : <label>{t('modelName')}<input name="model" required placeholder={t('modelNamePlaceholder')}/></label>}
+        : listed ? <ListedModelField provider={provider} catalog={listedCatalog} value={toolModel} onChange={changeModel} refresh={refreshListed}/>
+        : <label>{t('modelName')}<input key={provider} name="model" required maxLength={180}
+          placeholder={provider === 'claude-code' ? 'sonnet' : t('modelNamePlaceholder')}/></label>}
       {tool && <>
-        <EffortField connection={{ provider, model: toolModel }} catalog={tool === 'codex' ? catalog : openCodeCatalog} value={effort} onChange={setEffort} localize label={t('defaultEffortLabel')}/>
+        <EffortField connection={{ provider, model: toolModel }} catalog={tool === 'codex' ? catalog : listedCatalog} value={effort} onChange={setEffort} localize label={t('defaultEffortLabel')}/>
         {tool === 'codex' ? <p className="muted">{t('codexCliHint')} <code>codex login</code>{language === 'en' ? '.' : '。'}</p>
           : <p className="muted">{t('openCodeHint')}</p>}
       </>}
+      {textOnlyCli(provider) && <p className="muted">{t(provider === 'claude-code' ? 'claudeCodeHint' : 'antigravityHint')}</p>}
       {provider === 'compatible' && <label>Base URL<input name="base" type="url" required placeholder="https://example.com/v1"/></label>}
-      {!tool && <>
+      {!tool && provider !== 'antigravity' && <>
         <label>{t('credentialSource')}<select value={keyMode} onChange={event => setKeyMode(event.target.value)}>
           <option value="key">{t('systemCredential')}</option><option value="env">{t('envVar')}</option>
         </select></label>
@@ -158,7 +162,7 @@ function ProviderForm({ library, catalog, openCodeCatalog, refreshOpenCode, prov
           : <label>{t('envVarName')}<input key={provider} name="env" defaultValue={definition?.env} required/></label>}
       </>}
       <div className="actions"><Button className="primary" disabled={busy || !definition ||
-        (tool === 'opencode' && !openCodeCatalog.models.some(item => item.id === toolModel))}>{t('addConnection')}</Button></div>
+        (listed && !listedCatalog.models.some(item => item.id === toolModel))}>{t('addConnection')}</Button></div>
     </form>
     {error && <p role="alert" className="error">{error}</p>}
     {feedback && <p role="status" className="message">{t(feedback)}</p>}
@@ -170,7 +174,8 @@ function ToolModelEditor({ connection, catalog, refresh, onSaved, onError }) {
   const [effort, setEffort] = useState(connection.effort || 'default');
   const [run, busy] = useAction(onError);
   const { t } = useLocale();
-  const isOpenCode = connection.provider === 'opencode';
+  const provider = connection.provider;
+  const listed = hasModelCatalog(provider);
   return <form className="codex-model-editor" onSubmit={event => {
     event.preventDefault();
     run(async () => {
@@ -178,11 +183,12 @@ function ToolModelEditor({ connection, catalog, refresh, onSaved, onError }) {
       await onSaved(updated);
     });
   }}>
-    {isOpenCode ? <OpenCodeModelField catalog={catalog} value={model} refresh={refresh}
+    {listed ? <ListedModelField provider={provider} catalog={catalog} value={model} refresh={refresh}
       onChange={value => { setModel(value); setEffort('default'); }}/>
-      : <CodexModelField catalog={catalog} value={model} onChange={setModel}/>}
+      : provider === 'codex' ? <CodexModelField catalog={catalog} value={model} onChange={setModel}/>
+      : <label>{t('modelName')}<input name="model" value={model} required maxLength={180} onChange={event => setModel(event.target.value)}/></label>}
     <EffortField connection={{ ...connection, model }} catalog={catalog} value={effort} onChange={setEffort} localize label={t('defaultEffortLabel')}/>
-    <Button disabled={busy || (isOpenCode && !catalog.models.some(item => item.id === model)) ||
+    <Button disabled={busy || (listed && !catalog.models.some(item => item.id === model)) ||
       (model.trim() === (connection.model || '') && effort === (connection.effort || 'default'))}>{t('saveModelSettings')}</Button>
   </form>;
 }
@@ -191,12 +197,15 @@ function Connections({ library, onSaved, onUpdated, onError }) {
   const [run, busy] = useAction(onError);
   const [probe, setProbe] = useState(null);
   const [revision, setRevision] = useState(0);
-  const [openCodeRevision, setOpenCodeRevision] = useState(0);
+  const [listedRevision, setListedRevision] = useState(0);
   const [provider, setProvider] = useState('codex');
   const catalog = useCodexCatalog(true, revision);
   const openCodeCatalog = useToolCatalog(provider === 'opencode' || library.connections.some(item => item.provider === 'opencode')
-    ? 'opencode' : undefined, openCodeRevision);
-  const refreshOpenCode = () => setOpenCodeRevision(value => value + 1);
+    ? 'opencode' : undefined, listedRevision);
+  const antigravityCatalog = useToolCatalog(provider === 'antigravity' || library.connections.some(item => item.provider === 'antigravity')
+    ? 'antigravity' : undefined, listedRevision);
+  const refreshListed = () => setListedRevision(value => value + 1);
+  const listedCatalog = id => id === 'antigravity' ? antigravityCatalog : openCodeCatalog;
   const { t } = useLocale();
   const catalogMessage = catalog.empty ? t('codexNoModels') : catalog.error;
   return <>
@@ -205,7 +214,7 @@ function Connections({ library, onSaved, onUpdated, onError }) {
       <Button onClick={() => setRevision(value => value + 1)}>{t('refreshModelList')}</Button>
     </div>}
     <div className="two-panels">
-      <ProviderForm library={library} catalog={catalog} openCodeCatalog={openCodeCatalog} refreshOpenCode={refreshOpenCode}
+      <ProviderForm library={library} catalog={catalog} listedCatalog={listedCatalog(provider)} refreshListed={refreshListed}
         provider={provider} setProvider={setProvider} onSaved={onSaved}/>
     <section className="panel auxiliary-panel">
       <h2>{t('addedConnections')}</h2>
@@ -242,8 +251,8 @@ function Connections({ library, onSaved, onUpdated, onError }) {
             });
           }}>{t('deleteConnection')}</Button>
         </div>
-        {modelTool(connection.provider) && <ToolModelEditor key={connection.model} connection={connection}
-          catalog={connection.provider === 'codex' ? catalog : openCodeCatalog} refresh={refreshOpenCode} onSaved={onUpdated} onError={onError}/>}
+        {(modelTool(connection.provider) || textOnlyCli(connection.provider)) && <ToolModelEditor key={connection.model} connection={connection}
+          catalog={connection.provider === 'codex' ? catalog : listedCatalog(connection.provider)} refresh={refreshListed} onSaved={onUpdated} onError={onError}/>}
       </li>)}</ul>
       <p className="muted" role="status">{probe ? t(probe.key, probe) : ''}</p>
     </section>
@@ -262,6 +271,7 @@ function StartReading({ paper, initialVersionId, library, connection, setConnect
   const [sendImages, setSendImages] = useState(true);
   const [effort, setEffort] = useState('connection');
   const chosenConnection = library.connections.find(item => item.id === connection);
+  const canSendImages = !textOnlyCli(chosenConnection?.provider);
   const catalog = useToolCatalog(mode ? modelTool(chosenConnection?.provider) : undefined);
   const [run, busy] = useAction(onError);
   const [repoRun, repoBusy] = useAction(onError);
@@ -298,9 +308,9 @@ function StartReading({ paper, initialVersionId, library, connection, setConnect
             await onChanged();
           }
           const readingOptions = mode === 'guided' ? { guidedVersion: 1 } : mode === 'deep' ? {
-            demoDepth, repoId, sendImages: demoDepth !== 'text' && sendImages,
+            demoDepth, repoId, sendImages: demoDepth !== 'text' && canSendImages && sendImages,
           } : {
-            repoId, interactive: canUseInteractive && interactive, sendImages: canUseInteractive && interactive && sendImages,
+            repoId, interactive: canUseInteractive && interactive, sendImages: canUseInteractive && interactive && canSendImages && sendImages,
           };
           onJob(await api('jobs', { method: 'POST', json: { mode, papers, focus, connectionId: connection, effort, ...readingOptions } }));
         });
@@ -340,11 +350,11 @@ function StartReading({ paper, initialVersionId, library, connection, setConnect
             {['text', 'core', 'full'].map(value => <option key={value} value={value}>{t('deepDemoDepth.' + value)}</option>)}
           </select></label>
           <p className="muted">{t('deepDemoHint.' + demoDepth)}</p>
-          {demoDepth !== 'text' && <ImagePreference checked={sendImages} onChange={setSendImages}/>}
+          {demoDepth !== 'text' && canSendImages && <ImagePreference checked={sendImages} onChange={setSendImages}/>}
         </div>}
         {canUseInteractive && mode !== 'deep' && <div className="interactive-options">
           <label className="check"><input type="checkbox" checked={interactive} onChange={event => setInteractive(event.target.checked)}/>{t('interactiveFigures')}</label>
-          {interactive && <ImagePreference checked={sendImages} onChange={setSendImages}/>}
+          {interactive && canSendImages && <ImagePreference checked={sendImages} onChange={setSendImages}/>}
         </div>}
         <div className="actions"><Button className="primary" disabled={busy || repoBusy || !connection || (mode === 'compare' && others.length === 0)}>
           <Sparkles size={15}/>{busy && mode === 'repo' ? t('preparingReading')
@@ -492,6 +502,7 @@ function JobView({ job, paper, library, onJob, onError, onNote }) {
   const followupToggle = useRef(null);
   const [statusMessage, setStatusMessage] = useState('');
   const [sendImages, setSendImages] = useState(true);
+  const canSendImages = !textOnlyCli(library.connections.find(item => item.id === job.connectionId)?.provider);
   const [run, busy] = useAction(onError);
   const canResume = ['failed', 'cancelled', 'interrupted'].includes(job.status);
   const path = `jobs/${job.id}`;
@@ -592,9 +603,9 @@ function JobView({ job, paper, library, onJob, onError, onNote }) {
     {canUpgrade && <details className="panel upgrade-reading">
       <DisclosureTrigger>{job.mode === 'repo' ? t('upgradeRepo') : t('upgradeInteractive')}</DisclosureTrigger>
       <p className="muted">{t('upgradeHint')}</p>
-      <ImagePreference checked={sendImages} onChange={setSendImages}/>
+      {canSendImages && <ImagePreference checked={sendImages} onChange={setSendImages}/>}
       <Button className="primary" disabled={busy} onClick={() => run(async () => onJob(await api(path + '/interactive',
-        { method: 'POST', json: { sendImages } })))}>{t('startGenerating')}</Button>
+        { method: 'POST', json: { sendImages: canSendImages && sendImages } })))}>{t('startGenerating')}</Button>
     </details>}
     {!job.integratedRepo && repositoryPanel}
     {isLesson ? <Exercise key={job.id} {...{ job, library, onError, reader }}/>
@@ -715,7 +726,7 @@ function App() {
   const [run, busy] = useAction(setError);
   const [guideProvider, setGuideProvider] = useState('codex');
   const [guideModelRevision, setGuideModelRevision] = useState(0);
-  const guideOpenCode = useToolCatalog(guide === 'open' && guideProvider === 'opencode' ? 'opencode' : undefined, guideModelRevision);
+  const guideListed = useToolCatalog(guide === 'open' && hasModelCatalog(guideProvider) ? guideProvider : undefined, guideModelRevision);
   const guideCatalog = useCodexCatalog(guide === 'open');
   const paper = library.papers.find(item => item.id === selected);
   const readingKey = importedVersion ? importedVersion + ':' + importSequence : paper?.id;
@@ -849,7 +860,7 @@ function App() {
         onSkip={skipGuide}
         importPanel={<ImportPaper isMain={false} onError={setError} onPaper={async (result, versionId) => { await reload(); select(result.id, versionId); }}/>}
         connectPanel={<ProviderForm library={library} catalog={guideCatalog} provider={guideProvider} setProvider={setGuideProvider}
-          openCodeCatalog={guideOpenCode} refreshOpenCode={() => setGuideModelRevision(value => value + 1)} onSaved={async item => { await reload(); setConnection(item.id); }}/>}
+          listedCatalog={guideListed} refreshListed={() => setGuideModelRevision(value => value + 1)} onSaved={async item => { await reload(); setConnection(item.id); }}/>}
         readingPanel={<StartReading key={readingKey} initialVersionId={importedVersion}
           {...{ paper, library, connection, setConnection, onJob: finishGuide, onChanged: reload, onError: setError }}/>}/>}
       {guide === 'workbench' && <>

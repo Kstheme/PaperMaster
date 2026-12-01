@@ -50,10 +50,15 @@ Open **Model connection** in the top bar.
 | Provider | What you need |
 | --- | --- |
 | Codex subscription | Codex CLI installed, then `codex login` |
+| OpenCode | OpenCode installed with a model provider configured |
+| Claude Code | [Claude Code CLI](https://code.claude.com/docs/en/setup), a model name, and an Anthropic Console API key saved in your system credential store or provided through `ANTHROPIC_API_KEY` |
+| Antigravity CLI | [Antigravity CLI](https://antigravity.google/docs/cli/headless/) installed. Run `agy` to sign in with Google, then select a model in PaperMaster |
 | OpenAI, Claude, or Gemini API | Model name, and an API key in the system credential store or an environment variable ending in `API_KEY` |
 | OpenAI-compatible endpoint | HTTPS base URL, or HTTP on localhost |
 
 Add two connections if you want a spare. Mark one **Default**. You can **Check** a connection before a long reading.
+
+The Claude Code and Antigravity CLI connections send text only, so interactive readings use extracted text without PDF image crops.
 
 A connection cannot be deleted while a job that uses it is queued or running. After the job finishes, **Delete** removes it. If it was the default, PaperMaster does not pick another one for you. The next reading waits until you choose a remaining connection. Older readings still show the model they used. **Resume with the selected connection** can continue a job on a different connection.
 

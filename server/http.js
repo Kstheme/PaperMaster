@@ -36,9 +36,9 @@ const contentTypes = {
   '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml',
   '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf',
 };
-export async function createApp({ directory, port = 0, remoteFetch, vault = credentialVault(), codex, openCodeConnect, zoteroFetch }) {
+export async function createApp({ directory, port = 0, remoteFetch, vault = credentialVault(), codex, openCodeConnect, zoteroFetch, cliSpawn }) {
   const library = await openLibrary(directory);
-  const models = modelServices(library, vault, remoteFetch, codex, openCodeConnect);
+  const models = modelServices(library, vault, remoteFetch, codex, openCodeConnect, cliSpawn);
   const shutdown = new AbortController();
   const supplementDemo = demoSupplementService(library, models, shutdown.signal);
   const relationships = paperRelationships(library, models, shutdown.signal);
@@ -269,12 +269,15 @@ async function route(req, res, url, { library, reader, models, supplementDemo, f
     if (id === 'opencode' && action === 'models' && !member && method === 'GET') {
       return json(res, await models.listOpenCodeModels());
     }
+    if (id === 'antigravity' && action === 'models' && !member && method === 'GET') {
+      return json(res, await models.listAntigravityModels(AbortSignal.any([signal, AbortSignal.timeout(25_000)])));
+    }
     if (id === 'default' && method === 'PUT') {
       const connection = get('connections', (await body(req)).connectionId);
       return json(res, library.put('settings', { id: 'default', connectionId: connection.id }));
     }
     if (id && action === 'check' && method === 'POST') {
-      return json(res, await models.check(get('connections', id), AbortSignal.timeout(60_000)));
+      return json(res, await models.check(get('connections', id), AbortSignal.any([signal, AbortSignal.timeout(60_000)])));
     }
     if (id && !action && method === 'DELETE') {
       return json(res, await serialized(() => {

@@ -1,0 +1,159 @@
+import { spawn } from 'node:child_process';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { AppError } from './errors.js';
+
+const commands = {
+  'claude-code': { binary: 'claude', override: 'PAPERMASTER_CLAUDE_CODE_PATH', label: 'Claude Code' },
+  antigravity: { binary: 'agy', override: 'PAPERMASTER_ANTIGRAVITY_PATH', label: 'Antigravity CLI' },
+};
+
+export const isCliModel = provider => Object.hasOwn(commands, provider);
+const modelId = /^[a-z\d][a-z\d._:/-]{0,179}$/i;
+
+export function cliModelId(model) {
+  if (typeof model !== 'string' || !modelId.test(model.trim())) throw new AppError('请输入有效的 CLI 模型名。', 422, 'cli_model');
+  return model.trim();
+}
+
+function cliError(provider, detail = '') {
+  if (provider === 'antigravity' && /location is not supported|unsupported (?:country|region)/i.test(detail)) {
+    return new AppError('Antigravity 不支持当前服务地区。', 424, 'antigravity_region');
+  }
+  if (/429|quota|rate.?limit|resource.exhausted/i.test(detail)) {
+    return new AppError('模型连接达到用量或速率限制。', 429, 'model_limit');
+  }
+  if (/401|403|authenticat|log.?in|sign.?in|api.?key|unauthorized|permission.denied/i.test(detail)) {
+    return new AppError('CLI 认证失败或无权使用该模型。', 424, 'cli_auth');
+  }
+  if (/unknown model|model.not.found|invalid model/i.test(detail)) {
+    return new AppError('CLI 无法使用所选模型。', 422, 'cli_model');
+  }
+  return new AppError(commands[provider].label + ' 没有完成文本生成。', 502, 'cli_response');
+}
+
+export function cliModels(spawnProcess = spawn) {
+  async function run(provider, directory, args, { signal, input = '', env = process.env, onLine }) {
+    signal.throwIfAborted();
+    const { binary, override, label } = commands[provider];
+    const executable = process.env[override] || binary + (process.platform === 'win32' ? '.exe' : '');
+    const child = spawnProcess(executable, args, { cwd: directory, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
+    let diagnostic = '';
+    let launchFailure;
+    let bytes = 0;
+    child.stderr.setEncoding('utf8').on('data', chunk => { diagnostic = (diagnostic + chunk).slice(-6000); });
+    child.on('error', error => { launchFailure = error; });
+    const exited = new Promise(resolve => child.once('close', resolve));
+    const abort = () => child.kill();
+    signal.addEventListener('abort', abort, { once: true });
+    if (signal.aborted) abort();
+    child.stdin.on('error', () => { /* An early exit is reported by its status. */ });
+    child.stdin.end(input);
+    try {
+      for await (const line of lines) {
+        signal.throwIfAborted();
+        bytes += Buffer.byteLength(line) + 1;
+        if (bytes > 4_000_000) throw cliError(provider);
+        onLine(line);
+      }
+      const code = await exited;
+      signal.throwIfAborted();
+      if (launchFailure?.code === 'ENOENT') throw new AppError('未找到本机 ' + label + '。', 424, 'cli_missing');
+      if (launchFailure || code !== 0) throw cliError(provider, diagnostic);
+    } finally {
+      signal.removeEventListener('abort', abort);
+      lines.close();
+      child.kill();
+      await exited;
+    }
+  }
+
+  async function workspace(operation) {
+    const directory = await mkdtemp(join(tmpdir(), 'papermaster-cli-'));
+    try { return await operation(directory); }
+    finally { await rm(directory, { recursive: true, force: true, maxRetries: 3 }).catch(() => {}); }
+  }
+
+  async function catalog(signal = AbortSignal.timeout(25_000)) {
+    return workspace(async directory => {
+      const models = new Map();
+      await run('antigravity', directory, ['models'], { signal, onLine(line) {
+        const [id, ...label] = line.trim().split(/\t+| {2,}/);
+        if (modelId.test(id) && label.join('').trim()) models.set(id, { id, label: label.join(' ').trim() });
+      } });
+      return { models: [...models.values()] };
+    });
+  }
+
+  async function generate(provider, { model, prompt, signal, onDelta, key }) {
+    return workspace(async directory => {
+      const claude = provider === 'claude-code';
+      const args = claude ? ['--bare', '--print', '--no-session-persistence', '--strict-mcp-config',
+        '--disable-slash-commands', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
+        '--model', cliModelId(model), '--tools', '', '--disallowed-tools', '*']
+        : ['--input-format', 'stream-json', '--output-format', 'stream-json', '--disable-slash-commands',
+          '--print-timeout', '230s', '--model', cliModelId(model)];
+      let input = prompt;
+      let env = process.env;
+      if (claude) {
+        // The key belongs to this connection. Never fall back to an ambient token or cloud profile.
+        env = { ...process.env, ANTHROPIC_API_KEY: key, CLAUDE_CONFIG_DIR: directory };
+        for (const name of Object.keys(env)) {
+          if (/^(ANTHROPIC_(?:AUTH_TOKEN|BASE_URL)|CLAUDE_CODE_(?:OAUTH_TOKEN|USE_.*|SETTINGS)|CLAUDECODE)$/i.test(name)) delete env[name];
+        }
+      } else {
+        env = { ...process.env, AGY_CLI_DISABLE_AUTO_UPDATE: 'true' };
+        const settings = join(directory, 'reading-settings.json');
+        await writeFile(settings, JSON.stringify({ agentMode: '', toolPermission: 'strict', allowNonWorkspaceAccess: false,
+          useG1Credits: false, permissions: { deny: ['command(*)', 'read_file(*)', 'write_file(*)',
+            'read_url(*)', 'execute_url(*)', 'mcp(*)'] } }));
+        args.push('--settings', settings);
+        input = JSON.stringify({ event: 'user', message: { content: prompt } }) + '\n';
+      }
+
+      let text = '';
+      let final;
+      let ready = false;
+      let actualModel = model;
+      await run(provider, directory, args, { signal, input, env, onLine(line) {
+        if (!line.trim() || final !== undefined) return;
+        let message;
+        try { message = JSON.parse(line); } catch { throw cliError(provider); }
+        let delta;
+        if (claude) {
+          if (message.type === 'system' && message.subtype === 'init') {
+            if (message.tools?.length || message.mcp_servers?.length) throw new AppError('Claude Code 未禁用工具。', 502, 'cli_permissions');
+            actualModel = message.model || model;
+            ready = true;
+          }
+          if (message.type === 'stream_event' && !message.parent_tool_use_id && message.event?.delta?.type === 'text_delta') {
+            delta = message.event.delta.text;
+          }
+          if (message.type === 'result') {
+            if (message.is_error || message.subtype !== 'success') throw cliError(provider, String(message.result ?? ''));
+            final = message.result ?? '';
+          }
+        } else {
+          if (message.event === 'init') {
+            if (message.init?.permission_mode !== 'strict') throw new AppError('Antigravity 未启用严格工具权限。', 502, 'cli_permissions');
+            ready = true;
+          }
+          if (message.event === 'step_update' && message.step_update?.step_type === 'agent_response') delta = message.step_update.text_delta;
+          if (message.event === 'result') {
+            if (message.result?.status !== 'SUCCESS') throw cliError(provider, String(message.result?.error ?? ''));
+            final = message.result.response ?? '';
+          }
+        }
+        if (ready && typeof delta === 'string' && delta) { text += delta; onDelta?.(delta); }
+      } });
+      if (!ready || typeof final !== 'string' || !(final || text).trim()) throw cliError(provider);
+      if (final.startsWith(text) && final.length > text.length) onDelta?.(final.slice(text.length));
+      return { text: final || text, model: actualModel };
+    });
+  }
+
+  return { catalog, generate };
+}
