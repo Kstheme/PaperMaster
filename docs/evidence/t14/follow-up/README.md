@@ -38,3 +38,11 @@ The live release result covers the selected forward construction. The overview a
 ## Separate guided diagnostic
 
 A fresh **Guided deep read** used the original PDF version, blank focus and the same real Codex subscription. Its first overview failed the structured JSON check at 0/2 stages. Resuming the same job produced the overview and a six-module route. For the resume, a pass-through observer recorded the ordinary Codex request and response without changing either. All 17 pages, including Theorem 1.1 at guided passage `p1.3`, and the shared construction schema were present in the route prompt. The raw route proposed one simulation across ten questions. It chose a scalar line in the rhombus case, with slope b/a and y = (b/a)x, which the parser accepted. The geometry questions were conceptual or asked about the inverse problem; none contained a proposed construction. This run directly distinguishes a model omission from a rejected or unrenderable geometry object. The guided result is separate from the passing Deep read. [Guided request/response audit](guided-diagnostic.json)
+
+## Post-review repeat
+
+A fresh Windows Deep read at `78c50ed` used the same pinned PDF, blank focus, English, image crops disabled, and the authorized Codex `gpt-6.2-sol` connection. Opening prose appeared at 11.2 seconds, the source plan returned at 93.2 seconds, and the reading completed all six chapters and seven cards. The primary construction opened without a reader retry or resume.
+
+A pointer drag changed A from (−1, −0.5) to (−0.75, −0.5). Both directed midpoint identities held, and the displayed inner-to-outer area ratio stayed 0.5. The evidence link opened Theorem 1.1 on PDF page 1. [Browser coordinates, readouts, and citation](post-review-measurements.json)
+
+An exploratory 60-second planning limit omitted the target construction. A later run generated it but timed out during a concurrent frontend rebuild. The final fresh run held the build fixed. The production build, 73 default tests, 19 focused tests, and the serial rerun of nine Windows Edge cases passed. An earlier Edge run timed out selecting the Stages tab.
