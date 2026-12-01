@@ -74,8 +74,13 @@ test('import, stream a chapter, and operate a late source-backed demo in the dee
           method: label.split(' ')[0], dataset: 'Calibration', values: [12 * (i + 1)],
           line: Number(layout.split('\n').find(line => line.includes(label))?.split(':')[0]),
         })) };
+    } else if (prompt.includes('Plan the hands-on parts')) {
+      assert.ok(prompt.includes('[p1b1]') && prompt.includes(quote));
+      output = { relationships: [{ chapter: 'overview', kind: 'formula', sourceId: 'p1b1',
+        afterHeading: 'Calibration', question, preparation }] };
     } else if (prompt.includes('Section: Paper overview.')) {
       assert.ok(prompt.includes(quote) && prompt.includes('[PDF page 1]'));
+      assert.ok(prompt.includes('Assigned relationships: [{"chapter":"overview"') && prompt.includes(question));
       output = chapter;
     } else output = { markdown: 'The remaining discussion needs only prose.' };
     const encoded = JSON.stringify(output);

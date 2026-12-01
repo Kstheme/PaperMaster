@@ -19,7 +19,10 @@ test('PDF-only deep reading pins an advertised GitHub implementation and tolerat
   library.put('connections', { id: connectionId, provider: 'codex', model: 'fixture' });
   const reader = createReadingService(library, {
     resolveEffort: async () => undefined,
-    generate: async () => ({ model: 'fixture', text: JSON.stringify({ markdown: 'Paper-only chapter.' }) }),
+    generate: async (_connection, prompt) => ({
+      model: 'fixture',
+      text: prompt.includes('Plan the hands-on parts') ? 'Invalid planning JSON' : JSON.stringify({ markdown: 'Paper-only chapter.' }),
+    }),
   });
   t.after(async () => {
     await reader.close();
@@ -58,6 +61,7 @@ test('PDF-only deep reading pins an advertised GitHub implementation and tolerat
     const job = reader.get(id);
     assert.equal(job.status, 'completed', job.error);
     assert.equal(job.sections.length, 6);
+    assert.deepEqual(job.interaction.relationshipPlan, []);
     return { job, paper: library.get('papers', paper.id) };
   }
   const success = await read('Advertised', 'Our code is available at ' + url);

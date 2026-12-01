@@ -5,7 +5,8 @@ import { advertisedRepository, attachRepository, loadPaper } from './import.js';
 import { generateInteraction, formulaPrompt } from './interaction.js';
 import { optionalSimulation } from './interaction-schema.js';
 import { components, figureChapter, figureKeys } from './reading-figures.js';
-import { selectQuestionDemos, questionDemoInstructions, numberedDemoPage } from './question-demos.js';
+import { selectQuestionDemos, questionDemoInstructions, numberedDemoPage, relationshipPlanPrompt, readRelationshipPlan } from './question-demos.js';
+import { modelObject } from './evidence.js';
 import { sourcesIn } from './interaction-source.js';
 import { readingFigureParts } from './reading-markdown.js';
 import { generateRepositoryChapters, repositoryChapters, repositoryContext, repositoryFigure } from './repository-reading.js';
@@ -352,6 +353,22 @@ export function createReadingService(library, models, onDeepReadCompleted) {
         signal.throwIfAborted();
         job = update(job, { repositoryStudy });
       }
+      if (job.interaction?.questionDemos && !job.onlyComponent && !job.sections.length && !job.interaction.relationshipPlan) {
+        const chapters = stepsFor(job).map(([key, title]) => ({ key, title }));
+        const pages = texts[0].pages.map((page, i) => page.trim() && numberedDemoPage(page, i + 1));
+        const prompt = relationshipPlanPrompt(selectText(pages, job.focus, 'overview', 72000), chapters,
+          job.focus, job.generationLanguage, repo ? repo.map(file => file.name) : undefined);
+        let relationshipPlan = [];
+        try {
+          const result = await models.generate(connection, prompt, { signal, jsonObject: true, maxTokens: 3000 });
+          relationshipPlan = readRelationshipPlan(modelObject(result.text), texts[0], chapters.map(item => item.key));
+        } catch (error) {
+          if (!(error instanceof AppError)) throw error;
+          // Chapter generation can still select demonstrations from its own source passages.
+        }
+        signal.throwIfAborted();
+        job = update(job, { interaction: { ...job.interaction, relationshipPlan } });
+      }
       const plan = job.onlyComponent ? [{ key: job.onlyComponent, figure: true }] : readingPlan(job);
       for (const { key, title, goal, figure } of plan) {
         if (figure) {
@@ -580,7 +597,9 @@ function buildPrompt(job, texts, repo, key, title, goal) {
       ...(figures.length && { figures }),
       ...(implementation.length && { implementation }),
       ...(repo ? { repository: repo.map(file => ({ ...file, content: file.content.slice(0, 5200) })) } : {}) }),
-    ...(job.interaction?.questionDemos ? [questionDemoInstructions(key)] : []),
+    ...(job.interaction?.questionDemos ? [questionDemoInstructions(key),
+      'Teach each verified relationship assigned to this chapter at its proposed heading and include its demonstration, preserving its sourceId and dependencies. Omit any contradicted by the paper. Other independent questions must add a different operation. Assigned relationships: ' +
+        JSON.stringify(job.interaction.relationshipPlan?.filter(item => item.chapter === key) ?? [])] : []),
   ].join('\n\n');
 }
 

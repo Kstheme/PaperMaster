@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { generateInteraction } from '../server/interaction.js';
-import { numberedDemoPage, selectQuestionDemos } from '../server/question-demos.js';
+import { numberedDemoPage, readRelationshipPlan, selectQuestionDemos } from '../server/question-demos.js';
 
 test('resolve generated source and heading addresses against the imported version and chapter', () => {
   const passage = 'The output is twice the input.';
@@ -36,4 +36,22 @@ test('a selected graph page keeps its PDF page number in the model material', as
   } };
   await assert.rejects(generateInteraction({ job, key, models, material: { paper: {}, version: {}, pages } }),
     { code: 'interaction_unavailable' });
+});
+
+test('planned dependencies attach only at their teaching heading with the pinned supporting passage', () => {
+  const material = { pages: ['An unrelated topic.', 'The output is proportional to current.'],
+    paper: { id: 'sensor' }, version: { id: 'revision' } };
+  const candidate = { chapter: 'mechanism', sourceId: 'p2b1', kind: 'formula', afterHeading: 'Response',
+    question: 'How does changing current affect the output?', preparation: 'Change current and compare voltage.' };
+  const relationshipPlan = readRelationshipPlan({ relationships: [candidate, { ...candidate, sourceId: 'p2b2' },
+    { ...candidate, chapter: 'unknown' }] }, material, ['overview', 'mechanism']);
+  assert.deepEqual(relationshipPlan, [candidate]);
+  const job = { interaction: { components: {}, relationshipPlan } };
+  const section = { key: 'mechanism', markdown: '### Response\n\nSweep the current.' };
+  const card = selectQuestionDemos([], section, material, job).formulamechanism1;
+  assert.equal(card.evidence.quote, material.pages[1]);
+  assert.equal(card.evidence.versionId, 'revision');
+  assert.match(section.markdown, /\[\[FIGURE:formulamechanism1\]\]/);
+  assert.deepEqual(selectQuestionDemos([], { key: 'overview', markdown: section.markdown }, material, job), {});
+  assert.deepEqual(selectQuestionDemos([], { key: 'mechanism', markdown: '### Another topic' }, material, job), {});
 });
