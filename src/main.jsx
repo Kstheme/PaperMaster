@@ -110,6 +110,32 @@ function ListedModelField({ provider, catalog, value, onChange, refresh }) {
   </>;
 }
 
+function ClaudeModelField({ catalog, value, onChange, refresh }) {
+  const { t } = useLocale();
+  const [manual, setManual] = useState(false);
+  const detail = catalog.errorCode && t(catalog.errorCode);
+  const showInput = manual || !catalog.models.length;
+  return <>
+    <label>{t('modelName')}
+      {showInput ? <input name="model" value={value} maxLength={180} placeholder={t('claudeLocalModel')}
+        onChange={event => onChange(event.target.value)}/>
+        : <select name="model" value={value} onChange={event => onChange(event.target.value)}>
+          <option value="">{t('claudeLocalModel')}</option>
+          {catalog.models.map(item => <option key={item.id} value={item.id}>{item.label === item.id ? item.id : `${item.label} · ${item.id}`}</option>)}
+          {value && !catalog.models.some(item => item.id === value) && <option value={value}>{value}{t('configuredSuffix')}</option>}
+        </select>}
+    </label>
+    <div className="actions">
+      {catalog.models.length > 0 && <Button type="button" onClick={() => setManual(value => !value)}>
+        {t(manual ? 'claudeChooseListed' : 'claudeEnterModel')}
+      </Button>}
+      <Button type="button" disabled={catalog.loading} onClick={refresh}>{t('refreshModelList')}</Button>
+      <span className="muted" role="status">{catalog.loading ? t('claudeLoadingModels')
+        : (detail && detail !== catalog.errorCode ? detail : catalog.error) || (catalog.empty ? t('claude_catalog') : '')}</span>
+    </div>
+  </>;
+}
+
 function ProviderForm({ library, catalog, listedCatalog, refreshListed, provider, setProvider, onSaved }) {
   const [toolModel, setToolModel] = useState('');
   const [effort, setEffort] = useState('default');
@@ -153,8 +179,9 @@ function ProviderForm({ library, catalog, listedCatalog, refreshListed, provider
       <label>{t('connectionName')}<input name="label" placeholder={t('provider.' + provider)}/></label>
       {provider === 'codex' ? <CodexModelField catalog={catalog} value={toolModel} onChange={setToolModel}/>
         : listed ? <ListedModelField provider={provider} catalog={listedCatalog} value={toolModel} onChange={changeModel} refresh={refreshListed}/>
-        : <label>{t('modelName')}<input key={provider} name="model" required={!useLocalClaude} maxLength={180}
-          placeholder={useLocalClaude ? t('claudeLocalModel') : claudeCode ? 'sonnet' : t('modelNamePlaceholder')}/></label>}
+        : useLocalClaude ? <ClaudeModelField catalog={listedCatalog} value={toolModel} onChange={changeModel} refresh={refreshListed}/>
+        : <label>{t('modelName')}<input key={provider} name="model" required maxLength={180}
+          placeholder={claudeCode ? 'sonnet' : t('modelNamePlaceholder')}/></label>}
       {tool && <>
         <EffortField connection={{ provider, model: toolModel }} catalog={tool === 'codex' ? catalog : listedCatalog} value={effort} onChange={setEffort} localize label={t('defaultEffortLabel')}/>
         {tool === 'codex' ? <p className="muted">{t('codexCliHint')} <code>codex login</code>{language === 'en' ? '.' : '。'}</p>
@@ -198,8 +225,9 @@ function ToolModelEditor({ connection, catalog, refresh, onSaved, onError }) {
     {listed ? <ListedModelField provider={provider} catalog={catalog} value={model} refresh={refresh}
       onChange={value => { setModel(value); setEffort('default'); }}/>
       : provider === 'codex' ? <CodexModelField catalog={catalog} value={model} onChange={setModel}/>
-      : <label>{t('modelName')}<input name="model" value={model} required={!useLocalClaude} maxLength={180}
-        placeholder={useLocalClaude ? t('claudeLocalModel') : undefined} onChange={event => setModel(event.target.value)}/></label>}
+      : useLocalClaude ? <ClaudeModelField catalog={catalog} value={model} onChange={setModel} refresh={refresh}/>
+      : <label>{t('modelName')}<input name="model" value={model} required maxLength={180}
+        onChange={event => setModel(event.target.value)}/></label>}
     <EffortField connection={{ ...connection, model }} catalog={catalog} value={effort} onChange={setEffort} localize label={t('defaultEffortLabel')}/>
     <Button disabled={busy || (listed && !catalog.models.some(item => item.id === model)) ||
       (model.trim() === (connection.model || '') && effort === (connection.effort || 'default'))}>{t('saveModelSettings')}</Button>
@@ -217,8 +245,10 @@ function Connections({ library, onSaved, onUpdated, onError }) {
     ? 'opencode' : undefined, listedRevision);
   const antigravityCatalog = useToolCatalog(provider === 'antigravity' || library.connections.some(item => item.provider === 'antigravity')
     ? 'antigravity' : undefined, listedRevision);
+  const claudeCatalog = useToolCatalog(provider === 'claude-code' || library.connections.some(item =>
+    item.provider === 'claude-code' && item.credential === 'local') ? 'claude-code' : undefined, listedRevision);
   const refreshListed = () => setListedRevision(value => value + 1);
-  const listedCatalog = id => id === 'antigravity' ? antigravityCatalog : openCodeCatalog;
+  const listedCatalog = id => ({ antigravity: antigravityCatalog, opencode: openCodeCatalog, 'claude-code': claudeCatalog })[id];
   const { t } = useLocale();
   const catalogMessage = catalog.empty ? t('codexNoModels') : catalog.error;
   return <>
@@ -739,7 +769,8 @@ function App() {
   const [run, busy] = useAction(setError);
   const [guideProvider, setGuideProvider] = useState('codex');
   const [guideModelRevision, setGuideModelRevision] = useState(0);
-  const guideListed = useToolCatalog(guide === 'open' && hasModelCatalog(guideProvider) ? guideProvider : undefined, guideModelRevision);
+  const guideListed = useToolCatalog(guide === 'open' && (hasModelCatalog(guideProvider) || guideProvider === 'claude-code')
+    ? guideProvider : undefined, guideModelRevision);
   const guideCatalog = useCodexCatalog(guide === 'open');
   const paper = library.papers.find(item => item.id === selected);
   const readingKey = importedVersion ? importedVersion + ':' + importSequence : paper?.id;

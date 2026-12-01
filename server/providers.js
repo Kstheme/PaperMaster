@@ -235,7 +235,8 @@ export function modelServices(library, vault, remoteFetch = fetch, codex = { gen
   }
 
   return {
-    save, remove, generate, resolveEffort, listCodexModels, listOpenCodeModels, listAntigravityModels: cli.catalog, changeModel,
+    save, remove, generate, resolveEffort, listCodexModels, listOpenCodeModels, listAntigravityModels: cli.catalog,
+    listClaudeCodeModels: cli.claudeCatalog, changeModel,
     async check(connection, signal) {
       if (connection.provider === 'codex') return codex.status(AbortSignal.timeout(25_000));
       if (connection.provider === 'opencode') {

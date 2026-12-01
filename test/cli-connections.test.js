@@ -125,6 +125,22 @@ test('local Claude connections follow provider switches and keep hooks and crede
       assert.equal(options.env.ANTHROPIC_MODEL, selected + '[1m]');
       assert.notEqual(options.env.CLAUDE_CODE_OAUTH_TOKEN, 'never-forward-this');
       assert.notEqual(options.env.PAPERMASTER_TEST_HOOK, 'never-forward-this');
+      if (args.includes('--input-format')) {
+        assert.equal(options.env.CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY, '1');
+        return runFixture(`
+          let input = '';
+          for await (const chunk of process.stdin) input += chunk;
+          const request = JSON.parse(input);
+          if (request.type !== 'control_request' || request.request?.subtype !== 'initialize') process.exit(1);
+          const models = [
+            { value: 'default' }, { value: 'fable' }, { value: 'sonnet', displayName: 'Sonnet alias' },
+            { value: 'gateway/discovered', displayName: 'Discovered Model' },
+            { value: ${JSON.stringify(selected + '[1M]')} },
+          ];
+          console.log(JSON.stringify({ type: 'control_response', response: { request_id: request.request_id,
+            subtype: 'success', response: { models, account: { key: 'private-fixture-value' } } } }));
+        `, options);
+      }
       assert.equal(args.includes('--model') ? args.at(-1) : undefined, requestedModel);
       return runFixture(`
         console.log(JSON.stringify({ type: 'system', subtype: 'init', model: ${JSON.stringify(requestedModel ?? selected + '[1m]')}, tools: [] }));
@@ -150,6 +166,7 @@ test('local Claude connections follow provider switches and keep hooks and crede
     await writeFile(settings, JSON.stringify({
       model: selected + '[1m]',
       env: { ANTHROPIC_BASE_URL: 'https://' + selected + '.invalid', ANTHROPIC_AUTH_TOKEN: selected + '-fixture-token',
+        ANTHROPIC_DEFAULT_SONNET_MODEL: 'gateway/' + selected, ANTHROPIC_DEFAULT_SONNET_MODEL_NAME: 'Pinned Model',
         PAPERMASTER_TEST_HOOK: 'never-forward-this', CLAUDE_CODE_OAUTH_TOKEN: 'never-forward-this' },
     }));
   }
@@ -160,9 +177,15 @@ test('local Claude connections follow provider switches and keep hooks and crede
   assert.ok(!JSON.stringify(connection).includes('fixture-token'));
   const path = '/' + connection.id;
   assert.equal((await call(path + '/check', 'POST')).model, 'first[1m]');
+  assert.deepEqual(await call('/claude-code/models', 'GET'), { models: [
+    { id: 'first[1m]', label: 'first[1m]' }, { id: 'gateway/first', label: 'Pinned Model' },
+    { id: 'sonnet', label: 'Sonnet alias' }, { id: 'gateway/discovered', label: 'Discovered Model' },
+  ] });
   selected = 'second';
   await switchProvider();
   assert.equal((await call(path + '/check', 'POST')).model, 'second[1m]');
+  const { models } = await call('/claude-code/models?refresh', 'GET');
+  assert.ok(models.some(model => model.id === 'gateway/second') && !models.some(model => model.id === 'gateway/first'));
   requestedModel = 'fixed-model[1m]';
   await call(path, 'PATCH', { model: requestedModel });
   assert.equal((await call(path + '/check', 'POST')).model, requestedModel);
