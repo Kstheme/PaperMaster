@@ -12,10 +12,10 @@ import { credentialVault } from './credentials.js';
 import { AppError, requiredText } from './errors.js';
 import { attachRepository, importPaper, importPaperVersion, loadPaper, PDF_LIMIT } from './import.js';
 import { connectionInUse, createReadingService, modes } from './reading.js';
-import { readingFigureParts, splitReadingMarkdown } from './reading-markdown.js';
+import { readingContentParts, readingFigureParts, splitReadingMarkdown } from './reading-markdown.js';
 import { components, figureChapter, figureKeys, figureRecord } from './reading-figures.js';
 import { calculateDemo } from './interaction-math.js';
-import { prepareSource, renderPdfPage } from './interaction-source.js';
+import { figureCacheDir, pageAsset, prepareSource, pruneFigureCache, renderPdfPage } from './interaction-source.js';
 import { modelServices, providers } from './providers.js';
 import { readerEvidenceMarkdown, matchesSnapshot, graphCodeEvidence, paperIdentity, paperLocation, evidenceMarkdown, markdownText, uuid as idPattern } from './evidence.js';
 import { followupService } from './followups.js';
@@ -223,7 +223,16 @@ async function route(req, res, url, { library, reader, models, supplementDemo, f
       if (!version || !Number.isInteger(page) || page < 1 || page > version.pages) {
         throw new AppError('找不到指定 PDF 版本的页码。', 404);
       }
+      const cacheDir = figureCacheDir(library);
+      const cached = pageAsset(library, id, version.id, page);
+      if (await stat(cached).then(info => info.isFile(), () => false)) {
+        res.setHeader('Content-Type', 'image/png');
+        return pipeline(createReadStream(cached), res);
+      }
       const png = await renderPdfPage(await readFile(library.path(id, version.id + '.pdf')), page, signal);
+      await mkdir(cacheDir, { recursive: true, mode: 0o700 }).catch(() => {});
+      await writeAtomic(cached, png).catch(() => {});
+      void pruneFigureCache(cacheDir);
       res.setHeader('Content-Type', 'image/png');
       res.setHeader('Content-Length', png.length);
       return res.end(png);
@@ -347,6 +356,37 @@ async function route(req, res, url, { library, reader, models, supplementDemo, f
         return json(res, await serialized(() => appendNote(library, job.references[0].id,
           '<!-- papermaster:followup:' + input.saveId + ' -->', passage)));
       }
+      if (action === 'figure-note' && !member && method === 'POST') {
+        if (job.mode === 'compare' || job.references.length !== 1) {
+          throw new AppError('仅支持将单篇论文的图表摘录保存到主笔记。');
+        }
+        const input = await body(req);
+        if (!idPattern.test(input.saveId || '')) throw new AppError('笔记保存标识无效。');
+        const source = job.paperSources?.find(item => item.id === input.sourceId || item.rawId === input.sourceId)
+          ?? job.interaction?.sources?.find(item => item.id === input.sourceId);
+        if (!source) throw new AppError('找不到要记录的原图表。', 404);
+        const text = requiredText(input.text, '要保存的内容', 12_000);
+        const observation = input.observation ? requiredText(input.observation, '读者补充', 6000) : '';
+        if (input.kind && !['observation', 'idea'].includes(input.kind)) throw new AppError('读者补充类型无效。');
+        const chapter = job.sections.find(item => item.key === input.section);
+        const paper = get('papers', job.references[0].id);
+        const version = paper.versions.find(item => item.id === job.references[0].versionId);
+        const kindLabel = source.type === 'table' ? 'Table' : 'Figure';
+        const query = new URLSearchParams({ paper: paper.id, job: job.id });
+        if (chapter) query.set('chapter', chapter.key);
+        const heading = `### 图表笔记 · ${kindLabel} ${source.number} (p.${source.page})`;
+        const location = `[查看阅读位置${chapter ? ' · ' + markdownText(chapter.title) : ''}](/?${query})`;
+        const citation = version ? '- ' + readerEvidenceMarkdown(paperLocation(paperIdentity({ paper, version }), source.page, source.caption), job.generationLanguage) : '';
+        const passage = [
+          heading,
+          location,
+          text,
+          ...(citation ? ['原始出处\n\n' + citation] : []),
+          ...(observation ? [(input.kind === 'idea' ? '**迁移设想**' : '**读者观察**') + '\n\n' + observation] : []),
+        ].join('\n\n');
+        return json(res, await serialized(() => appendNote(library, paper.id,
+          '<!-- papermaster:figure:' + input.saveId + ' -->', passage)));
+      }
       if (action === 'repo-trace' && !member && method === 'GET') {
         return json(res, library.all('repoTraces').find(item => item.jobId === id) || null);
       }
@@ -379,9 +419,11 @@ async function route(req, res, url, { library, reader, models, supplementDemo, f
       }
       if (action === 'component' && member && method === 'POST') return json(res, reader.retryComponent(id, member), 202);
       if (action === 'asset' && member && method === 'GET') {
-        const source = job.interaction?.sources?.find(item => item.id === member);
+        const source = job.paperSources?.find(item => item.id === member || item.rawId === member)
+          ?? job.interaction?.sources?.find(item => item.id === member);
         if (!source) throw new AppError('原图表不存在。', 404);
-        const reference = job.references[0];
+        const reference = (source.paperId && job.references.find(item => item.id === source.paperId && item.versionId === source.versionId))
+          ?? job.references[0];
         const material = await loadPaper(library, reference.id, reference.versionId);
         const asset = await prepareSource(library, material, source, AbortSignal.timeout(15_000));
         if (!asset.path) throw new AppError('暂时无法裁切此图表，可下载原论文查看。', 422);
@@ -606,12 +648,30 @@ function exportJob(library, job, key, title = true) {
       .map(row => '| ' + row.map(cell).join(' | ') + ' |').join('\n');
     return ['#### ' + (record.question || components[name]) + ' · 论文报告结果', data.title, data.claim, grid, data.limitation];
   }
+  const sourceById = new Map((job.paperSources || []).map(item => [item.id, item]));
   for (const section of job.sections.filter(item => item.markdown && (!key || key === item.key))) {
     const takeaways = section.takeaways?.map(item => '- ' + item.replace(/\s*\n\s*/g, ' ')).join('\n');
     const keys = figureKeys(job).filter(name => figureChapter(job, name) === section.key);
     if (section.repository) keys.push(section.repository.key);
-    const body = readingFigureParts(splitReadingMarkdown(section.markdown, false).before, keys)
+    const noteBySource = new Map((section.figureNotes || []).map(item => [item.sourceId, item]));
+    const body = readingContentParts(splitReadingMarkdown(section.markdown, false).before, {
+      figureKeys: keys, sourceIds: [...sourceById.keys()], appendMissingFigures: true,
+    })
       .flatMap(part => {
+        if (part.sourceId) {
+          const source = sourceById.get(part.sourceId);
+          const note = noteBySource.get(part.sourceId);
+          if (!source) return [];
+          const paperEntry = papers.find(({ paper }) => paper.id === source.paperId) || papers[0];
+          const kind = source.type === 'table' ? 'Table' : 'Figure';
+          const prefix = papers.length > 1 && source.paperTitle ? `${markdownText(source.paperTitle)} · ` : '';
+          return [
+            `#### ${prefix}${kind} ${source.number} (p.${source.page})`,
+            note?.summary,
+            ...(note?.keyPoints?.length ? [note.keyPoints.map(point => '- ' + markdownText(point)).join('\n')] : []),
+            citation(paperLocation(paperIdentity(paperEntry), source.page, source.caption)),
+          ];
+        }
         const block = section.repository;
         if (part.key && part.key === block?.key) {
           const guide = block.walkthrough ?? block.graph;
@@ -650,7 +710,10 @@ async function backup(library, res) {
   const directory = await mkdtemp(join(tmpdir(), 'papermaster-backup-'));
   try {
     await writeFile(join(directory, 'library.sqlite'), await library.snapshot());
-    await cp(library.files, join(directory, 'papers'), { recursive: true, filter: name => !name.endsWith('.tmp') });
+    await cp(library.files, join(directory, 'papers'), {
+      recursive: true,
+      filter: name => !name.endsWith('.tmp') && !/\.crop-v\d+-.*\.png$/i.test(name),
+    });
     const archive = join(directory, 'backup.tar.gz');
     await create({ cwd: directory, file: archive, gzip: true, portable: true }, ['library.sqlite', 'papers']);
     res.setHeader('Content-Type', 'application/gzip');

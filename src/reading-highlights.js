@@ -5,7 +5,7 @@ const colors = new Set(readingHighlightColors.map(item => item.id));
 function markdownTextNodes(root) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode(node) {
-      if (!node.nodeValue || !node.parentElement?.closest('.markdown')) return NodeFilter.FILTER_REJECT;
+      if (!node.nodeValue || !node.parentElement?.closest('.markdown') || node.parentElement.closest('.paper-figure-card')) return NodeFilter.FILTER_REJECT;
       return NodeFilter.FILTER_ACCEPT;
     },
   });

@@ -4,7 +4,7 @@ import { LibraryRail } from './library-rail.jsx';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import * as Tabs from '@animate-ui/react/primitives/radix-ui/tabs';
-import { ArrowDownToLine, ArrowUpRight, BookOpen, Braces, Settings2, ChevronRight, KeyRound, Layers3, Plus, Search, Sparkles } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpRight, BookOpen, Braces, Settings2, ChevronRight, KeyRound, Layers3, PanelLeftOpen, Plus, Search, Sparkles } from 'lucide-react';
 import { api, download, markdownBlob } from './api.js';
 import { Markdown } from './markdown.jsx';
 import { Reader, sectionsWithDraft } from './reader.jsx';
@@ -539,7 +539,9 @@ function JobView({ job, paper, library, onJob, onError, onNote }) {
   const [resumeEffort, setResumeEffort] = useState(job.effort || 'connection');
   const linkedFollowup = incoming.get('job') === job.id && incoming.has('thread');
   const sidebarKey = 'papermaster.followup.open.' + job.id;
+  const floatingKey = 'papermaster.followup.floating';
   const [followupsOpen, setFollowupsOpen] = useState(() => linkedFollowup || localStorage.getItem(sidebarKey) === '1');
+  const [followupsFloating, setFollowupsFloating] = useState(() => localStorage.getItem(floatingKey) === '1');
   const [intent, setIntent] = useState(null);
   const [chapter, setChapter] = useState(() => localStorage.getItem('papermaster.chapter.' + job.id));
   const followupToggle = useRef(null);
@@ -553,10 +555,11 @@ function JobView({ job, paper, library, onJob, onError, onNote }) {
   const isLesson = job.mode === 'guided' && !guided && job.status === 'completed';
   const visible = showSections(job);
   const readable = sectionsWithDraft(visible, job.draft, active(job.status));
-  const canFollow = job.references.length === 1 && job.mode !== 'compare' && visible.some(item => item.markdown);
+  const canFollow = visible.some(item => item.markdown);
   const currentChapter = visible.find(item => item.key === chapter && item.markdown) ??
     (guided ? visible.find(item => item.markdown) : undefined);
   const figures = job.interaction ? Object.groupBy(figureKeys(job), key => figureChapter(job, key)) : undefined;
+  const paperSources = job.paperSources?.length ? job.paperSources : job.interaction?.sources || [];
   const canUpgrade = !guided && !active(job.status) && (job.mode === 'repo' ? (!job.repoWalkthroughVersion || !job.interaction)
     : ['skim', 'deep', 'guided'].includes(job.mode) && !(job.formatVersion >= 4));
   const repo = paper.repos.find(item => item.id === job.repoId) ?? job.discoveredRepository;
@@ -578,6 +581,10 @@ function JobView({ job, paper, library, onJob, onError, onNote }) {
     setFollowupsOpen(open);
     localStorage.setItem(sidebarKey, open ? '1' : '0');
     if (!open) followupToggle.current?.focus({ preventScroll: true });
+  }
+  function toggleFollowupsFloating(next) {
+    setFollowupsFloating(next);
+    localStorage.setItem(floatingKey, next ? '1' : '0');
   }
   function append(section) {
     run(async () => {
@@ -604,12 +611,13 @@ function JobView({ job, paper, library, onJob, onError, onNote }) {
     },
   };
   const reader = readable.length > 0 ? <Reader key={job.id} id={job.id} sections={readable} supplements={supplements} busy={busy} repo={repo}
+    paperSources={paperSources} multiPaper={job.references.length > 1}
     onTool={canFollow ? openFollowup : undefined} onChapter={setChapter}
     figures={figures} renderFigure={(name, onTool) => <ReadingFigure name={name} supplements={supplements} job={job} repo={repo} busy={busy} onNote={onNote} onTool={onTool}
       onRetry={key => run(async () => onJob(await api(path + '/component/' + key, { method: 'POST' })))}/>}
     onNote={onNote} canAppendNote={job.status === 'completed' && job.mode !== 'compare'}
     onAppend={job.status === 'completed' && job.mode !== 'compare' ? append : null}/> : null;
-  return <div className={'reading-workspace' + (canFollow && followupsOpen ? ' reading-with-followups' : '')}>
+  return <div className={'reading-workspace' + (canFollow && followupsOpen && !followupsFloating ? ' reading-with-followups' : '')}>
     <div className="reading-main">
     <section className="run" aria-label={t('readingTask')}>
       <div className="run-info">
@@ -656,7 +664,8 @@ function JobView({ job, paper, library, onJob, onError, onNote }) {
     {job.integratedRepo && repositoryPanel}
     {!guided && <ReadingSources job={job}/>}
     </div>
-    {canFollow && <Followups job={job} library={library} open={followupsOpen} onHide={() => toggleFollowups(false)}
+    {canFollow && <Followups job={job} library={library} open={followupsOpen} floating={followupsFloating}
+      onToggleFloating={toggleFollowupsFloating} onHide={() => toggleFollowups(false)}
       intent={intent} currentChapter={currentChapter && { section: currentChapter.key, title: currentChapter.title }}
       initialThread={linkedFollowup ? incoming.get('thread') : undefined} initialTurn={linkedFollowup ? incoming.get('turn') : undefined}
       onNote={onNote} onError={onError}/>}
@@ -764,6 +773,25 @@ function App() {
   const [connection, setConnection] = useState('');
   const [noteSignal, setNoteSignal] = useState(0);
   const [showImport, setShowImport] = useState(false);
+  const [libraryHidden, setLibraryHidden] = useState(() => localStorage.getItem('papermaster.library.hidden') === '1');
+  const [layoutWidth, setLayoutWidth] = useState(() => {
+    const saved = localStorage.getItem('papermaster.layout.width');
+    if (saved === 'comfortable' || saved === 'wide') return 'balanced';
+    if (saved === 'full') return 'compact';
+    return ['spacious', 'balanced', 'compact'].includes(saved) ? saved : 'balanced';
+  });
+  function toggleLibraryHidden(next) {
+    setLibraryHidden(current => {
+      const value = typeof next === 'boolean' ? next : !current;
+      localStorage.setItem('papermaster.library.hidden', value ? '1' : '0');
+      return value;
+    });
+  }
+  function changeLayoutWidth(next) {
+    if (!['spacious', 'balanced', 'compact'].includes(next)) return;
+    setLayoutWidth(next);
+    localStorage.setItem('papermaster.layout.width', next);
+  }
   const [guide, setGuide] = useState('pending');
   const [guideStep, setGuideStep] = useState(0);
   const [run, busy] = useAction(setError);
@@ -861,7 +889,11 @@ function App() {
     </main></LocaleProvider>;
   }
   const PaperHeader = guidedSession ? 'details' : 'header';
-  return <LocaleProvider language={interfaceLanguage}><div className="workspace" data-empty-library={ready && !library.papers.length || undefined} data-guided-session={guidedSession || undefined}>
+  return <LocaleProvider language={interfaceLanguage}><div className="workspace"
+    data-empty-library={ready && !library.papers.length || undefined}
+    data-library-hidden={libraryHidden && library.papers.length > 0 ? 'true' : undefined}
+    data-layout-width={layoutWidth}
+    data-guided-session={guidedSession || undefined}>
     <a className="skip-link" href="#paper-workspace">{t('skipToReading')}</a>
     <header className="topbar">
       <div className="brand"><span><BookOpen size={19} aria-hidden="true"/></span>PaperMaster</div>
@@ -888,6 +920,8 @@ function App() {
         <Popover.Portal>
           <Popover.Content className="display-popover" align="end" sideOffset={8} collisionPadding={12} aria-label={t('displayPreferences')}>
             <ThemeSelector/>
+            <PreferenceGroup label={t('readingWidth')} name="layout-width" value={layoutWidth} onChange={changeLayoutWidth}
+              options={[['spacious', t('widthSpacious')], ['balanced', t('widthBalanced')], ['compact', t('widthCompact')]]}/>
             <LanguageSettings language={library.language} busy={busy} onError={setError} onChange={async patch => {
               setLanguage(await api('settings/language', { method: 'PUT', json: patch }));
             }}/>
@@ -895,7 +929,14 @@ function App() {
         </Popover.Portal>
       </Popover.Root>
     </header>
-    <LibraryRail {...{ library, query, setQuery, foundPapers, selected, select }}/>
+    <LibraryRail {...{ library, query, setQuery, foundPapers, selected, select }} onCollapse={() => toggleLibraryHidden(true)}/>
+    {libraryHidden && library.papers.length > 0 && (
+      <Button type="button" className="library-floating-open"
+        aria-label={t('showLibrary')} title={t('showLibrary')}
+        onClick={() => toggleLibraryHidden(false)}>
+        <PanelLeftOpen size={18} aria-hidden="true"/>
+      </Button>
+    )}
 
     <main id="paper-workspace" tabIndex={-1}>
       {error && <div className="error global" role="alert">{error}<Button onClick={() => setError('')}>{t('close')}</Button></div>}

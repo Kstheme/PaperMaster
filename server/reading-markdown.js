@@ -1,6 +1,7 @@
 const fence = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const demoMarker = /^\s*\[\[PAPERMASTER_DEMO\]\]\s*$/;
 const figureMarker = /^ {0,3}\[\[FIGURE:([a-zA-Z0-9]+)\]\][ \t]*$/;
+const sourceMarker = /^ {0,3}\[\[SOURCE:([a-zA-Z0-9_-]+)\]\][ \t]*$/;
 
 export const readingMathOptions = { trust: false, strict: 'ignore', maxExpand: 1000, maxSize: 30 };
 
@@ -24,6 +25,8 @@ export function normalizeMarkdown(value) {
     }
     if (!math && run) { open = run[1]; output.push(raw); continue; }
     if (demoMarker.test(raw) && !math) { output.push('', '[[PAPERMASTER_DEMO]]', ''); continue; }
+    const sourceRun = !math && raw.match(sourceMarker);
+    if (sourceRun) { output.push('', `[[SOURCE:${sourceRun[1]}]]`, ''); continue; }
     let line = raw;
     if (/^\s*(?:\\\[|\\\]|\$\$)\s*$/.test(line)) {
       math = !math;
@@ -87,8 +90,14 @@ export function splitReadingMarkdown(value, hasDemo) {
 }
 
 export function readingFigureParts(value, keys = [], appendMissing = true) {
+  return readingContentParts(value, { figureKeys: keys, appendMissingFigures: appendMissing });
+}
+
+export function readingContentParts(value, { figureKeys = [], sourceIds = [], appendMissingFigures = true, appendMissingSources = false } = {}) {
   const parts = [];
-  const remaining = new Set(keys);
+  const remainingFigures = new Set(figureKeys);
+  const allowedSources = new Set(sourceIds);
+  const placedSources = new Set();
   let lines = [];
   let code;
   let math = false;
@@ -106,9 +115,18 @@ export function readingFigureParts(value, keys = [], appendMissing = true) {
     else if (!math) {
       const marker = line.match(figureMarker);
       if (marker) {
-        if (remaining.delete(marker[1])) {
+        if (remainingFigures.delete(marker[1])) {
           flush();
           parts.push({ key: marker[1] });
+        }
+        continue;
+      }
+      const source = line.match(sourceMarker);
+      if (source) {
+        if (allowedSources.has(source[1]) && !placedSources.has(source[1])) {
+          placedSources.add(source[1]);
+          flush();
+          parts.push({ sourceId: source[1] });
         }
         continue;
       }
@@ -116,6 +134,39 @@ export function readingFigureParts(value, keys = [], appendMissing = true) {
     lines.push(line);
   }
   flush();
-  if (appendMissing) for (const key of remaining) parts.push({ key });
+  if (appendMissingFigures) for (const key of remainingFigures) parts.push({ key });
+  if (appendMissingSources) {
+    for (const sourceId of allowedSources) {
+      if (!placedSources.has(sourceId)) parts.push({ sourceId });
+    }
+  }
   return parts;
+}
+
+export function injectMissingSourceMarkers(markdown, sources = []) {
+  if (!markdown || !sources.length) return markdown;
+  const normalized = normalizeMarkdown(markdown);
+  const existing = new Set([...normalized.matchAll(/^ {0,3}\[\[SOURCE:([a-zA-Z0-9_-]+)\]\][ \t]*$/gm)].map(m => m[1]));
+  const missing = sources.filter(item => item?.id && !existing.has(item.id));
+  if (!missing.length) return normalized;
+  const blocks = normalized.split(/\n{2,}/);
+  const insertions = new Map();
+  for (const source of missing) {
+    const mention = source.type === 'table'
+      ? new RegExp(`(?:\\btable\\s*${source.number}\\b|表\\s*${source.number}(?!\\d))`, 'i')
+      : new RegExp(`(?:\\b(?:figure|fig\\.?)\\s*${source.number}\\b|图\\s*${source.number}(?!\\d))`, 'i');
+    let matchIndex = -1;
+    for (let i = 0; i < blocks.length; i += 1) {
+      const block = blocks[i];
+      if (/^(?:```|~~~|\$\$|\[\[)/.test(block.trim()) || /^ {0,3}#{1,6}\s/.test(block.trim())) continue;
+      if (mention.test(block)) {
+        matchIndex = i;
+        break;
+      }
+    }
+    const target = matchIndex >= 0 ? matchIndex : blocks.length - 1;
+    if (!insertions.has(target)) insertions.set(target, []);
+    insertions.get(target).push(`[[SOURCE:${source.id}]]`);
+  }
+  return blocks.flatMap((block, index) => [block, ...(insertions.get(index) || [])]).join('\n\n');
 }

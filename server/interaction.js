@@ -1,5 +1,5 @@
 import { AppError } from './errors.js';
-import { isCliModel } from './cli-models.js';
+import { isCliModel, supportsCliImages } from './cli-models.js';
 import { array, bad, markGuidance, parseDemo, required, text, unique } from './interaction-schema.js';
 import { demoOperations } from './interaction-math.js';
 import { citedTable, prepareSource, sourcesIn } from './interaction-source.js';
@@ -177,7 +177,8 @@ export async function generateInteraction({ library, models, connection, job, ma
   if (selected && table && !asset) throw new AppError(job.generationLanguage === 'en'
     ? 'The cited table could not be located on the selected page.' : '未能在所引页面定位到该原表。', 422, 'interaction_unavailable');
   if (table && !asset) throw bad('未找到可确认的原表。可从论文图表目录查阅原始材料。');
-  const images = job.interaction.sendImages && asset?.path && !isCliModel(connection.provider) ? [asset.path] : [];
+  const images = job.interaction.sendImages && asset?.path
+    && (!isCliModel(connection.provider) || supportsCliImages(connection.provider)) ? [asset.path] : [];
   const excerpt = table ? asset.excerpt : '';
   const run = (files, correction = '') => models.generate(connection,
     buildInteractionPrompt(key, material, sources, formula ? demoGraph : graph, source, excerpt, files, job, repo) + correction,

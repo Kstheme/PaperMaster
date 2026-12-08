@@ -1,9 +1,9 @@
 import { Button } from '@animate-ui/react/primitives/buttons/button';
 import React, { useState, useRef, useLayoutEffect } from 'react';
-import { ChevronDown, FileText, Search } from 'lucide-react';
+import { ChevronDown, FileText, PanelLeftClose, Search } from 'lucide-react';
 import { useLocale } from './locale.jsx';
 
-export function LibraryRail({ library, query, setQuery, foundPapers, selected, select }) {
+export function LibraryRail({ library, query, setQuery, foundPapers, selected, select, onCollapse }) {
   const { t } = useLocale();
   const [expanded, setExpanded] = useState(false);
   const rail = useRef(null);
@@ -19,8 +19,14 @@ export function LibraryRail({ library, query, setQuery, foundPapers, selected, s
       <div className="rail-content">
         <div className="rail-heading" id="library-label">
           <span>{t('library')} · {library.papers.length}</span>
-          <Button className="library-disclosure" type="button" aria-label={t('paperLibraryNav')} aria-controls="library-list"
-            aria-expanded={expanded} onClick={() => setExpanded(value => !value)}><ChevronDown size={16} aria-hidden="true"/></Button>
+          <div className="rail-heading-actions">
+            {onCollapse && (
+              <Button className="library-collapse-desktop" type="button" aria-label={t('hideLibrary')} title={t('hideLibrary')}
+                onClick={onCollapse}><PanelLeftClose size={16} aria-hidden="true"/></Button>
+            )}
+            <Button className="library-disclosure" type="button" aria-label={t('paperLibraryNav')} aria-controls="library-list"
+              aria-expanded={expanded} onClick={() => setExpanded(value => !value)}><ChevronDown size={16} aria-hidden="true"/></Button>
+          </div>
         </div>
         <div id="library-list" data-expanded={expanded}>
         <div className="library-search-field"><Search size={16} aria-hidden="true"/>
