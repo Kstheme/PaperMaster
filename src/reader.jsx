@@ -13,19 +13,20 @@ import { RepositoryReading } from './interaction-reader.jsx';
 import { readingHighlightColors } from '../server/highlight-anchor.js';
 import { paintReadingHighlights, scrollToReadingOffset, selectionAnchor, selectionBox } from './reading-highlights.js';
 import { HighlightAnnotation } from './highlight-annotation.jsx';
-import { readingFigureParts, splitReadingMarkdown } from '../server/reading-markdown.js';
+import { readingContentParts, splitReadingMarkdown } from '../server/reading-markdown.js';
 import { useLocale } from './locale.jsx';
 import { FormulaWorkbench } from './formula-lab.jsx';
 import { RepositoryWorkbench } from './repository-workbench.jsx';
 import { DemoSupplement } from './demo-supplement.jsx';
 import { needsDemoSupplement, repositoryDemoBlock, readChapterDemo } from '../server/chapter-demo.js';
+import { FloatingFigureWindow, nextFloatingZ, PaperFigureCard } from './paper-figure.jsx';
 
 export function sectionsWithDraft(sections, draft, generating) {
   if (!draft || sections.some(section => section.key === draft.key)) return sections;
   return [...sections, { ...draft, draftStatus: generating ? 'generating' : 'incomplete' }];
 }
 
-export function Reader({ id, sections, supplements, onAppend, busy, figures, renderFigure, onTool, onChapter, repo, onNote, canAppendNote = false }) {
+export function Reader({ id, sections, supplements, onAppend, busy, figures, renderFigure, paperSources = [], multiPaper = false, onTool, onChapter, repo, onNote, canAppendNote = false }) {
   const storageKey = 'papermaster.chapter.' + id;
   const [selected, setSelected] = useState(() => localStorage.getItem(storageKey));
   const activeIndex = Math.max(0, sections.findIndex(item => item.key === selected));
@@ -38,6 +39,7 @@ export function Reader({ id, sections, supplements, onAppend, busy, figures, ren
   const [toolbar, setToolbar] = useState(null);
   const [highlightError, setHighlightError] = useState('');
   const [annotationId, setAnnotationId] = useState(null);
+  const [floatingWindows, setFloatingWindows] = useState([]);
   const linkedHighlight = useRef(new URLSearchParams(window.location.search));
   const appliedLink = useRef(false);
   const scrolledFollowup = useRef(false);
@@ -245,9 +247,71 @@ export function Reader({ id, sections, supplements, onAppend, busy, figures, ren
   }
 
   const annotation = highlights.find(item => item.id === annotationId && item.section === active.key) || null;
+  const sourceMap = useMemo(() => new Map((paperSources || []).map(item => [item.id, item])), [paperSources]);
+  const sourceIdSet = useMemo(() => new Set((paperSources || []).map(item => item.id)), [paperSources]);
+  const floatingIdSet = useMemo(() => new Set(floatingWindows.map(win => win.sourceId)), [floatingWindows]);
+
+  function openFloatingWindow(source, note, initialView = 'crop') {
+    setFloatingWindows(current => {
+      const existing = current.find(win => win.sourceId === source.id);
+      const nextZ = nextFloatingZ();
+      if (existing) {
+        return current.map(win => (win.sourceId === source.id ? { ...win, zIndex: nextZ, note: note ?? win.note } : win));
+      }
+      const width = Math.min(620, Math.max(360, Math.round(window.innerWidth * 0.44)));
+      const height = Math.min(540, Math.max(340, Math.round(window.innerHeight * 0.64)));
+      const offset = (current.length % 5) * 28;
+      const x = Math.max(16, Math.min(window.innerWidth - width - 16, window.innerWidth - width - 28 - offset));
+      const y = Math.max(16, Math.min(window.innerHeight - height - 16, 72 + offset));
+      return [...current, { sourceId: source.id, sectionKey: active.key, note, initialView, x, y, width, height, zIndex: nextZ }];
+    });
+  }
+
+  function focusFloatingWindow(sourceId) {
+    setFloatingWindows(current => {
+      const target = current.find(win => win.sourceId === sourceId);
+      if (!target) return current;
+      const nextZ = nextFloatingZ();
+      return current.map(win => (win.sourceId === sourceId ? { ...win, zIndex: nextZ } : win));
+    });
+  }
+
+  function updateFloatingWindow(sourceId, patch) {
+    setFloatingWindows(current => current.map(win => (win.sourceId === sourceId ? { ...win, ...patch } : win)));
+  }
+
+  function closeFloatingWindow(sourceId) {
+    setFloatingWindows(current => current.filter(win => win.sourceId !== sourceId));
+  }
+
+  function askSourceFromCard(source, note, selectedText) {
+    if (!onTool) return;
+    const kind = source.type === 'table' ? 'Table' : 'Figure';
+    const contextText = selectedText
+      ? `${kind} ${source.number} (p.${source.page})\n${selectedText}`
+      : [`${kind} ${source.number} (p.${source.page})`, note?.summary, source.caption].filter(Boolean).join('\n');
+    openTool(contextText, { sourceIds: [source.id], page: source.page });
+  }
+
+  function compareFloatedSources() {
+    if (!onTool || floatingWindows.length < 2) return;
+    const ids = floatingWindows.map(win => win.sourceId).slice(0, 6);
+    const labels = ids.map(sid => {
+      const source = sourceMap.get(sid);
+      return source ? `${source.type === 'table' ? 'Table' : 'Figure'} ${source.number} (p.${source.page})` : null;
+    }).filter(Boolean);
+    openTool(labels.join(' vs '), { sourceIds: ids });
+  }
+  const hasInlineSources = useMemo(() => {
+    if (!sourceIdSet.size || !active?.markdown) return false;
+    for (const match of active.markdown.matchAll(/\[\[SOURCE:([a-zA-Z0-9_-]+)\]\]/g)) {
+      if (sourceIdSet.has(match[1])) return true;
+    }
+    return false;
+  }, [active?.markdown, sourceIdSet]);
   const toolbarHighlight = toolbar && highlights.find(item => item.section === active.key && item.start === toolbar.anchor.start
     && item.end === toolbar.anchor.end && item.quote === toolbar.anchor.quote);
-  return <Tabs.Root className={['reader', figures ? 'reader-inline' : '', annotation ? 'reader-with-annotation' : ''].filter(Boolean).join(' ')} value={active.key} onValueChange={select} orientation="vertical" activationMode="manual">
+  return <Tabs.Root className={['reader', figures ? 'reader-inline' : '', annotation ? 'reader-with-annotation' : '', hasInlineSources ? 'reader-has-figures' : ''].filter(Boolean).join(' ')} value={active.key} onValueChange={select} orientation="vertical" activationMode="manual">
     {sections.length > 1 && <nav className="reader-index" aria-label={t('readerIndex')}>
       <h3>{t('readerIndex')}</h3>
       <Tabs.List className="chapter-tabs" aria-label={t('chooseChapter')}>
@@ -266,7 +330,9 @@ export function Reader({ id, sections, supplements, onAppend, busy, figures, ren
         </div>
         {highlightError && <p className="error" role="alert">{highlightError}</p>}
         {active.draftStatus && <p className="muted" role="status">{t('draft.' + active.draftStatus)}</p>}
-        <Chapter item={active} supplements={supplements} figures={figures?.[active.key]} repo={repo} initialStep={initialStep}
+        <Chapter jobId={id} item={active} supplements={supplements} figures={figures?.[active.key]} paperSources={paperSources} multiPaper={multiPaper} repo={repo} initialStep={initialStep}
+          canAppendNote={canAppendNote} onNote={onNote} floatingIdSet={floatingIdSet} onFloat={openFloatingWindow}
+          onAskSource={onTool && !active.draftStatus ? askSourceFromCard : undefined}
           bodyRef={active.draftStatus ? undefined : bodyRef} onTool={onTool && !active.draftStatus ? openTool : undefined}
           renderFigure={name => renderFigure(name, onTool && !active.draftStatus ? openTool : undefined)}/>
         {toolbar && !active.draftStatus && <div className="reading-highlight-toolbar" role="toolbar" aria-label={t('readingHighlight')} style={{ top: toolbar.top, left: toolbar.left }}
@@ -291,6 +357,18 @@ export function Reader({ id, sections, supplements, onAppend, busy, figures, ren
     </Tabs.Content>
     {annotation && <HighlightAnnotation key={annotation.id} jobId={id} highlight={annotation} canAppend={canAppendNote}
       onChange={rememberHighlight} onClose={() => setAnnotationId(null)} onNote={onNote} onDeleteHighlight={deleteHighlight}/>}
+    {floatingWindows.map(win => {
+      const source = sourceMap.get(win.sourceId);
+      if (!source) return null;
+      return (
+        <FloatingFigureWindow key={win.sourceId} jobId={id} win={win} source={source} note={win.note}
+          multiPaper={multiPaper} canAppendNote={canAppendNote} floatedCount={floatingWindows.length}
+          onFocus={focusFloatingWindow} onUpdate={updateFloatingWindow} onClose={closeFloatingWindow}
+          onAsk={onTool ? askSourceFromCard : undefined}
+          onCompareFloated={onTool && floatingWindows.length >= 2 ? compareFloatedSources : undefined}
+          onNote={onNote}/>
+      );
+    })}
   </Tabs.Root>;
 }
 
@@ -298,7 +376,26 @@ const ChapterMarkdown = memo(function ChapterMarkdown({ children }) {
   return <Markdown chapter>{children}</Markdown>;
 });
 
-function Chapter({ item, supplements, figures, renderFigure, repo, onTool, initialStep, bodyRef }) {
+function groupWithPaperSources(parts) {
+  const groups = [];
+  for (const part of parts) {
+    if (part.sourceId) {
+      const previous = groups.at(-1);
+      if (previous && previous.type === 'pair') {
+        previous.sourceIds.push(part.sourceId);
+      } else {
+        groups.push({ type: 'standalone-source', sourceIds: [part.sourceId] });
+      }
+    } else if (part.markdown) {
+      groups.push({ type: 'pair', markdown: part.markdown, sourceIds: [] });
+    } else {
+      groups.push({ type: 'component', key: part.key });
+    }
+  }
+  return groups;
+}
+
+function Chapter({ jobId, item, supplements, figures, paperSources = [], multiPaper = false, canAppendNote = false, onNote, floatingIdSet, onFloat, onAskSource, renderFigure, repo, onTool, initialStep, bodyRef }) {
   const { t } = useLocale();
   const sample = Boolean(item.sample?.length);
   const demo = useMemo(() => readChapterDemo(item.simulation, t), [item.simulation, t]);
@@ -313,14 +410,40 @@ function Chapter({ item, supplements, figures, renderFigure, repo, onTool, initi
         repo={repo} onTool={onTool} initialStep={initialStep}/>}
     {supplement('repository')}
   </>;
+  const sourceMap = useMemo(() => new Map((paperSources || []).map(source => [source.id, source])), [paperSources]);
+  const noteMap = useMemo(() => new Map((item.figureNotes || []).map(note => [note.sourceId, note])), [item.figureNotes]);
+  const sourceIds = useMemo(() => [...sourceMap.keys()], [sourceMap]);
   const keys = [...(figures || []), ...(item.repository ? [item.repository.key] : [])];
-  const leading = readingFigureParts(before, keys, false);
+  const leading = readingContentParts(before, { figureKeys: keys, sourceIds, appendMissingFigures: false });
   const remaining = keys.filter(key => !leading.some(part => part.key === key));
-  const trailing = readingFigureParts(after, remaining, !item.draftStatus || !figures);
-  const renderPart = (part, index) => part.key
-    ? <React.Fragment key={part.key}>{part.key === item.repository?.key
-      ? repositoryView : renderFigure(part.key)}</React.Fragment>
-    : <ChapterMarkdown key={index}>{part.markdown}</ChapterMarkdown>;
+  const usedSources = new Set(leading.filter(part => part.sourceId).map(part => part.sourceId));
+  const remainingSources = sourceIds.filter(sid => !usedSources.has(sid));
+  const trailing = readingContentParts(after, { figureKeys: remaining, sourceIds: remainingSources, appendMissingFigures: !item.draftStatus || !figures });
+  const renderCard = sid => {
+    const source = sourceMap.get(sid);
+    if (!source) return null;
+    return <PaperFigureCard key={sid} jobId={jobId} sectionKey={item.key} source={source} note={noteMap.get(sid)}
+      multiPaper={multiPaper} canAppendNote={canAppendNote} isFloating={floatingIdSet?.has(sid)}
+      onFloat={onFloat} onAsk={onAskSource} onNote={onNote}/>;
+  };
+  const renderGroups = (parts, prefix) => groupWithPaperSources(parts).map((group, index) => {
+    if (group.type === 'component') {
+      return <React.Fragment key={group.key}>{group.key === item.repository?.key
+        ? repositoryView : renderFigure(group.key)}</React.Fragment>;
+    }
+    if (group.type === 'standalone-source') {
+      return <div key={`${prefix}-src-${index}`} className="reading-standalone-figures">{group.sourceIds.map(renderCard)}</div>;
+    }
+    if (!group.sourceIds.length) {
+      return <ChapterMarkdown key={`${prefix}-md-${index}`}>{group.markdown}</ChapterMarkdown>;
+    }
+    return <div key={`${prefix}-pair-${index}`} className="reading-pair">
+      <div className="reading-pair-prose"><ChapterMarkdown>{group.markdown}</ChapterMarkdown></div>
+      <aside className="reading-pair-figures" aria-label={t('linkedSourcesLabel')}>
+        {group.sourceIds.map(renderCard)}
+      </aside>
+    </div>;
+  });
   return <>
     {item.summary && <div className="chapter-summary"><Markdown>{item.summary}</Markdown></div>}
     {!!item.takeaways?.length && <aside className="takeaways" aria-label={t('takeaways')}>
@@ -328,7 +451,7 @@ function Chapter({ item, supplements, figures, renderFigure, repo, onTool, initi
       <ul>{item.takeaways.map((point, index) => <li key={index}><Markdown>{point}</Markdown></li>)}</ul>
     </aside>}
     <div className="chapter-body" ref={bodyRef}>
-      {leading.map(renderPart)}
+      {renderGroups(leading, 'lead')}
       {sample && demo ? <Tabs.Root className="chapter-demo" defaultValue="formula">
         <Tabs.List className="demo-tabs" aria-label={t('demoTabs')}>
           <Tabs.Trigger value="formula">{t('formulaDemo')}</Tabs.Trigger>
@@ -339,7 +462,7 @@ function Chapter({ item, supplements, figures, renderFigure, repo, onTool, initi
       </Tabs.Root> : sample ? <Sample steps={item.sample}/> : demo ? <FormulaWorkbench key={item.key} demo={demo}/> : null}
       {supplement('chapter')}
       {!item.repository && repositoryView}
-      {trailing.map(renderPart)}
+      {renderGroups(trailing, 'trail')}
     </div>
   </>;
 }

@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { AppError, requiredText } from './errors.js';
 import { codexGenerate, codexModels, codexStatus } from './codex.js';
 import { openCode } from './opencode.js';
-import { cliModelId, cliModels, isCliModel } from './cli-models.js';
+import { cliModelId, cliModels, isCliModel, supportsCliImages } from './cli-models.js';
 
 export const providers = {
   codex: { label: 'Codex 订阅' },
@@ -144,10 +144,12 @@ export function modelServices(library, vault, remoteFetch = fetch, codex = { gen
       return opencode.generate({ model: connection.model, prompt, signal, onDelta, effort, maxTokens });
     }
     if (isCliModel(connection.provider)) {
-      if (images.length) throw new AppError('此 CLI 阅读连接仅支持文本输入。', 422, 'model_image_input');
+      if (images.length && !supportsCliImages(connection.provider)) {
+        throw new AppError('此 CLI 阅读连接仅支持文本输入。', 422, 'model_image_input');
+      }
       const useLocalClaude = connection.provider === 'claude-code' && connection.credential === 'local';
       const key = connection.provider === 'claude-code' && !useLocalClaude ? await connectionKey(connection) : undefined;
-      return cli.generate(connection.provider, { model: connection.model, prompt, signal, onDelta, key, useLocalClaude });
+      return cli.generate(connection.provider, { model: connection.model, prompt, signal, onDelta, key, useLocalClaude, images });
     }
     const key = await connectionKey(connection);
     const png = await Promise.all(images.map(path => readFile(path).then(contents => contents.toString('base64'))));

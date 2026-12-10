@@ -2,15 +2,15 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { AppError, requiredText } from './errors.js';
-import { isCliModel } from './cli-models.js';
+import { isCliModel, supportsCliImages } from './cli-models.js';
 import { advertisedRepository, attachRepository, loadPaper } from './import.js';
 import { generateInteraction, formulaPrompt } from './interaction.js';
 import { optionalSimulation } from './interaction-schema.js';
 import { components, figureChapter, figureKeys } from './reading-figures.js';
 import { selectQuestionDemos, questionDemoInstructions, numberedDemoPage, relationshipPlanPrompt, readRelationshipPlan } from './question-demos.js';
 import { modelObject } from './evidence.js';
-import { sourcesIn } from './interaction-source.js';
-import { readingFigureParts } from './reading-markdown.js';
+import { paperSourcesFor, prepareSource, sourcesIn } from './interaction-source.js';
+import { injectMissingSourceMarkers, readingFigureParts } from './reading-markdown.js';
 import { generateRepositoryChapters, repositoryChapters, repositoryContext, repositoryFigure } from './repository-reading.js';
 import { readLanguage } from './language.js';
 import { choosePrompt } from './prompt-language.js';
@@ -359,6 +359,9 @@ export function createReadingService(library, models, onDeepReadCompleted) {
       const connection = { ...saved, model: pinnedModel ?? saved.model, effort: job.effort };
       const texts = await Promise.all(job.references.map(ref => loadPaper(library, ref.id, ref.versionId)));
       const signal = run.controller.signal;
+      if (!job.paperSources) {
+        job = update(job, { paperSources: paperSourcesFor(texts) });
+      }
       if (job.guidedVersion === 1) {
         await runGuided(job, connection, texts[0], signal);
         return;
@@ -454,12 +457,25 @@ export function createReadingService(library, models, onDeepReadCompleted) {
           if (!markdown || (job.draft?.key === key && job.draft.markdown === markdown)) return;
           job = update(job, { draft: { key, title, markdown } });
         };
-        const result = await models.generate(connection, buildPrompt(job, texts, job.integratedRepo ? null : repo, key, title, goal), {
+        const availableSources = sourcesForMode(job, job.paperSources || []);
+        const sectionImages = await prepareSectionImages(library, job, connection, texts, availableSources, key, signal);
+        const promptText = buildPrompt(job, texts, job.integratedRepo ? null : repo, key, title, goal, availableSources, Boolean(sectionImages.length));
+        const generateOptions = {
           signal, jsonObject: true, onDelta: prose?.observe(saveDraft),
           maxTokens: key === 'evidence' ? 4200 : 3400,
-        });
+          ...(sectionImages.length && { images: sectionImages }),
+        };
+        let result;
+        try {
+          result = await models.generate(connection, promptText, generateOptions);
+        } catch (error) {
+          if (sectionImages.length && error?.code === 'model_image_input') {
+            const { images: _ignored, ...textOnly } = generateOptions;
+            result = await models.generate(connection, buildPrompt(job, texts, job.integratedRepo ? null : repo, key, title, goal, availableSources, false), textOnly);
+          } else throw error;
+        }
         run.controller.signal.throwIfAborted();
-        const { proposals, ...section } = parseSection(result.text, key, title, texts[0], job.interaction?.questionDemos);
+        const { proposals, ...section } = parseSection(result.text, key, title, texts[0], job.interaction?.questionDemos, availableSources, job.mode);
         if (prose) {
           section.markdown = prose.finish(section.markdown);
           if (section.summary) section.summary = prose.finish(section.summary) || undefined;
@@ -509,7 +525,8 @@ export function createReadingService(library, models, onDeepReadCompleted) {
     const language = job.generationLanguage;
     const source = guidedMaterial(material);
     const [overview, plan] = readingPlan(job);
-    const prompt = stage => guidedPrompt(stage.key, { source, language, focus: job.focus });
+    const paperSources = job.paperSources || [];
+    const prompt = stage => guidedPrompt(stage.key, { source, language, focus: job.focus, paperSources });
     signal.throwIfAborted();
     if (!job.sections.some(section => section.key === overview.key)) {
       const overviewText = guidedOverview(language);
@@ -521,7 +538,7 @@ export function createReadingService(library, models, onDeepReadCompleted) {
         }),
       });
       signal.throwIfAborted();
-      const section = overviewText.parse(result.text, material, source, overview);
+      const section = overviewText.parse(result.text, material, source, overview, paperSources);
       job = update(job, { draft: undefined, sections: [{ ...section, model: result.model, connectionId: job.connectionId,
         effort: result.effort, effectiveEffort: result.effectiveEffort }] });
     }
@@ -601,15 +618,74 @@ function selectText(pages, focus, key, budget) {
   return '[仅提供相关节选，未提供段落不得推测]\n' + [...chosen.entries()].sort((a, b) => a[0] - b[0]).map(([, page]) => page).join('\n\n');
 }
 
-function buildPrompt(job, texts, repo, key, title, goal) {
+function sourcesForMode(job, paperSources) {
+  if (!paperSources?.length || job.mode === 'feedback') return [];
+  if (job.mode === 'skim') return paperSources.filter(item => item.type === 'figure');
+  return paperSources;
+}
+
+async function prepareSectionImages(library, job, connection, texts, availableSources, key, signal) {
+  if (!job.interaction?.sendImages || !availableSources.length) return [];
+  if ((isCliModel(connection.provider) && !supportsCliImages(connection.provider)) || connection.provider === 'opencode') return [];
+  const used = new Set(job.sections.flatMap(section => (section.figureNotes || []).map(item => item.sourceId)));
+  const preferred = availableSources.filter(item => !used.has(item.id)).filter(item => {
+    if (key === 'evidence') return item.type === 'table' || /result|ablat|exp|eval|acc|bench|perf|loss|curve|对比|结果|消融/i.test(item.caption);
+    if (key === 'overview' || key === 'skim' || key === 'mechanism') return item.type === 'figure';
+    return true;
+  });
+  const candidates = (preferred.length ? preferred : availableSources.filter(item => !used.has(item.id))).slice(0, 3);
+  const paths = [];
+  for (const source of candidates) {
+    const material = texts.find(item => item.paper.id === source.paperId) ?? texts[0];
+    const asset = await prepareSource(library, material, source, signal).catch(() => null);
+    if (asset?.path) paths.push(asset.path);
+  }
+  return paths;
+}
+
+function figureNoteInstructions(job, key, availableSources, alreadyUsed, language, hasVisionImages) {
+  if (!availableSources.length || key === 'questions' || key === 'feedback') return '';
+  const density = job.mode === 'skim'
+    ? choosePrompt(language,
+      'Select 1–3 core figures from paperSources (figures only; do not include tables) that best show the paper’s core architecture, workflow, or key visual insight.',
+      '从 paperSources 中精选 1–3 张最核心的原图（仅选原图 Figure，不要使用表格 Table），用于直观呈现论文的核心架构、流程或关键视觉结论。')
+    : job.mode === 'compare'
+      ? choosePrompt(language,
+        'Include the relevant figures and tables from paperSources across the compared papers. Always name which paper each figure or table comes from in both prose and figureNotes.',
+        '从 paperSources 中选取与本节对比直接相关的各篇论文原图与原表。在正文和 figureNotes 中必须明确标明该图表出自哪篇论文。')
+      : job.mode === 'question'
+        ? choosePrompt(language,
+          'Include only the figure(s) or table(s) from paperSources that directly help answer the reader’s specific question. Omit unrelated figures and tables.',
+          '仅从 paperSources 中选取与回答当前问题直接相关的原图或原表，不相关的图表不要硬塞。')
+        : choosePrompt(language,
+          'Match every relevant figure and table in paperSources to the paragraph in this chapter that discusses it. Avoid repeating IDs already listed in alreadyUsedSources unless this chapter genuinely re-examines that figure or table from a new angle.',
+          '将 paperSources 中与本章内容相关的原图（Figure）和原表（Table）分别对应到讲解它的段落。alreadyUsedSources 中已配过的图表除非本章从新角度深入分析，否则不要重复插入。');
+  const grounding = hasVisionImages
+    ? choosePrompt(language,
+      'Cropped figure/table images are attached for part of the sources; combine what is directly visible with the captions and paper text without inventing unreadable details.',
+      '部分图表的裁图已附带发送；请结合图中可见内容、题注与论文正文准确解说，不要臆造看不清的细节。')
+    : choosePrompt(language,
+      'No figure images are attached in this text-only request; ground every figure or table explanation strictly in the supplied captions and paper text without fabricating unseen visual details.',
+      '当前为纯文本请求（未附带裁图）；图解必须严格依据提供的题注和论文正文，严禁臆造正文中未提及的视觉细节。');
+  return [
+    choosePrompt(language,
+      'Paper original figures & tables: ' + density,
+      '论文原图/原表配图与解说：' + density),
+    choosePrompt(language,
+      'In markdown, naturally discuss each chosen figure/table in its matching paragraph, then place [[SOURCE:<id>]] on its own line immediately after that paragraph (with blank lines around it; use each <id> at most once per section). Also include a top-level "figureNotes" array in your JSON: [{"sourceId":"<id>","summary":"2-3 concise sentences explaining what to observe in this figure/table and how it supports the adjacent paragraph","keyPoints":["short callout 1","short callout 2"]}]. ' + grounding,
+      '在 markdown 中，先在对应段落自然结合该图/表进行讲解，紧接该段之后另起一行放置 [[SOURCE:<id>]]（前后留空行，同一小节中每个 ID 最多出现一次）。同时在返回的 JSON 顶层添加 "figureNotes" 数组：[{"sourceId":"<id>","summary":"2-3 句简明图解，说清看图/看表要点及与本段结论的对应关系","keyPoints":["简短看图要点1","简短看图要点2"]}]。' + grounding),
+  ].join(' ');
+}
+
+function buildPrompt(job, texts, repo, key, title, goal, availableSources = [], hasVisionImages = false) {
   const language = job.mode === 'deep' && job.generationLanguage === 'en' ? 'en' : 'zh';
   const format = key === 'questions'
     ? '{"questions":[{"objective":"学习目标","prompt":"一个可作答的问题","rubric":"通过标准"}]}'
     : key === 'feedback'
       ? '{"passed":false,"markdown":"反馈与最小补讲"}，passed 只在实际回答符合原题标准时为 true'
       : choosePrompt(language,
-        '{"summary":"one or two sentences stating the chapter conclusion","takeaways":["key judgment","key judgment"],"markdown":"English Markdown body"}. The summary is about 1–2 sentences, and takeaways keep only 2–3 items.',
-        '{"summary":"一句话说清本章结论","takeaways":["关键判断一","关键判断二"],"markdown":"中文 Markdown 正文"}。summary 约 1–2 句，takeaways 只保留 2–3 条。');
+        '{"summary":"one or two sentences stating the chapter conclusion","takeaways":["key judgment","key judgment"],"markdown":"English Markdown body","figureNotes":[{"sourceId":"figure-1-2","summary":"brief figure explanation","keyPoints":["callout"]}]}. The summary is about 1–2 sentences, and takeaways keep only 2–3 items.',
+        '{"summary":"一句话说清本章结论","takeaways":["关键判断一","关键判断二"],"markdown":"中文 Markdown 正文","figureNotes":[{"sourceId":"figure-1-2","summary":"简明图解","keyPoints":["看图要点"]}]}。summary 约 1–2 句，takeaways 只保留 2–3 条。');
   const demo = (key === 'mechanism' && !job.interaction) || key === 'skim'
     ? choosePrompt(language,
       ' Add one example only for a key mechanism that needs a hands-on check: you may add a sample array (2–5 steps, each with title, input, operation, and output). Use one simple set of values across the steps. A formula walkthrough may substitute numbers step by step, check intermediate quantities and the output, and say what change to watch. For an interactive formula, supply a simulation object using the formula schema below. After the relevant formula or step is clear, insert [[PAPERMASTER_DEMO]] once on its own line, with blank lines around it, then continue explaining the observed behavior. Omit the example fields and the marker when they do not apply.',
@@ -624,6 +700,14 @@ function buildPrompt(job, texts, repo, key, title, goal) {
   }));
   const already = job.sections.filter(item => item.markdown).map(item => ({
     title: item.title, summary: item.summary || readingFigureParts(item.markdown).map(part => part.markdown).join('\n\n').slice(0, 1000),
+  }));
+  const alreadyUsedSources = [...new Set(job.sections.flatMap(item => [
+    ...(item.figureNotes || []).map(note => note.sourceId),
+    ...[...(item.markdown || '').matchAll(/\[\[SOURCE:([a-zA-Z0-9_-]+)\]\]/g)].map(match => match[1]),
+  ]))];
+  const promptSources = availableSources.slice(0, 36).map(({ id, type, number, page, caption, paperTitle }) => ({
+    id, type, number, page, caption: caption.slice(0, 220),
+    ...(texts.length > 1 && { paperTitle }),
   }));
   const figures = figureKeys(job).filter(figure => figureChapter(job, figure) === key).map(figure => {
     const data = job.interaction.components[figure]?.data;
@@ -659,8 +743,11 @@ function buildPrompt(job, texts, repo, key, title, goal) {
     figures.length ? choosePrompt(language,
       'First explain in words what question each figure answers. Place its marker on its own line immediately after the matching paragraph, with blank lines around it. Use each marker once. After the figure, write one sentence about what the reader should observe.',
       '先用文字解释每张图要解决的问题，在紧接对应段落处把 marker 单独放一行，前后留空行。每个 marker 出现一次。图后写一句用户应观察的现象。') : '',
+    figureNoteInstructions(job, key, promptSources, alreadyUsedSources, language, hasVisionImages),
     JSON.stringify({ focus: job.focus, question: job.question, answer: job.answer, papers: material, already,
       ...(figures.length && { figures }),
+      ...(promptSources.length && { paperSources: promptSources }),
+      ...(alreadyUsedSources.length && promptSources.length && { alreadyUsedSources }),
       ...(implementation.length && { implementation }),
       ...(repo ? { repository: repo.map(file => ({ ...file, content: file.content.slice(0, 5200) })) } : {}) }),
     ...(job.interaction?.questionDemos ? [questionDemoInstructions(key),
@@ -668,10 +755,34 @@ function buildPrompt(job, texts, repo, key, title, goal) {
         'Use these source-backed suggestions for demonstration placement while meeting the same chapter goal and prose requirements. Keep the proposed heading where it fits and preserve sourceId and dependencies. Omit any contradicted by the paper. Other independent questions must add a different operation. Assigned relationships: ' +
           JSON.stringify(job.interaction.relationshipPlan.filter(item => item.chapter === key)),
       ] : [])] : []),
-  ].join('\n\n');
+  ].filter(Boolean).join('\n\n');
 }
 
-function parseSection(text, key, title, material, questionDemos) {
+function parseFigureNotes(raw, availableSources, mode) {
+  if (!Array.isArray(raw) || !availableSources.length) return [];
+  const allowed = new Map(availableSources.map(item => [item.id, item]));
+  const limit = mode === 'skim' ? 3 : 16;
+  const seen = new Set();
+  const notes = [];
+  for (const item of raw) {
+    if (notes.length >= limit) break;
+    const sourceId = typeof item?.sourceId === 'string' ? item.sourceId.trim() : '';
+    const source = allowed.get(sourceId);
+    if (!source || seen.has(sourceId)) continue;
+    if (mode === 'skim' && source.type !== 'figure') continue;
+    const summary = typeof item?.summary === 'string' ? item.summary.trim()
+      : typeof item?.explanation === 'string' ? item.explanation.trim() : '';
+    if (!summary || summary.length > 1000) continue;
+    seen.add(sourceId);
+    const keyPoints = Array.isArray(item.keyPoints)
+      ? item.keyPoints.filter(point => typeof point === 'string' && point.trim() && point.length <= 240).slice(0, 3).map(point => point.trim())
+      : [];
+    notes.push({ sourceId, summary, ...(keyPoints.length && { keyPoints }) });
+  }
+  return notes;
+}
+
+function parseSection(text, key, title, material, questionDemos, availableSources = [], mode = 'deep') {
   let value;
   try {
     const trimmed = text.trim().replace(/^```(?:json)?\s*|\s*```$/gi, '');
@@ -689,7 +800,24 @@ function parseSection(text, key, title, material, questionDemos) {
   if (!validText(value.markdown, 35_000) || (key === 'feedback' && typeof value.passed !== 'boolean')) {
     throw new AppError('模型未返回可用内容。可重试当前小节。', 502, 'invalid_model_output');
   }
-  const section = { key, title, markdown: value.markdown.trim() };
+  let markdown = value.markdown.trim();
+  const figureNotes = parseFigureNotes(value.figureNotes, availableSources, mode);
+  const allowedById = new Map(availableSources.map(item => [item.id, item]));
+  if (mode === 'skim') {
+    // Enforce skim rule: only up to 3 figure markers, never tables.
+    let count = 0;
+    markdown = markdown.replace(/^ {0,3}\[\[SOURCE:([a-zA-Z0-9_-]+)\]\][ \t]*$/gm, (line, id) => {
+      const source = allowedById.get(id);
+      if (!source || source.type !== 'figure' || count >= 3) return '';
+      count += 1;
+      return line;
+    });
+  }
+  if (figureNotes.length) {
+    markdown = injectMissingSourceMarkers(markdown, figureNotes.map(item => allowedById.get(item.sourceId)).filter(Boolean));
+  }
+  const section = { key, title, markdown };
+  if (figureNotes.length) section.figureNotes = figureNotes;
   if (validText(value.summary, 600)) section.summary = value.summary.trim();
   const takeaways = Array.isArray(value.takeaways) ? value.takeaways.filter(x => validText(x, 300)).slice(0, 3) : [];
   if (takeaways.length) section.takeaways = takeaways.map(x => x.trim());

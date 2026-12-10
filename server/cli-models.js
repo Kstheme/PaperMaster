@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { extname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { AppError } from './errors.js';
 
@@ -13,6 +13,12 @@ const claudeArgs = ['--bare', '--print', '--no-session-persistence', '--strict-m
   '--disable-slash-commands', '--output-format', 'stream-json', '--verbose', '--tools', '', '--disallowed-tools', '*'];
 
 export const isCliModel = provider => Object.hasOwn(commands, provider);
+export const supportsCliImages = provider => provider === 'antigravity';
+const permissionPath = filePath => filePath.replace(/^[A-Za-z]:/, '').replace(/\\/g, '/');
+const safeImageExtension = filePath => {
+  const ext = extname(filePath || '').toLowerCase();
+  return ['.png', '.jpg', '.jpeg', '.webp'].includes(ext) ? ext : '.png';
+};
 const modelId = /^[a-z\d][a-z\d._:/-]{0,179}$/i;
 const claudeModel = /^[a-z\d][a-z\d._:/@-]*(?:\[1m\])?$/i;
 
@@ -172,7 +178,11 @@ export function cliModels(spawnProcess = spawn) {
     });
   }
 
-  async function generate(provider, { model, prompt, signal, onDelta, key, useLocalClaude }) {
+  async function generate(provider, { model, prompt, signal, onDelta, key, useLocalClaude, images = [] }) {
+    const imagePaths = Array.isArray(images) ? images.filter(item => typeof item === 'string' && item) : [];
+    if (imagePaths.length && !supportsCliImages(provider)) {
+      throw new AppError('此 CLI 阅读连接仅支持文本输入。', 422, 'model_image_input');
+    }
     return workspace(async directory => {
       const claude = provider === 'claude-code';
       const args = claude ? [...claudeArgs, '--include-partial-messages']
@@ -180,6 +190,7 @@ export function cliModels(spawnProcess = spawn) {
           '--print-timeout', '230s', '--model', cliModelId(model)];
       let input = prompt;
       let env = process.env;
+      const stagedImages = [];
       if (claude) {
         const selectedModel = cliModelId(model, { claude: true, allowDefault: useLocalClaude });
         if (selectedModel) args.push('--model', selectedModel);
@@ -188,13 +199,50 @@ export function cliModels(spawnProcess = spawn) {
       } else {
         env = { ...process.env, AGY_CLI_DISABLE_AUTO_UPDATE: 'true' };
         const settings = join(directory, 'reading-settings.json');
-        await writeFile(settings, JSON.stringify({ agentMode: '', toolPermission: 'strict', allowNonWorkspaceAccess: false,
-          useG1Credits: false, permissions: { deny: ['command(*)', 'read_file(*)', 'write_file(*)',
-            'read_url(*)', 'execute_url(*)', 'mcp(*)'] } }));
+        let content = prompt;
+        let settingsPayload = {
+          agentMode: '',
+          toolPermission: 'strict',
+          allowNonWorkspaceAccess: false,
+          useG1Credits: false,
+          permissions: { deny: ['command(*)', 'read_file(*)', 'write_file(*)', 'read_url(*)', 'execute_url(*)', 'mcp(*)'] },
+        };
+        if (imagePaths.length) {
+          const imagesDir = join(directory, 'images');
+          await mkdir(imagesDir, { recursive: true, mode: 0o700 });
+          for (const [index, sourcePath] of imagePaths.entries()) {
+            const targetPath = join(imagesDir, `image-${index + 1}${safeImageExtension(sourcePath)}`);
+            await copyFile(sourcePath, targetPath);
+            stagedImages.push(targetPath);
+          }
+          settingsPayload = {
+            agentMode: '',
+            toolPermission: 'request-review',
+            allowNonWorkspaceAccess: false,
+            useG1Credits: false,
+            permissions: {
+              allow: [`read_file(${permissionPath(imagesDir)})`],
+              deny: ['command(*)', 'write_file(*)', 'read_url(*)', 'execute_url(*)', 'mcp(*)',
+                `read_file(${permissionPath(settings)})`],
+            },
+          };
+          const imageList = stagedImages.map((filePath, index) => `${index + 1}. ${filePath.replace(/\\/g, '/')}`).join('\n');
+          content = [
+            'Attached visual files for this request (in the same order as the referenced figures/tables):',
+            imageList,
+            'IMPORTANT: First call read_file on each listed image path above (without extra preamble text) to visually inspect all details (symbols such as ✓/×, legends, arrows, labels, axes, values, and layout).',
+            'Only call read_file on these exact image paths; never call any other tool or read any other file. Any "do not call tools" instruction below applies to everything except reading these attached image files.',
+            'Do not include these temporary file paths or file:// links in your answer; refer to figures and tables only by their paper labels (e.g. Figure 1, Table 2).',
+            '',
+            prompt,
+          ].join('\n');
+        }
+        await writeFile(settings, JSON.stringify(settingsPayload));
         args.push('--settings', settings);
-        input = JSON.stringify({ event: 'user', message: { content: prompt } }) + '\n';
+        input = JSON.stringify({ event: 'user', message: { content } }) + '\n';
       }
 
+      const expectedMode = stagedImages.length ? 'request-review' : 'strict';
       let text = '';
       let final;
       let ready = false;
@@ -219,9 +267,10 @@ export function cliModels(spawnProcess = spawn) {
           }
         } else {
           if (message.event === 'init') {
-            if (message.init?.permission_mode !== 'strict') throw new AppError('Antigravity 未启用严格工具权限。', 502, 'cli_permissions');
+            if (message.init?.permission_mode !== expectedMode) throw new AppError('Antigravity 未启用严格工具权限。', 502, 'cli_permissions');
             ready = true;
           }
+          if (message.event === 'step_update' && message.step_update?.step_type === 'tool') text = '';
           if (message.event === 'step_update' && message.step_update?.step_type === 'agent_response') delta = message.step_update.text_delta;
           if (message.event === 'result') {
             if (message.result?.status !== 'SUCCESS') throw cliError(provider, String(message.result?.error ?? ''));

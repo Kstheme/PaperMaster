@@ -4,6 +4,11 @@
 .upgrade-reading > p, .upgrade-reading > label { margin: 8px 0; }
 .reader-inline .reader-content { max-width: 1020px; }
 .reader-inline .chapter-body > .markdown, .reader-inline .chapter-summary { max-width: 50rem; }
+.workspace:not([data-layout-width="spacious"]) .reader-inline .reader-content,
+.workspace:not([data-layout-width="spacious"]) .reader-inline .chapter-body > .markdown,
+.workspace:not([data-layout-width="spacious"]) .reader-inline .chapter-summary,
+.workspace:not([data-layout-width="spacious"]) .inline-flow .reading-card-header .markdown,
+.workspace:not([data-layout-width="spacious"]) .repository-card-intro > p { max-width: 100%; }
 .chapter-figure { min-width: 0; container-type: inline-size; margin: 1.5rem 0; }
 .chapter-figure > summary { padding-block: var(--space-2); color: var(--accent); }
 .chapter-figure[open] > summary { margin-bottom: var(--space-2); }
